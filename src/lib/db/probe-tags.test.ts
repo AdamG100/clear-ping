@@ -89,7 +89,7 @@ describe('an install that took the first upgrade, with statistics made before it
     const [index] = await sql("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_measurements_target_probe_timestamp'")
     expect(index).toBeTruthy()
     const [flag] = await sql("SELECT value FROM settings WHERE key = 'upgrade.planner-stats'")
-    expect(flag?.value).toBe('2')
+    expect(flag?.value).toBe('3')
 
     // The query behind the sidebar's sparklines seeks one probe's newest readings, never sorts a history.
     const plan = await sql(

@@ -33,16 +33,19 @@ export function TimeRangeSelector({ value, onChange, busy = false }: TimeRangeSe
         options={RANGES.map(range => ({ value: range, label: range }))}
       />
 
-      {/* Progress hairline along the bottom of the control, so the feedback for
-          "this range is loading" sits on the thing that was clicked rather than
-          over the chart. */}
+      {/* A hairline running along the bottom of the control for as long as the
+          range is loading, so the thing that was clicked shows it is working.
+          It keeps moving: one that grew once and stopped looked finished. */}
       {busy && (
-        <motion.span
-          className="absolute inset-x-3 bottom-0 h-0.5 origin-left rounded-full bg-primary/60"
-          initial={{ scaleX: 0, opacity: 0 }}
-          animate={{ scaleX: 1, opacity: 1 }}
-          transition={{ duration: 0.5, ease: 'easeOut' }}
-        />
+        <span className="pointer-events-none absolute inset-x-3 bottom-0 h-0.5 overflow-hidden rounded-full" aria-hidden="true">
+          <motion.span
+            className="absolute inset-y-0 w-1/3 rounded-full bg-primary/70 motion-reduce:hidden"
+            initial={{ left: '-33%' }}
+            animate={{ left: '100%' }}
+            transition={{ duration: 1.1, ease: 'easeInOut', repeat: Infinity }}
+          />
+          <span className="absolute inset-0 hidden rounded-full bg-primary/50 motion-reduce:block" />
+        </span>
       )}
     </div>
   )

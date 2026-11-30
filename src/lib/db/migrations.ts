@@ -757,6 +757,33 @@ async function alertRules(database: Database): Promise<void> {
   await run(database, 'CREATE INDEX IF NOT EXISTS idx_alert_events_target ON alert_events(target_id, at DESC)');
 }
 
+/**
+ * A monitor's readings kept together, so a long time range reads only its own.
+ *
+ * Readings are stored in the order they are taken, every monitor's mixed in
+ * with every other's, so reading one monitor's month through an index that
+ * holds only its times still meant reading the whole month of every monitor
+ * to get at its rows: about a minute for 30 days on a modest server. This
+ * index holds everything a chart, its figures and the loss breakdown read,
+ * side by side for each monitor and probe, so those are answered from it
+ * alone. The second holds only the readings that lost something, which is
+ * all the loss breakdown asks of the other monitors.
+ */
+async function readingsTogether(database: Database): Promise<void> {
+  await run(
+    database,
+    `CREATE INDEX IF NOT EXISTS idx_measurements_readings ON measurements(
+      target_id, probe, timestamp, family, success, packet_loss, latency, latency_min, latency_max,
+      latency_p10, latency_p25, latency_p50, latency_p75, latency_p90, jitter, error_message
+    )`
+  );
+  await run(
+    database,
+    `CREATE INDEX IF NOT EXISTS idx_measurements_lossy ON measurements(probe, timestamp, target_id)
+     WHERE success = 0 OR packet_loss > 0`
+  );
+}
+
 const MIGRATIONS: Migration[] = [
   { name: 'nested groups', up: nestedGroups },
   { name: 'shared alerts', up: sharedAlerts },
@@ -774,6 +801,7 @@ const MIGRATIONS: Migration[] = [
   { name: 'probes per monitor', up: probesPerMonitor },
   { name: 'alert rules', up: alertRules },
   { name: 'alert spread', up: alertSpread },
+  { name: 'readings kept together', up: readingsTogether },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

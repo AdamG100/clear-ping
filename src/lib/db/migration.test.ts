@@ -122,6 +122,20 @@ describe('opening a database left by an old version', () => {
     expect(await database.getGroups()).toEqual(['Home', 'Home/Lab', 'LAN'])
   })
 
+  it("keeps each monitor's readings together, so long time ranges read only its own", async () => {
+    const indexes = await all<{ name: string }>(
+      "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'measurements' ORDER BY name"
+    )
+    expect(indexes.map(index => index.name)).toEqual(
+      expect.arrayContaining(['idx_measurements_lossy', 'idx_measurements_readings'])
+    )
+    const plan = await all<{ detail: string }>(
+      `EXPLAIN QUERY PLAN SELECT latency, jitter, packet_loss, success FROM measurements
+       WHERE target_id = 'old-ping' AND probe = 'local' AND timestamp >= 0 AND timestamp <= 9999999999999`
+    )
+    expect(plan.map(row => row.detail).join(' ')).toContain('COVERING INDEX idx_measurements_readings')
+  })
+
   it('records how far the database has been brought', async () => {
     expect(await all('PRAGMA user_version')).toEqual([{ user_version: SCHEMA_VERSION }])
   })

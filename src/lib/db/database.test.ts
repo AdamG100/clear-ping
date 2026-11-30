@@ -23,6 +23,7 @@ const {
   getMeasurements,
   getNeverAnswered,
   closeDatabase,
+  getDatabase,
 } = await import('./database')
 
 const TARGET = 'target-under-test'
@@ -273,5 +274,36 @@ describe('getNeverAnswered', () => {
 
     expect(await getNeverAnswered(['silent', 'answered-once', 'unprobed'])).toEqual(new Set(['silent']))
     expect(await getNeverAnswered([])).toEqual(new Set())
+  })
+})
+
+describe('reading a long time range', () => {
+  async function plan(sql: string, params: unknown[]): Promise<string> {
+    const database = await getDatabase()
+    const rows = await new Promise<Array<{ detail: string }>>((resolve, reject) =>
+      database.all(`EXPLAIN QUERY PLAN ${sql}`, params, (err, found) => (err ? reject(err) : resolve(found as Array<{ detail: string }>)))
+    )
+    return rows.map(row => row.detail).join(' | ')
+  }
+
+  it("reads one monitor's chart, figures and loss from its own readings alone", async () => {
+    const window = [TARGET, 'local', base - 30 * 86_400_000, base]
+    const where = 'WHERE target_id = ? AND probe = ? AND timestamp >= ? AND timestamp <= ?'
+    // What the chart and the figures read: no visit to the table, whose pages hold every monitor's readings.
+    expect(await plan(`SELECT (timestamp / 60000) * 60000 AS b, AVG(latency_p50), MIN(COALESCE(latency_min, latency)), SUM(success) FROM measurements ${where} GROUP BY b`, window))
+      .toContain('COVERING INDEX idx_measurements_readings')
+    expect(await plan(`SELECT latency, jitter, packet_loss, success FROM measurements ${where}`, window))
+      .toContain('COVERING INDEX idx_measurements_readings')
+    expect(await plan(`SELECT timestamp, latency, packet_loss, success, error_message, family FROM measurements ${where} ORDER BY timestamp ASC`, window))
+      .toContain('COVERING INDEX idx_measurements_readings')
+  })
+
+  it('finds the moments the other monitors lost something without reading the rest', async () => {
+    expect(await plan(
+      `SELECT target_id, timestamp FROM measurements
+       WHERE target_id IN (?, ?) AND timestamp >= ? AND timestamp <= ? AND probe = ? AND (success = 0 OR packet_loss > 0)
+       ORDER BY timestamp ASC`,
+      ['a', 'b', 0, base, 'local']
+    )).toContain('idx_measurements_lossy')
   })
 })
