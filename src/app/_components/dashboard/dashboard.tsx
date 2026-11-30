@@ -34,6 +34,7 @@ import StatsCards from '../targets/stats-cards'
 import { LossBreakdown } from '../targets/loss-breakdown'
 import { SilentServerNote } from '../targets/silent-server'
 import { TimeRangeSelector } from '../charts/time-range-selector'
+import { RangeLoading, rangeLoadingLabel } from '../charts/range-loading'
 import { SmokeTrace } from '../charts/smoke-trace'
 import { PaneSkeleton, ReadoutSkeleton, TraceSkeleton } from './skeleton'
 import { buildSeries, MIN_WINDOW_MS } from '@/lib/charts/series'
@@ -1730,6 +1731,8 @@ export function Dashboard() {
                 </AnimatePresence>
               </div>
             )}
+
+            <RangeLoading active={pending && !showSpinner} label={rangeLoadingLabel(timeRange, zoom !== null)} />
 
             <div
               // Dimmed rather than unmounted while new data loads. Pointer

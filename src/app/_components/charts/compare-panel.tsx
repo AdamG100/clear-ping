@@ -25,6 +25,7 @@ import { targetAddressLabel } from '@/lib/probes/config'
 import { buildSeries, comparisonPointsPer, MAX_COMPARED_TARGETS } from '@/lib/charts/series'
 import { formatWindowEdge } from './chart-brush'
 import { CompareTrace, type CompareLine } from './compare-trace'
+import { RangeLoading, rangeLoadingLabel } from './range-loading'
 import { LossFigure } from './loss-figure'
 import { LossKey } from './loss-key'
 import { TraceSkeleton } from '../dashboard/skeleton'
@@ -385,6 +386,8 @@ export function ComparePanel({
           </p>
         )}
       </div>
+
+      <RangeLoading active={pending && !initialLoad} label={rangeLoadingLabel(timeRange, zoom !== null)} />
 
       <div
         className={cn(

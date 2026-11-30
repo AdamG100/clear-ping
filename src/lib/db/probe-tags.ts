@@ -229,7 +229,8 @@ async function ensureProbeTimeIndex(database: Database): Promise<void> {
 
 /** Raised when the planner's statistics need making again after indexes change. */
 const PLANNER_STATS_KEY = 'upgrade.planner-stats';
-const PLANNER_STATS_VERSION = '2';
+// Raised to 3 for the index a monitor's readings are kept together in (migrations.ts).
+const PLANNER_STATS_VERSION = '3';
 
 /**
  * Make sure the indexes readings are looked up by exist, and that SQLite's
