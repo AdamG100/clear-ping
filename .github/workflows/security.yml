@@ -91,6 +91,17 @@ jobs:
             List every file you reviewed in files_reviewed. Leave findings empty if
             nothing qualifies.
 
+      # When the review stops before answering, the action keeps the reason to
+      # itself ("did not return structured_output"). Its last message says why:
+      # a sign-in that no longer works, a usage limit, a model not offered.
+      - name: Say why the review stopped
+        if: failure() && steps.review.outcome == 'failure'
+        env:
+          OUTPUT: ${{ steps.review.outputs.execution_file }}
+        run: |
+          reason=$(jq -r '(if type == "array" then . else [.] end) | map(select(.type == "result")) | last | .result // "no reason given"' "$OUTPUT" 2>/dev/null || echo "no record of the run")
+          echo "::error::The review stopped: $reason"
+
       # Passes only for a review that really looked at something and found nothing.
       - name: Check the result
         env:
