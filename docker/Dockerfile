@@ -29,7 +29,7 @@
 # the tag in the FROM line says which Node and Debian it is.
 
 # ── Dependencies ─────────────────────────────────────────────────────────────
-FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS deps
+FROM node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS deps
 WORKDIR /app
 
 # sqlite3 downloads a prebuilt binary and only compiles when there is none for
@@ -95,7 +95,7 @@ RUN found="$(find .next/standalone .next/static public -path '*/node_modules' -p
     fi
 
 # ── Runtime ──────────────────────────────────────────────────────────────────
-FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS runtime
+FROM node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS runtime
 
 # The programs the probes run, and Python for Apprise. Nothing else is needed
 # at run time.
