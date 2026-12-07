@@ -178,6 +178,33 @@ at the foot, who is signed in, with sign out. The theme and collapse buttons
 are at the top. Collapsed, it is a strip of the same icons. On a phone the
 sidebar is a drawer behind the ☰ button.
 
+### Getting around
+
+- **Breadcrumbs** at the top of every page but the Overview say where you are:
+  Monitors › a group › a monitor, Settings › a section, Alerts › New alert.
+  Each one but the last takes you back there. On a phone they are a way back
+  to the parent and the page.
+- **Quick switcher.** Press Ctrl K (⌘ K on a Mac), or the search button at the
+  top of the sidebar or the phone's top bar, and type a few letters of a page,
+  a Settings section, a monitor (by name or address), a group, or an action:
+  create a monitor, a group or an alert, toggle the theme, collapse the sidebar.
+  Arrow keys move, Enter opens, Esc closes. Before you type it offers the
+  places you opened last. A tool that is switched off, such as Routing, is
+  greyed with the reason.
+- **Keyboard shortcuts**, which are left alone while you type or a dialog is
+  open. `?` lists them.
+
+  | Keys | Does |
+  |---|---|
+  | `g` then `o`, `m`, `a`, `r`, `s` | Go to Overview, Monitors, Alerts, Routing, Settings |
+  | `/` | Search the monitors (on the Monitors page) |
+  | `[` and `]` | The previous and next monitor, in the order of the Monitors page (on a monitor's page, which also has buttons for them) |
+  | `?` | Show the shortcuts |
+
+- **Your place on Monitors** is kept while you look at a monitor and come back,
+  by the breadcrumb or the browser's Back button: the search, the filter and
+  how far down you had scrolled. A reload starts afresh.
+
 ### The Monitors page
 
 Every monitor in one table, with its groups as rows that fold away. Each row

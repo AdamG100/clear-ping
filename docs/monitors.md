@@ -121,6 +121,12 @@ it in the sidebar is how many are failing: down, or answering and losing packets
   inside**, **Share**, **Move up** and **Move down** among the groups beside it,
   and **Rename, move or delete**.
 
+Open a monitor from the table and the breadcrumbs above it lead back through
+its groups to Monitors, which is as you left it: the search, the filter and
+the scroll position are kept. `[` and `]`, or the arrows beside the
+breadcrumbs, go to the previous and next monitor in the table's order. The
+other ways of getting around are under *Getting around* in the README.
+
 ## Changing, pausing and deleting
 
 Each monitor on the Monitors page has a ⋯ menu: **Open**, **Copy address**,
