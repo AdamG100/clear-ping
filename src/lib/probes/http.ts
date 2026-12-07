@@ -6,7 +6,7 @@ import type { ProbeConfig, ProbeDetails, ProbeIpVersion, ProbeResult } from '@/t
 import { classifyHost, isMachineOnlyAddress, normalizeHost } from './host';
 import { mean, round } from './metrics';
 import { DEFAULT_BODY_TYPE, httpUrlFor, methodHasBody } from './config';
-import { firstFailedCheck } from './json-check';
+import { firstFailedCheck } from './http/json-check';
 import { failedProbe, pause, summarizeProbe } from './result';
 import { resolveHost, type ResolvedAddress } from './resolve';
 import { logReading } from './log';

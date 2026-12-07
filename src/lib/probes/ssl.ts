@@ -2,10 +2,10 @@ import net from 'net';
 import tls from 'tls';
 import type { ProbeConfig, ProbeDetails, ProbeIpVersion, ProbeResult } from '@/types/probe';
 import { classifyHost, isMachineOnlyAddress, normalizeHost, type AddressFamily } from './host';
-import { certificateProblem, readCertificate, type PeerCertificateLike } from './certificate';
+import { certificateProblem, readCertificate, type PeerCertificateLike } from './ssl/certificate';
 import { failedProbe, elapsedSince, summarizeProbe } from './result';
 import { resolveHost } from './resolve';
-import { startTls, StartTlsError, type LineTalk, type StartTlsProtocol } from './starttls';
+import { startTls, StartTlsError, type LineTalk, type StartTlsProtocol } from './ssl/starttls';
 import { logReading } from './log';
 
 /**

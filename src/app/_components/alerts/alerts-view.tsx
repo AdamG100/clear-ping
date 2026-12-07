@@ -101,6 +101,7 @@ const PRESETS: Preset[] = [
   { label: 'Loss above 5%', metric: 'packetLoss', threshold: 5, consecutiveProbes: 3 },
   { label: 'Latency above 200ms', metric: 'latency', threshold: 200, consecutiveProbes: 3 },
   { label: 'Certificate expires within 14 days', metric: 'certExpiry', threshold: 14, consecutiveProbes: 1 },
+  { label: 'Domain expires within 30 days', metric: 'domainExpiry', threshold: 30, consecutiveProbes: 1 },
 ]
 
 const DEFAULT_THRESHOLD: Record<AlertMetric, string> = {
@@ -109,6 +110,7 @@ const DEFAULT_THRESHOLD: Record<AlertMetric, string> = {
   jitter: '50',
   unreachable: '0',
   certExpiry: '14',
+  domainExpiry: '30',
 }
 
 /** Where an alert goes, by the names of the services and never by their URLs. */
@@ -282,7 +284,7 @@ function AlertForm({
             const next = value as AlertMetric
             watch(next)
             setThreshold(Number(DEFAULT_THRESHOLD[next]))
-            if (next === 'certExpiry') setConsecutiveProbes(1)
+            if (next === 'certExpiry' || next === 'domainExpiry') setConsecutiveProbes(1)
           }}
           options={(Object.keys(ALERT_METRIC_LABELS) as AlertMetric[]).map(option => ({ value: option, label: ALERT_METRIC_LABELS[option].label }))}
         />
@@ -312,7 +314,12 @@ function AlertForm({
         </div>
         {metric === 'certExpiry' && (
           <p className="text-xs text-muted-foreground">
-            Only HTTPS monitors have a certificate to watch. On anything else this alert never fires.
+            Only HTTPS and SSL certificate monitors have a certificate to watch. On anything else this alert never fires.
+          </p>
+        )}
+        {metric === 'domainExpiry' && (
+          <p className="text-xs text-muted-foreground">
+            Only domain expiry monitors know when a domain runs out. On anything else this alert never fires.
           </p>
         )}
       </fieldset>

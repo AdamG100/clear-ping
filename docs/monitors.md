@@ -19,7 +19,7 @@ numbered in the order the questions come up:
    check's settings.
 2. **Name.** Optional. Left blank, it is called by its address.
 3. **Check**: Ping, ARP, TCP port, Web page (HTTP or HTTPS), DNS
-   lookup, Game server, SSL certificate or Cron job, with the settings of that kind, and how often to
+   lookup, Game server, SSL certificate, Domain expiry or Cron job, with the settings of that kind, and how often to
    measure it (every 30 seconds up to every hour; 5 minutes unless you change
    it).
 4. **Probes**: the probes that measure it. The first one ticked is its
@@ -90,6 +90,36 @@ whether a visitor would trust what it presents, and for how much longer.
   machine, so a private authority's certificates are reported as not trusted. A
   probe agent needs to be updated to measure one (it says so in the readings
   otherwise). Nothing is sent to a link-local address.
+
+## Domain expiry
+
+A **domain expiry** monitor asks the registry of a domain whether it is
+registered and until when, so a domain is not lost to a renewal nobody made.
+Give it the domain itself, such as `example.com`.
+
+- It asks over RDAP, the successor of WHOIS, at the server IANA lists for the
+  domain's ending (IANA's list is kept for a day). A name below a domain
+  (`www.example.com`) is looked up under the domain above it that is
+  registered, and the reading says which.
+- It is **up** while the domain is registered and has not run out, and **down**,
+  with the reason, when no registration is found or it has expired. The days
+  left and the registrar are kept in each reading and shown on the monitor's
+  page, and the **Domain expires in** [alert](alerting.md) warns before it
+  happens. Some registries do not say when a domain expires: it is then up,
+  and the alert has nothing to judge.
+- It is looked up **twice a day**, whatever the monitor's interval. There is no
+  interval to choose, because a registration does not change faster, and
+  registries throttle those who ask often. It has no probe to choose either: it
+  is asked from the dashboard, never from a probe agent.
+- A top-level domain whose registry has no RDAP service (many country
+  domains) **can't be looked up**. That is shown on its page, it stays grey
+  with no readings, and nothing alerts: it is not the same as down. A lookup
+  that failed because a registry or IANA could not be reached is not kept as a
+  reading either, and is tried again at the next one.
+- Nothing is sent to a registry beyond the name of the domain. Requests go
+  only to https servers with a name on the internet, which is also checked for
+  what the name resolves to, for the servers IANA's list names and for any
+  redirect they send.
 
 ## Cron jobs
 

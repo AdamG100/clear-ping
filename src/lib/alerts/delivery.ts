@@ -14,6 +14,7 @@ export function describeCondition(alert: Pick<AlertSettings, 'metric' | 'thresho
   const { label, unit, comparison } = ALERT_METRIC_LABELS[alert.metric];
   if (alert.metric === 'unreachable') return 'Stops responding';
   if (alert.metric === 'certExpiry') return `Certificate expires within ${alert.threshold} days`;
+  if (alert.metric === 'domainExpiry') return `Domain expires within ${alert.threshold} days`;
   return `${label} ${comparison} ${alert.threshold}${unit}`;
 }
 

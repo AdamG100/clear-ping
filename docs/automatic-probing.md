@@ -661,7 +661,8 @@ src/lib/
 │   ├── arp.ts         ARP, for a device on the local network that ignores ping
 │   ├── tcp.ts         TCP connect
 │   ├── http.ts        HTTP(S), certificate expiry included
-│   ├── ssl.ts         The certificate a server presents (certificate.ts judges it, starttls.ts starts TLS on a mail port)
+│   ├── domain.ts      When a domain expires (domain/ asks the registry over RDAP and reads the answer)
+│   ├── ssl.ts         The certificate a server presents (ssl/ judges the certificate and starts TLS on a mail port)
 │   ├── dns.ts         DNS, with dns/ for the wire format, transports and resolvers
 │   ├── game.ts        Game servers, with game/ for each game's query
 │   ├── metrics.ts     Median, jitter and the like, worked out the same way everywhere

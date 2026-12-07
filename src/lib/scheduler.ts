@@ -22,6 +22,7 @@ import { cleanOldAlertEvents } from './alerts/history';
 import { asksForTrace, evaluateAlerts, getAlerts, shouldTraceOnAlert } from './alerts/store';
 import { flushAlerts, queueAlert } from './alerts/outbox';
 import { graceOf, missedMessage, missIsDue, periodOf } from './heartbeat/timing';
+import { isNotRecorded } from './probes/domain';
 import { heartbeatStates, noteMissedRun } from './heartbeat/store';
 import { failedProbe } from './probes/result';
 import { cleanOldTraceroutes, ensureTracerouteSchema, lastAlertTraceAt, traceAndStore, trimAlertTraces } from './traceroute/store';
@@ -451,6 +452,12 @@ class ProbeScheduler {
     target: ScheduledTarget,
     results: ProbeResult[]
   ): Promise<void> {
+    // What a lookup could not find out (a domain whose registry has no RDAP service, or one that did
+    // not answer) is not a reading: nothing is kept and nothing is alerted on, but it was tried.
+    if (results.every(isNotRecorded)) {
+      await recordPairRound(target.id, target.probe, target.lastProbeTime, [], { updatedAt: Date.now(), address: null });
+      return;
+    }
     const round = worstOf(results);
 
     try {

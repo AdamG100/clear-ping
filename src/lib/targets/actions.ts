@@ -3,6 +3,7 @@ import type { ProbeMeasurement, ProbeResult, Target, TargetDefinition } from '@/
 import { createTarget, getAllTargets, setResolvedAddress, storeMeasurement } from '../db/database';
 import { runProbes } from '../probe-agents/client';
 import { measurementFrom, worstOf } from '../probes/result';
+import { isNotRecorded } from '../probes/domain';
 import { getScheduler } from '../scheduler';
 import { agentIdOf, primaryProbeOf, probeOf } from './probes';
 import { recordPairRound } from './store';
@@ -98,7 +99,8 @@ async function takeRound(target: Target, probes: ProbeId[]): Promise<ProbedNow> 
   for (const { probe, startedAt, results } of rounds) {
     // Counts as this interval's reading, so the scheduled one is not taken too.
     getScheduler().noteProbed(target.id, startedAt, probe);
-    const stored = results.map(result => measurementFrom(randomUUID(), result));
+    // What a lookup could not find out is told to whoever asked and not kept, as a scheduled one is not.
+    const stored = results.filter(result => !isNotRecorded(result)).map(result => measurementFrom(randomUUID(), result));
     for (const measurement of stored) await storeMeasurement(measurement);
     await recordPairRound(
       target.id,

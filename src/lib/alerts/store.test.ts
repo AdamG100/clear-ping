@@ -156,6 +156,39 @@ describe('certificate expiry', () => {
   })
 })
 
+describe('domain expiry', () => {
+  const DAY = 24 * 60 * 60 * 1000
+  const at = new Date('2026-10-05T12:00:00.000Z')
+  const domainRule = rule({ metric: 'domainExpiry', threshold: 30 })
+  const registeredFor = (days: number) =>
+    probe({ timestamp: at, details: { domain: { name: 'example.com', status: [], expiresAt: at.getTime() + days * DAY } } })
+
+  it('reports the days of registration left as of the reading', () => {
+    expect(observedValue(domainRule, registeredFor(90))).toBe(90)
+    expect(observedValue(domainRule, registeredFor(12.5))).toBe(12.5)
+  })
+
+  it('breaches when fewer days remain than the threshold, like a certificate', () => {
+    expect(isBreaching(domainRule, registeredFor(31))).toBe(false)
+    expect(isBreaching(domainRule, registeredFor(30))).toBe(false)
+    expect(isBreaching(domainRule, registeredFor(29))).toBe(true)
+    expect(isBreaching(domainRule, registeredFor(-2))).toBe(true)
+  })
+
+  it('does not take a certificate for a registration, or the other way', () => {
+    const certificate = probe({ timestamp: at, details: { certExpiresAt: at.getTime() + 5 * DAY } })
+    expect(observedValue(domainRule, certificate)).toBeNull()
+    expect(observedValue(rule({ metric: 'certExpiry', threshold: 14 }), registeredFor(5))).toBeNull()
+  })
+
+  it('holds its state for a registry that does not say when a domain expires', () => {
+    const silent = probe({ timestamp: at, details: { domain: { name: 'example.de', status: [] } } })
+    expect(observedValue(domainRule, silent)).toBeNull()
+    expect(isBreaching(domainRule, silent)).toBe(false)
+    expect(isBreaching({ ...domainRule, state: 'firing' }, silent)).toBe(true)
+  })
+})
+
 describe('shouldTraceOnAlert', () => {
   const now = new Date('2026-10-20T12:00:00.000Z').getTime()
   const minutesAgo = (minutes: number) => new Date(now - minutes * 60_000)

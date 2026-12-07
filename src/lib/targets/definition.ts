@@ -1,7 +1,8 @@
-import type { IpVersion, ProbeConfig, Target, TargetDefinition } from '@/types/probe'
+import type { IpVersion, ProbeConfig, ProbeType, Target, TargetDefinition } from '@/types/probe'
 import { normalizeGroupPath } from './group-path'
 import { classifyHost, IP_VERSIONS, isIpVersion, isValidHost, normalizeHost } from '../probes/host'
 import { ipVersionProblem, isProbeType, PROBE_TYPES, validateProbeConfig } from '../probes/config'
+import { hasOwnCadence, readingEvery } from './cadence'
 
 /**
  * Checking what a new target is made of.
@@ -31,7 +32,7 @@ export function validateTargetDefinition(raw: unknown): DefinitionValidation {
   const host = input.host || (probeType === 'heartbeat' ? heartbeatHost() : input.host)
   const name = typeof input.name === 'string' ? input.name.trim() : ''
 
-  if (!name || !host || !probeType || !interval) {
+  if (!name || !host || !probeType || !(interval || hasOwnCadence(probeType as ProbeType))) {
     return { ok: false, error: 'Missing required fields' }
   }
 
@@ -51,7 +52,7 @@ export function validateTargetDefinition(raw: unknown): DefinitionValidation {
   const familyProblem = ipVersionProblem(probeType, ipVersion as IpVersion | undefined)
   if (familyProblem) return { ok: false, error: familyProblem }
 
-  const intervalSeconds = Number(interval)
+  const intervalSeconds = Number(interval || 300)
   if (!Number.isFinite(intervalSeconds) || intervalSeconds < 10 || intervalSeconds > 86400) {
     return { ok: false, error: 'Interval must be between 10 and 86400 seconds' }
   }
@@ -71,7 +72,7 @@ export function validateTargetDefinition(raw: unknown): DefinitionValidation {
       probeType,
       ipVersion: ipVersion ?? 'auto',
       probeConfig: config.config,
-      interval: intervalSeconds,
+      interval: readingEvery(probeType, config.config, intervalSeconds),
       ...(group ? { group } : {}),
     },
   }

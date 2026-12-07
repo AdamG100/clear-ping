@@ -1,8 +1,8 @@
 import type { DnsRecordType, HttpHeader, HttpMethod, IpVersion, JsonCheck, JsonCheckOperator, ProbeConfig, ProbeType, Target, GameQuery } from '@/types/probe'
 import { validateResolvers } from './dns/resolvers'
 import { classifyHost, isIpv6, normalizeHost, resolverDomain } from './host'
-import { jsonCheckProblem, MAX_JSON_CHECKS } from './json-check'
-import { STARTTLS_PROTOCOLS, type StartTlsProtocol } from './starttls'
+import { jsonCheckProblem, MAX_JSON_CHECKS } from './http/json-check'
+import { STARTTLS_PROTOCOLS, type StartTlsProtocol } from './ssl/starttls'
 import { DEFAULT_HEARTBEAT_GRACE, DEFAULT_HEARTBEAT_PERIOD, MAX_HEARTBEAT_GRACE, MAX_HEARTBEAT_PERIOD, MIN_HEARTBEAT_PERIOD, formatDuration } from '../heartbeat/timing'
 
 /**
@@ -18,7 +18,7 @@ import { DEFAULT_HEARTBEAT_GRACE, DEFAULT_HEARTBEAT_PERIOD, MAX_HEARTBEAT_GRACE,
  * Pure, with no Node imports: the add-target dialog runs this as you type.
  */
 
-export const PROBE_TYPES: readonly ProbeType[] = ['ping', 'arp', 'tcp', 'game', 'http', 'dns', 'heartbeat', 'ssl']
+export const PROBE_TYPES: readonly ProbeType[] = ['ping', 'arp', 'tcp', 'game', 'http', 'dns', 'heartbeat', 'ssl', 'domainExpiry']
 
 /**
  * Whether a probe counts packets of its own, so a target can ask for how many:
@@ -323,6 +323,14 @@ export function validateProbeConfig(probeType: ProbeType, host: string, raw: unk
       }
 
       return { ok: true, config }
+    }
+
+    case 'domainExpiry': {
+      // A name that is registered, not an address, and with a top-level domain above it.
+      if (classifyHost(host) !== 'hostname' || !host.includes('.')) {
+        return { ok: false, error: 'Enter a domain name, such as example.com' }
+      }
+      return { ok: true, config: {} }
     }
 
     case 'ssl': {

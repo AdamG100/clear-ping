@@ -8,7 +8,7 @@ import { Select } from '@/components/arc/select/select'
 import { Textarea } from '@/components/arc/textarea/textarea'
 import { Tooltip } from '@/components/arc/tooltip/tooltip'
 import { BODY_TYPES, HTTP_METHODS, MAX_HEADERS, methodHasBody } from '@/lib/probes/config'
-import { JSON_CHECK_LABEL, JSON_CHECK_OPERATORS, jsonCheckProblem, MAX_JSON_CHECKS } from '@/lib/probes/json-check'
+import { JSON_CHECK_LABEL, JSON_CHECK_OPERATORS, jsonCheckProblem, MAX_JSON_CHECKS } from '@/lib/probes/http/json-check'
 import type { HttpMethod, JsonCheck, JsonCheckOperator, ProbeConfig } from '@/types/probe'
 
 /**

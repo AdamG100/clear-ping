@@ -458,7 +458,7 @@ export default function StatsCards({
   // been loaded and found empty.
   const latencyTrendValue = !hasData ? "No data" : (isCurrentlyOffline ? "Offline" :
     // A cron job is not timed unless it says when a run starts.
-    avgLatency === null ? (vocabulary.method === "Cron" ? "Not timed" : "No replies") :
+    avgLatency === null ? (vocabulary.method === "Cron" || vocabulary.method === "Domain" ? "Not timed" : "No replies") :
     avgLatency <= 50 ? "Excellent" :
     avgLatency <= 100 ? "Good" :
     avgLatency <= 200 ? "Fair" :

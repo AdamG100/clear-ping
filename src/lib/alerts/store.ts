@@ -923,6 +923,7 @@ export async function sendTestAlert(alert: Alert, target?: Pick<Target, 'id' | '
     jitter: alert.threshold + 30,
     unreachable: 1,
     certExpiry: Math.max(0, alert.threshold - 5),
+    domainExpiry: Math.max(0, alert.threshold - 5),
   };
 
   return deliverAlert(

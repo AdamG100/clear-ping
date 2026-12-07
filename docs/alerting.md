@@ -37,6 +37,7 @@ a test, mute it, edit it and delete it.
 | Jitter | Jitter exceeds the threshold (ms) |
 | Unreachable | A probe gets no reply at all |
 | Certificate expires in | Fewer days than the threshold remain on the certificate of an HTTPS or SSL certificate monitor |
+| Domain expires in | Fewer days than the threshold remain on the registration of a domain expiry monitor |
 
 The certificate condition is the one that fires when a value falls *below* its
 threshold. It defaults to a single probe rather than several in a row: a
@@ -45,6 +46,14 @@ have a certificate, so on any other monitor it never fires. An SSL certificate
 monitor goes down on its own when the certificate is already bad (expired,
 self-signed, for another name), so a plain **Unreachable** alert covers that, and
 this one is for the weeks before.
+
+**Domain expires in** works the same way, on the registration of a [domain
+expiry](monitors.md#domain-expiry) monitor: it counts the days from the reading
+to the expiry date the registry gave, fires when fewer than the threshold
+remain (30 days is the suggestion, as a renewal can take time), and defaults to
+one reading in a row since a registration does not flap. It never fires on
+another kind of monitor, and holds its state on a reading where the registry
+gave no expiry date.
 
 ### Tracing the route when an alert fires
 

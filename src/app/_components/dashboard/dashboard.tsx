@@ -61,6 +61,7 @@ import { useSignedIn } from './use-signed-in'
 import { DEFAULT_SETTINGS_SECTION, isSettingsSection, pathOf, SETTINGS_SECTION_LABELS, SETTINGS_SECTIONS, type DashboardPage } from '@/lib/dashboard-pages'
 import { ProbeDetailsPanel } from '../targets/probe-details'
 import { CronJobPanel } from '../targets/cron-job-panel'
+import { DomainNotice } from '../targets/domain-notice'
 import { agentDown, holdReason, type ProbeFromFilter } from '../targets/probed-from'
 import { TraceroutePanel } from '../targets/traceroute-panel'
 import { CopyAddress } from './copy-address'
@@ -2138,6 +2139,7 @@ export function Dashboard() {
                 />
               )}
 
+              {selectedTarget.probeType === 'domainExpiry' && <DomainNotice key={selectedTarget.id} target={selectedTarget} />}
               {selectedTarget.probeType === 'heartbeat' && !readOnly && <CronJobPanel key={selectedTarget.id} target={selectedTarget} />}
 
               <ProbeDetailsPanel

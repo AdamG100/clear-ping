@@ -9,6 +9,7 @@ import { validateTargetDefinition } from '@/lib/targets/definition';
 import { listProbeAgentSummaries } from '@/lib/probe-agents/store';
 import { localProbeName, readRequestedProbes } from '@/lib/probe-agents/probes';
 import { agentIdOf } from '@/lib/targets/probes';
+import { runsHereOnly } from '@/lib/targets/cadence';
 import { LOCAL_PROBE } from '@/types/probe-agent';
 import { actorFor } from '@/lib/security/access';
 import { recordActivity } from '@/lib/security/store';
@@ -72,8 +73,8 @@ export async function POST(request: NextRequest) {
     const from = await readRequestedProbes(body);
     if (!from.ok) return NextResponse.json({ error: from.error }, { status: 400 });
 
-    // A cron job is heard here, from no probe: where it is "probed from" is not a choice.
-    const probes = definition.target.probeType === 'heartbeat' ? [LOCAL_PROBE] : from.probes ?? [LOCAL_PROBE];
+    // A cron job is heard here and a domain is looked up from here: where it is "probed from" is not a choice.
+    const probes = runsHereOnly(definition.target.probeType) ? [LOCAL_PROBE] : from.probes ?? [LOCAL_PROBE];
     const target = await createTarget({
       id: randomUUID(),
       ...definition.target,

@@ -1,6 +1,6 @@
 import { X509Certificate } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import { CA, LEAF, SELF_SIGNED } from '../__fixtures__/certificates'
+import { CA, LEAF, SELF_SIGNED } from '../../__fixtures__/certificates'
 import { altNamesOf, certificateProblem, readCertificate, type PeerCertificateLike } from './certificate'
 
 const DAY = 86_400_000

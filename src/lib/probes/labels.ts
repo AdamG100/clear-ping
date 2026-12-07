@@ -90,6 +90,18 @@ const VOCABULARY: Record<ProbeType, ProbeVocabulary> = {
     unit: 'requests',
     summarize: (latency, loss) => `${latency}ms to first byte, ${loss}% of requests failed`,
   },
+  domainExpiry: {
+    method: 'Domain',
+    latencyTitle: 'Lookup',
+    latencyLabel: 'Domains are not timed',
+    lossTitle: 'Failed Checks',
+    lossLabel: 'Average share of checks where the domain was not registered, or had run out',
+    jitterLabel: 'Domains are not timed',
+    chartTitle: 'Registration checks',
+    noLoss: 'No failed checks in this window',
+    unit: 'checks',
+    summarize: (_latency, loss) => `${loss}% of checks failed`,
+  },
   ssl: {
     method: 'SSL',
     latencyTitle: 'Median Handshake Time',
@@ -227,6 +239,9 @@ export function describeProbe(
       const once = method !== 'GET' && method !== 'HEAD' ? ' Sent once a probe.' : ''
       return `${method === 'GET' && !sends ? 'Requests' : `Sends a ${method} to`} ${httpUrlFor(host, config)}${sends ? ` with ${sends}` : ''} and expects ${wanted}${keyword}.${checks}${once}${certificate}${family}`
     }
+
+    case 'domainExpiry':
+      return `Asks the registry whether ${host} is registered and until when, over RDAP, twice a day whatever the interval. Down, and says why, if it is not registered or has run out. Keeps the days left and the registrar, and the "Domain expires in" alert warns before it does. A top-level domain whose registry has no RDAP service can't be looked up, which is not the same as down.`
 
     case 'ssl': {
       const mail = config.starttls ? ` Asks the ${config.starttls.toUpperCase()} server to start TLS first.` : ''

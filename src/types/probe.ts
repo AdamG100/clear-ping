@@ -1,13 +1,13 @@
 import type { ProbeAgentSummary, ProbeId } from './probe-agent';
 import type { AlertRuleSettings, ConditionResult, ProbeVerdict } from './alert-rules';
 
-export type ProbeType = 'ping' | 'arp' | 'dns' | 'tcp' | 'game' | 'http' | 'heartbeat' | 'ssl';
+export type ProbeType = 'ping' | 'arp' | 'dns' | 'tcp' | 'game' | 'http' | 'heartbeat' | 'ssl' | 'domainExpiry';
 
 export type ProbeStatus = 'active' | 'paused' | 'error';
 
 export type TimeRange = '1h' | '3h' | '6h' | '12h' | '24h' | '2d' | '7d' | '30d' | '90d';
 
-export type TargetType = 'ip' | 'domain' | 'arp' | 'dns' | 'tcp' | 'game' | 'http' | 'heartbeat' | 'ssl';
+export type TargetType = 'ip' | 'domain' | 'arp' | 'dns' | 'tcp' | 'game' | 'http' | 'heartbeat' | 'ssl' | 'domainExpiry';
 
 /**
  * How a game server probe asks the server how it is: in the game's own query,
@@ -188,6 +188,8 @@ export interface ProbeDetails {
   certificate?: CertificateReading;
   /** ssl: the TLS version the connection used, such as TLSv1.3. */
   tlsProtocol?: string;
+  /** domainExpiry: what the registry says of the domain. */
+  domain?: DomainReading;
   /** dns: the answer to the last query that got one. */
   answers?: string[];
   /** dns, with several resolvers: how each of them did, in the order they are listed. */
@@ -196,6 +198,25 @@ export interface ProbeDetails {
   gameServer?: GameServerInfo;
   /** heartbeat: how the reading came about, and how long the run took when the job said when it started. */
   heartbeat?: { event: 'ping' | 'fail' | 'missed'; runMs?: number };
+}
+
+/** What a registry says of a domain, or why it could not be asked. */
+export interface DomainReading {
+  /** The registered name that was looked up, which for a subdomain is the one above it. */
+  name: string;
+  expiresAt?: number;
+  registeredAt?: number;
+  /** Days of registration left when it was read, negative once it has run out. */
+  daysLeft?: number;
+  registrar?: string;
+  /** What the registry marks it as: "client transfer prohibited" and the like. */
+  status: string[];
+  /**
+   * Set when nothing was learned of the domain's registration: its registry has
+   * no RDAP service ("unsupported"), the lookup did not work ("error"), or no
+   * registration exists ("unregistered").
+   */
+  lookup?: 'unsupported' | 'error' | 'unregistered';
 }
 
 /** What is known of a certificate a server presented. */
@@ -587,7 +608,7 @@ export const TIME_RANGE_CONFIG: Record<TimeRange, { label: string; hours: number
   '90d': { label: '90 Days', hours: 2160 },
 };
 
-export type AlertMetric = 'packetLoss' | 'latency' | 'jitter' | 'unreachable' | 'certExpiry';
+export type AlertMetric = 'packetLoss' | 'latency' | 'jitter' | 'unreachable' | 'certExpiry' | 'domainExpiry';
 
 export type AlertState = 'ok' | 'firing';
 
@@ -734,4 +755,5 @@ export const ALERT_METRIC_LABELS: Record<
   jitter: { label: 'Jitter', unit: 'ms', comparison: 'above' },
   unreachable: { label: 'Unreachable', unit: '', comparison: 'above' },
   certExpiry: { label: 'Certificate expires in', unit: ' days', comparison: 'below' },
+  domainExpiry: { label: 'Domain expires in', unit: ' days', comparison: 'below' },
 };

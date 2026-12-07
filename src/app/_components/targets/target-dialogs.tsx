@@ -37,8 +37,9 @@ import {
 import { DualStackBadge, Ipv6Badge, TypeBadge } from './target-badges'
 import { ResolverList } from './resolver-list'
 import { RequestFields, requestConfigFrom, requestDraftFrom, requestProblem, type RequestDraft } from './request-settings'
-import { Gamepad2, Globe, HeartPulse, Network, Pause, Plug, Router, ShieldCheck, Trash2, Wifi } from 'lucide-react'
-import { STARTTLS_LABEL, STARTTLS_PORT, STARTTLS_PROTOCOLS, type StartTlsProtocol } from '@/lib/probes/starttls'
+import { CalendarClock, Gamepad2, Globe, HeartPulse, Network, Pause, Plug, Router, ShieldCheck, Trash2, Wifi } from 'lucide-react'
+import { STARTTLS_LABEL, STARTTLS_PORT, STARTTLS_PROTOCOLS, type StartTlsProtocol } from '@/lib/probes/ssl/starttls'
+import { hasOwnCadence, runsHereOnly } from '@/lib/targets/cadence'
 import { DEFAULT_HEARTBEAT_GRACE, DEFAULT_HEARTBEAT_PERIOD, formatDuration } from '@/lib/heartbeat/timing'
 import { Masked } from '../privacy/masked'
 
@@ -155,6 +156,7 @@ const PROBE_METHODS: { value: ProbeType; label: string; question: string; icon: 
   { value: 'game', label: 'Game server', question: 'Is a game server up, and how fast does it answer?', icon: Gamepad2 },
   { value: 'http', label: 'Web page', question: 'HTTP. Does a page load as expected?', icon: Globe },
   { value: 'dns', label: 'DNS lookup', question: 'Is DNS answering correctly?', icon: Network },
+  { value: 'domainExpiry', label: 'Domain expiry', question: 'Is the domain registered, and until when?', icon: CalendarClock },
   { value: 'ssl', label: 'SSL certificate', question: 'Is the certificate valid, and how long has it got?', icon: ShieldCheck },
   { value: 'heartbeat', label: 'Cron job', question: 'Did a scheduled job run? It calls a URL each time.', icon: HeartPulse },
 ]
@@ -279,6 +281,18 @@ function ProbeConfigFields({
           </FieldHint>
         )}
       </div>
+    )
+  }
+
+  if (probeType === 'domainExpiry') {
+    return (
+      <FieldHint>
+        Asks the registry whether the domain is registered and until when (over RDAP), twice a day. It goes down, and
+        says why, if no registration is found or it has run out, and the Domain expires in alert warns before it does.
+        Give the domain itself, such as example.com: for a name below one, the domain above it is looked up. Not every
+        top-level domain has an RDAP service, and one that has not is shown as one that can&apos;t be looked up, not as
+        down.
+      </FieldHint>
     )
   }
 
@@ -663,6 +677,7 @@ const RECAP_VERB: Record<ProbeType, string> = {
   dns: 'Looks up',
   heartbeat: 'Waits for',
   ssl: 'Checks the certificate of',
+  domainExpiry: 'Looks up the registration of',
 }
 
 /** The whole target in a line, beside the button that creates it. */
@@ -798,6 +813,9 @@ export function TargetForm({ idPrefix, initial, availableGroups, submitLabel, on
   const isDomain = hostKind === 'hostname'
   // A cron job is called, not measured: no address, no probes, no interval.
   const isCron = probeType === 'heartbeat'
+  // A domain is looked up twice a day from here whatever it is told, and a cron job reports in: neither has an interval or a probe to choose.
+  const ownCadence = hasOwnCadence(probeType)
+  const hereOnly = runsHereOnly(probeType)
 
   const handleAddressChange = (value: string) => {
     setAddress(value)
@@ -885,7 +903,7 @@ export function TargetForm({ idPrefix, initial, availableGroups, submitLabel, on
       probeConfig: validation.config,
       interval,
       group: group === NEW_GROUP ? newGroupPath : group,
-      probes: isCron ? [LOCAL_PROBE] : probes,
+      probes: hereOnly ? [LOCAL_PROBE] : probes,
     })
   }
 
@@ -897,7 +915,7 @@ export function TargetForm({ idPrefix, initial, availableGroups, submitLabel, on
   // fine, and never for the port, which reports under its own field: two
   // messages for one mistake is one too many.
   const settingsError = hostValid && host && !problems.port ? (!validation.ok ? validation.error : attempted ? headerProblem : null) : null
-  const recap = isValid && validation.ok ? (isCron ? `Waits for the job to call every ${formatDuration(config.period ?? DEFAULT_HEARTBEAT_PERIOD)}` : recapFor(host, probeType, config, interval)) : null
+  const recap = isValid && validation.ok ? (probeType === 'domainExpiry' ? `Looks up the registration of ${host} twice a day` : isCron ? `Waits for the job to call every ${formatDuration(config.period ?? DEFAULT_HEARTBEAT_PERIOD)}` : recapFor(host, probeType, config, interval)) : null
 
   // "New group…" picked: typing goes to the new group's name next. Once the
   // list has closed, which hands focus back to itself first.
@@ -1032,16 +1050,16 @@ export function TargetForm({ idPrefix, initial, availableGroups, submitLabel, on
           hint={isCron ? 'A cron job is not measured: it reports in, and a run that does not is a down reading.' : "How it is checked, picked from the address where possible, and how often."}
         >
           {methodSection}
-          {!isCron && (
+          {!ownCadence && (
             <div className="grid items-start gap-4 sm:grid-cols-2">
               <IntervalSelect id={`${idPrefix}-interval`} value={interval} onChange={setInterval} />
             </div>
           )}
-          {!isCron && hostKind !== 'ipv4' && hostKind !== 'ipv6' && !asksNoAddress && probeType !== 'arp' && <IpVersionPicker value={ipVersion} onChange={setIpVersion} />}
+          {!ownCadence && hostKind !== 'ipv4' && hostKind !== 'ipv6' && !asksNoAddress && probeType !== 'arp' && <IpVersionPicker value={ipVersion} onChange={setIpVersion} />}
         </FormSection>
 
         {/* From where: asked only once there is somewhere besides here. */}
-        {probeAgents.length > 0 && !isCron && (
+        {probeAgents.length > 0 && !hereOnly && (
           <FormSection number={4} tone="series-2" title="Probes" hint="Readings show the network as each chosen machine sees it. Tick more than one to compare them.">
             <ProbeChecklist idPrefix={idPrefix} probes={summaries} value={probes} onChange={setProbes} />
             {initial.host !== '' && !sameProbes(probes, initial.probes) && (

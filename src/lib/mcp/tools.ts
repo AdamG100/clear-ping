@@ -35,6 +35,7 @@ import { agentIdOf, knownProbeIdsOf, primaryProbeOf, probeIdsOf, sameProbes } fr
 import { LOCAL_PROBE, type ProbeId } from '@/types/probe-agent'
 import { getScheduler } from '../scheduler'
 import { addTargets, NotMeasuredError, probeNow } from '../targets/actions'
+import { runsHereOnly } from '../targets/cadence'
 import { measurementKey, validateTargetDefinition } from '../targets/definition'
 import { probeNames } from '../probe-agents/probes'
 import { ensureTracerouteSchema, getTraceroutes, traceAndStore, traceFamiliesProblem } from '../traceroute/store'
@@ -68,6 +69,7 @@ const PROBE_NAME: Record<Target['probeType'], string> = {
   dns: 'DNS query',
   heartbeat: 'Cron job (the job calls a URL, and a missed run is down)',
   ssl: 'TLS handshake and certificate check',
+  domainExpiry: 'Registry (RDAP) lookup of when the domain expires',
 }
 
 // ─── Arguments ──────────────────────────────────────────────────────────────
@@ -761,7 +763,7 @@ const TARGET_PROPERTIES = {
     type: 'string',
     enum: PROBE_TYPES,
     description:
-      'How to check it: "ping" (ICMP), "arp" (a device on the same network as the probe answers ARP, even if it ignores ping; IPv4 and Linux only, so usually from a probe agent on that network), "tcp" (a port accepts connections), "game" (a game server answers its query), "http" (a page loads), "dns" (a lookup answers), "ssl" (the certificate the server presents is valid, and how long it has left) or "heartbeat" (a cron job that has to call a URL of its own, which its owner finds on the monitor page in the dashboard; a run that does not come is down. It has no address and is never probed from anywhere). Left out, it is taken from the address: a URL is http, udp://host:port is game, host:port is tcp, anything else ping.',
+      'How to check it: "ping" (ICMP), "arp" (a device on the same network as the probe answers ARP, even if it ignores ping; IPv4 and Linux only, so usually from a probe agent on that network), "tcp" (a port accepts connections), "game" (a game server answers its query), "http" (a page loads), "dns" (a lookup answers), "ssl" (the certificate the server presents is valid, and how long it has left), "domainExpiry" (the address is a domain name; the registry says it is registered and until when, looked up from here twice a day) or "heartbeat" (a cron job that has to call a URL of its own, which its owner finds on the monitor page in the dashboard; a run that does not come is down. It has no address and is never probed from anywhere). Left out, it is taken from the address: a URL is http, udp://host:port is game, host:port is tcp, anything else ping.',
   },
   group: { type: 'string', description: 'The group to put it in, as a path: "Home/Network". Made if it is not there. An empty string for no group.' },
   interval_seconds: { type: 'number', description: 'How often to probe it, from 10 to 86400 seconds. 300 unless said.' },
@@ -893,7 +895,7 @@ const addTargetsTool: McpTool = {
       const input = isRecord(entry) ? entry : {}
       const where = `Monitor ${index + 1}${typeof input.address === 'string' ? ` (${input.address})` : ''}`
       const definition = definitionFrom(input, where)
-      const probes = definition.probeType === 'heartbeat' ? [LOCAL_PROBE] : (await probesFrom(input, where)) ?? [LOCAL_PROBE]
+      const probes = runsHereOnly(definition.probeType) ? [LOCAL_PROBE] : (await probesFrom(input, where)) ?? [LOCAL_PROBE]
       // Already measured when every probe asked for measures it.
       const keys = probes.map(probe => `${probe}|${measurementKey(definition)}`)
       const as = keys.every(key => monitored.has(key)) ? monitored.get(keys[0]) : undefined

@@ -160,6 +160,8 @@ function headline(event: AlertEvent): string {
       return `${event.targetName} is not responding`;
     case 'certExpiry':
       return `${event.targetName}: certificate is about to expire`;
+    case 'domainExpiry':
+      return `${event.targetName}: domain is about to expire`;
     default:
       return `${event.targetName}: ${ALERT_METRIC_LABELS[event.metric].label.toLowerCase()} is too high`;
   }
@@ -173,6 +175,8 @@ function headlineForMany(event: AlertEvent, count: number): string {
       return `${monitors} are not responding`;
     case 'certExpiry':
       return `Certificates are about to expire on ${monitors}`;
+    case 'domainExpiry':
+      return `Domains are about to expire on ${monitors}`;
     default:
       return `${ALERT_METRIC_LABELS[event.metric].label} is too high on ${monitors}`;
   }

@@ -6,6 +6,7 @@ import { getScheduler } from '@/lib/scheduler';
 import { initializeServer } from '@/lib/init';
 import { probeNames, readRequestedProbes } from '@/lib/probe-agents/probes';
 import { agentIdOf, probeIdsOf, sameProbes } from '@/lib/targets/probes';
+import { hasOwnCadence, readingEvery, runsHereOnly } from '@/lib/targets/cadence';
 import type { Target } from '@/types/probe';
 import { actorFor } from '@/lib/security/access';
 import { recordActivity } from '@/lib/security/store';
@@ -121,9 +122,9 @@ export async function PATCH(
     // Null moves it back to being probed from this server.
     const from = await readRequestedProbes(body);
     if (!from.ok) return NextResponse.json({ error: from.error }, { status: 400 });
-    // A cron job is heard here, from no probe: where it is "probed from" is not a choice.
+    // A cron job is heard here and a domain is looked up from here: where it is "probed from" is not a choice.
     const before = from.probes !== undefined ? await getTargetById(id) : null;
-    const isCron = (updates.probeType ?? before?.probeType) === 'heartbeat';
+    const isCron = runsHereOnly(updates.probeType ?? before?.probeType ?? 'ping');
     if (from.probes !== undefined && !isCron) {
       updates.probes = from.probes.map((probe, position) => ({ id: probe, position }));
       updates.probeAgentId = agentIdOf(from.probes[0]);
@@ -147,6 +148,15 @@ export async function PATCH(
         return NextResponse.json({ error: config.error }, { status: 400 });
       }
       updates.probeConfig = config.config;
+      // A cron job and a domain are read at their own pace, which follows from their settings.
+      const kind = updates.probeType ?? existing.probeType;
+      if (hasOwnCadence(kind)) updates.interval = readingEvery(kind, config.config, existing.interval);
+    }
+
+    // An interval sent for a cron job or a domain is not what they are read at.
+    if (updates.interval !== undefined && updates.probeConfig === undefined) {
+      const existing = await getTargetById(id);
+      if (existing && hasOwnCadence(updates.probeType ?? existing.probeType)) delete updates.interval;
     }
 
     // Likewise the probe and the IP version: ARP set to IPv6 could only fail.

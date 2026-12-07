@@ -455,3 +455,16 @@ describe('validateProbeConfig for an SSL certificate', () => {
     expect(targetAddressLabel({ host: '2001:db8::1', probeType: 'ssl', probeConfig: { port: 8443 } })).toBe('[2001:db8::1]:8443')
   })
 })
+
+describe('validateProbeConfig for a domain', () => {
+  it('takes a domain name and nothing else', () => {
+    expect(validateProbeConfig('domainExpiry', 'example.com', {})).toEqual({ ok: true, config: {} })
+    expect(validateProbeConfig('domainExpiry', 'www.example.co.uk', undefined)).toEqual({ ok: true, config: {} })
+  })
+
+  it('turns down an address and a name with no ending', () => {
+    expect(validateProbeConfig('domainExpiry', '192.0.2.1', {})).toMatchObject({ ok: false, error: 'Enter a domain name, such as example.com' })
+    expect(validateProbeConfig('domainExpiry', '2001:db8::1', {})).toMatchObject({ ok: false })
+    expect(validateProbeConfig('domainExpiry', 'localhost', {})).toMatchObject({ ok: false })
+  })
+})

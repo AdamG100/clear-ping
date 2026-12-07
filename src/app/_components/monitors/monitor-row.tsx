@@ -2,7 +2,7 @@
 
 import { memo } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import { Activity, Cable, ClipboardCopy, Copy, ExternalLink, Gamepad2, Globe, GripVertical, HeartPulse, Network, Pause, Pencil, Play, Plug, Share2, ShieldCheck, Trash2, type LucideIcon } from 'lucide-react'
+import { Activity, Cable, CalendarClock, ClipboardCopy, Copy, ExternalLink, Gamepad2, Globe, GripVertical, HeartPulse, Network, Pause, Pencil, Play, Plug, Share2, ShieldCheck, Trash2, type LucideIcon } from 'lucide-react'
 import { Checkbox } from '@/components/arc/checkbox/checkbox'
 import { Tooltip } from '@/components/arc/tooltip/tooltip'
 import { useToast } from '@/components/notifications'
@@ -31,6 +31,7 @@ const KIND_ICON: Record<ProbeType, LucideIcon> = {
   http: Globe,
   heartbeat: HeartPulse,
   ssl: ShieldCheck,
+  domainExpiry: CalendarClock,
 }
 
 const ICON = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const
