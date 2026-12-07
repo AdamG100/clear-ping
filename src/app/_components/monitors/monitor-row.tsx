@@ -9,7 +9,7 @@ import { useToast } from '@/components/notifications'
 import { copyText } from '@/lib/clipboard'
 import { targetAddressLabel } from '@/lib/probes/config'
 import { addressFamilyFor, isDualStack } from '@/lib/probes/host'
-import { formatInterval, relativeTime } from '@/lib/targets/monitor-state'
+import { formatInterval } from '@/lib/targets/monitor-state'
 import { probeIdsOf } from '@/lib/targets/probes'
 import { cn } from '@/lib/utils'
 import type { OverviewTarget } from '@/types/overview'
@@ -18,6 +18,7 @@ import { Masked } from '../privacy/masked'
 import { DualStackBadge, Ipv6Badge } from '../targets/target-badges'
 import { ProbeCount } from '../targets/probed-from'
 import { ROW_GRID, SHOW_FROM_2XL, SHOW_FROM_4XL } from './columns'
+import { LastCheck } from './last-check'
 import { RowMenu } from './row-menu'
 import { Sparkline } from './sparkline'
 import { StatusPill } from './status-pill'
@@ -48,7 +49,6 @@ export interface MonitorRowProps {
   /** The last day of it, from the overview: uptime and response. */
   day?: OverviewTarget
   trace?: SparklinePoint[]
-  now: number
   checked: boolean
   onCheckedChange?: (id: string, checked: boolean) => void
   /** How far in the group's depth sets it: the monitor's own indent, in pixels. */
@@ -82,7 +82,6 @@ export const MonitorRow = memo(function MonitorRow({
   target,
   day,
   trace,
-  now,
   checked,
   onCheckedChange,
   indent = 0,
@@ -219,7 +218,7 @@ export const MonitorRow = memo(function MonitorRow({
       </div>
 
       <div role="cell" className={cn(SHOW_FROM_4XL, 'truncate text-sm text-muted-foreground')}>
-        {paused ? '—' : relativeTime(target.lastCheck, now)}
+        {paused ? '—' : <LastCheck at={target.lastCheck} />}
       </div>
 
       <div role="cell">{!floating && !deleting && <RowMenu label={`Actions for ${target.name}`} items={items} />}</div>

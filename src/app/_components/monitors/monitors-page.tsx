@@ -213,13 +213,6 @@ export function MonitorsPage({
   const day = useOverview(refreshKey, reportError)
   const dayById = useMemo(() => new Map((day?.targets ?? []).map(entry => [entry.targetId, entry])), [day])
 
-  // For "3m ago", moved on now and then rather than on every reading.
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 15_000)
-    return () => window.clearInterval(timer)
-  }, [])
-
   const targetsById = useMemo(() => new Map(targets.map(target => [target.id, target])), [targets])
 
   // The arrangement the server knows about...
@@ -651,7 +644,7 @@ export function MonitorsPage({
                                     target={target}
                                     day={dayById.get(id)}
                                     trace={series?.[id]}
-                                    now={now}
+                                   
                                     checked={selection.has(id)}
                                     onCheckedChange={toggleOne}
                                     indent={filtering || onlyUngrouped ? 0 : depth * 20 + 20}
@@ -697,7 +690,7 @@ export function MonitorsPage({
 
               {drag.active && draggedTarget && (
                 <RowDragOverlay drag={drag.active} x={drag.x} y={drag.y}>
-                  <MonitorRow target={draggedTarget} day={dayById.get(draggedTarget.id)} trace={series?.[draggedTarget.id]} now={now} checked={false} floating actions={actions} />
+                  <MonitorRow target={draggedTarget} day={dayById.get(draggedTarget.id)} trace={series?.[draggedTarget.id]} checked={false} floating actions={actions} />
                 </RowDragOverlay>
               )}
             </MotionConfig>
