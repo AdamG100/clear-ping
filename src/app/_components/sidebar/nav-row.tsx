@@ -57,7 +57,6 @@ export function NavRow({ item }: { item: NavItem }) {
             : undefined
       }
       className={navRowClass(item.current, off)}
-      suppressHydrationWarning
     >
       <span className={cn('flex shrink-0', item.current && !off && 'text-primary')}>{item.icon}</span>
       <span className="min-w-0 flex-1 truncate">{item.label}</span>
