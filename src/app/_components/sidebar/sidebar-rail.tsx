@@ -1,6 +1,6 @@
 'use client'
 
-import { PanelLeftOpen } from 'lucide-react'
+import { PanelLeftOpen, Search } from 'lucide-react'
 import { Badge } from '@/components/arc/badge/badge'
 import { Button } from '@/components/arc/button/button'
 import { Tooltip } from '@/components/arc/tooltip/tooltip'
@@ -55,13 +55,21 @@ function RailButton({ item }: { item: NavItem }) {
   )
 }
 
-export function SidebarRail({ items, help, onExpand }: { items: NavItem[]; help: NavItem[]; onExpand?: () => void }) {
+export function SidebarRail({ items, help, onExpand, onOpenSwitcher }: { items: NavItem[]; help: NavItem[]; onExpand?: () => void; onOpenSwitcher: () => void }) {
   return (
     <>
       <div className="flex h-[4.25rem] shrink-0 items-center justify-center border-b border-sidebar-border">
         <Beside name="Expand sidebar">
           <Button id={SIDEBAR_EXPAND_BUTTON_ID} type="button" variant="ghost" size="sm" onClick={onExpand} aria-label="Expand sidebar">
             <PanelLeftOpen {...ICON} />
+          </Button>
+        </Beside>
+      </div>
+
+      <div className="flex shrink-0 justify-center pt-2">
+        <Beside name="Search and jump to">
+          <Button type="button" variant="ghost" size="sm" onClick={onOpenSwitcher} aria-label="Search and jump to" aria-keyshortcuts="Control+K Meta+K">
+            <Search {...ICON} />
           </Button>
         </Beside>
       </div>

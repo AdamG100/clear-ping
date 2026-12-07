@@ -1366,6 +1366,9 @@ const SECTIONS: Section[] = [
   { value: 'assistant', label: SETTINGS_SECTION_LABELS['assistant'], intro: "Connect an AI assistant such as Claude to ClearPing's MCP server, then ask it about your monitors, outages and routes in plain words.", icon: Bot, group: 'More' },
 ]
 
+/** The sections only an admin sees. */
+export const ADMIN_ONLY_SETTINGS: ReadonlySet<SettingsSection> = new Set(SECTIONS.filter(section => section.adminOnly).map(section => section.value))
+
 interface SettingsPageProps {
   /** The section on screen, which is part of the address: /settings/keys and so on. */
   section: SettingsSection

@@ -43,6 +43,7 @@ import { ShareDialog } from './share-dialog'
 import { NEVER_ANSWERED } from './status-pill'
 import { SelectionBar, type BulkActions } from './selection-bar'
 import { Toolbar } from './toolbar'
+import { CREATE_GROUP_EVENT, takeCreateGroupRequest } from './page-memory'
 import { useIncomingShareCode } from './use-incoming-share-code'
 import { DRAG_SPRING, useTargetDrag } from './use-target-drag'
 
@@ -166,6 +167,18 @@ export function MonitorsPage({
   const [moving, setMoving] = useState(false)
   const [incomingShareCode, clearIncomingShareCode] = useIncomingShareCode()
   const tableRef = useRef<HTMLDivElement>(null)
+
+  // Asked for from elsewhere (the quick switcher): the form for a new group.
+  const openCreateGroup = useCallback(() => setGroupTask({ kind: 'create', parent: '' }), [])
+  useEffect(() => {
+    if (readOnly) return
+    const open = () => {
+      if (takeCreateGroupRequest()) openCreateGroup()
+    }
+    open()
+    window.addEventListener(CREATE_GROUP_EVENT, open)
+    return () => window.removeEventListener(CREATE_GROUP_EVENT, open)
+  }, [readOnly, openCreateGroup])
 
   const day = useOverview(refreshKey, reportError)
   const dayById = useMemo(() => new Map((day?.targets ?? []).map(entry => [entry.targetId, entry])), [day])
