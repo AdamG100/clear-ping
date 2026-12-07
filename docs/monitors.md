@@ -104,10 +104,13 @@ it in the sidebar is how many are failing: down, or answering and losing packets
   filter for one probe's monitors, opened from the Overview or from Settings, is
   shown above the table and removed with its ×.
 - **Create monitor** and **Create group** are at the top right.
-- **Actions** acts on the monitors ticked (tick a group's box to tick all it
-  holds): **Move to group**, **Pause**, **Resume**, **Share** and **Delete**.
-  With nothing ticked, **Share or import** opens the share dialog for all of
-  them, and **Delete** opens the delete-several dialog with nothing ticked.
+- **Ticking** monitors (tick a group's box to tick all it holds) brings up a bar
+  at the foot of the page that stays in view however far down you scroll. It
+  says how many are selected and offers **Move to group**, **Pause**,
+  **Resume**, **Share** and **Delete**, and **Clear selection**. With exactly one
+  ticked it also offers **Edit**, which is how a monitor is renamed. On a narrow
+  screen the buttons are icons. **Share or import**, above the table, opens the
+  share dialog for all of them, and is where a share link is pasted.
 - A group's ⋯ menu: **Compare on one chart**, **Add monitor here**, **New group
   inside**, **Share**, **Move up** and **Move down** among the groups beside it,
   and **Rename, move or delete**.
@@ -121,10 +124,9 @@ Each monitor on the Monitors page has a ⋯ menu: **Open**, **Copy address**,
   This is the way to stop watching something for a while.
 - **Delete** removes the monitor and every reading it ever had, and cannot be
   undone. The delete dialog offers to pause it instead.
-- **Several at once**: tick them and choose **Delete** under **Actions**, or
-  choose it with nothing ticked to find monitors with the search and tick them
-  one by one or a group at a time. They are deleted together; the button has to
-  be held down.
+- **Several at once**: tick them (the search finds them, and a group's box ticks
+  all it holds) and choose **Delete** in the bar. The delete dialog lets you tick
+  more, or whole groups, and the button has to be held down.
 
 Monitors are dragged by their handle to put them in order, or into another
 group. Groups are put in order with **Move up** and **Move down**, and moved
@@ -143,7 +145,7 @@ all its monitors, and told which probes ask which DNS resolvers. See
 
 ![The share dialog, with every monitor ticked](screenshots/share.jpg)
 
-**Share**, under **Actions** on the Monitors page (or in a monitor's or a group's menu), sends monitors to another ClearPing, and takes in
+**Share** in the bar on the Monitors page (or in a monitor's or a group's menu), sends monitors to another ClearPing, and takes in
 the ones another sent. Tick the monitors, then make:
 
 - **a link**, which is the list itself. Nothing is kept on the server for it,

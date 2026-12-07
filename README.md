@@ -184,7 +184,7 @@ Every monitor in one table, with its groups as rows that fold away. Each row
 shows the monitor's kind, name and address, its status, its uptime and response
 over the last 24 hours, how often it is measured and when it was last measured.
 A pin with a number marks one measured from several probes. Search, filter by
-how monitors stand, tick several and act on them under **Actions**; the ⋯ button
+how monitors stand, tick several and act on them from the bar that comes up; the ⋯ button
 on a row copies the address, pauses, edits, duplicates, shares or deletes it.
 Details are in [docs/monitors.md](docs/monitors.md#the-monitors-page).
 

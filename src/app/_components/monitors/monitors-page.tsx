@@ -40,7 +40,8 @@ import { MonitorRow, type MonitorActions } from './monitor-row'
 import { MoveToGroupDialog } from './move-to-group-dialog'
 import { ShareDialog } from './share-dialog'
 import { NEVER_ANSWERED } from './status-pill'
-import { Toolbar, type BulkActions } from './toolbar'
+import { SelectionBar, type BulkActions } from './selection-bar'
+import { Toolbar } from './toolbar'
 import { useIncomingShareCode } from './use-incoming-share-code'
 import { DRAG_SPRING, useTargetDrag } from './use-target-drag'
 
@@ -396,8 +397,9 @@ export function MonitorsPage({
     moveToGroup: readOnly ? undefined : () => setMoving(true),
     pause: readOnly ? undefined : () => void setPaused(true),
     resume: readOnly ? undefined : () => void setPaused(false),
-    share: () => setShare(chosen.length > 0 ? { ids: chosen.map(target => target.id) } : {}),
+    share: () => setShare({ ids: chosen.map(target => target.id) }),
     remove: readOnly ? undefined : () => setBulkDelete({ ids: chosen.map(target => target.id) }),
+    edit: readOnly || chosen.length !== 1 ? undefined : () => onOpenEditTarget(chosen[0].id),
   }
 
   /** One at a time: each is its own change, and says so. */
@@ -497,9 +499,7 @@ export function MonitorsPage({
               filter={filter}
               onFilterChange={setFilter}
               counts={filterCounts}
-              selected={chosen.length}
-              onClearSelection={() => setSelection(new Set())}
-              actions={bulk}
+              onShareOrImport={() => setShare({})}
             />
             {(pending > 0 || silent > 0 || held > 0) && (
               <div className="flex flex-wrap items-center gap-1.5 px-3 pb-3 @3xl/main:px-4">
@@ -640,6 +640,8 @@ export function MonitorsPage({
           </>
         )}
       </section>
+
+      <SelectionBar count={chosen.length} actions={bulk} onClear={() => setSelection(new Set())} />
 
       <GroupDialog
         task={groupTask}
