@@ -74,7 +74,7 @@ import { Button } from '@/components/arc/button/button'
 import { EmptyState } from '@/components/arc/empty-state/empty-state'
 import SegmentedControl from '@/components/arc/segmented-control/segmented-control'
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
-import { inDisplayZone } from '@/lib/time-zone'
+import { formatInZone } from '@/lib/time-zone'
 import { Masked } from '../privacy/masked'
 import { PageCrumbs } from '../navigation/page-crumbs'
 import { QuickSwitcher } from '../navigation/quick-switcher'
@@ -2177,11 +2177,11 @@ export function Dashboard() {
                   ) : lastUpdated && !showSpinner && (
                     <p className="font-mono text-[11px] text-muted-foreground">
                       last reading{' '}
-                      {lastUpdated.toLocaleTimeString('en-US', inDisplayZone({
+                      {formatInZone(lastUpdated, 'en-US', {
                         hour: '2-digit',
                         minute: '2-digit',
                         second: '2-digit',
-                      }))}
+                      })}
                     </p>
                   )}
                 </div>

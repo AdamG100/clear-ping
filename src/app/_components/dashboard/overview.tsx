@@ -24,7 +24,7 @@ import { groupLabel, groupName } from '@/lib/targets/group-path'
 import { monitorState } from '@/lib/targets/monitor-state'
 import { LOSS_READINGS_IN_A_ROW } from '@/lib/targets/sustained-loss'
 import { buildSidebarLayout, subgroups, targetsWithin } from '@/lib/targets/sidebar-layout'
-import { displayTimeZone, inDisplayZone, wallClock } from '@/lib/time-zone'
+import { displayTimeZone, formatInZone, inDisplayZone, wallClock } from '@/lib/time-zone'
 import { cn } from '@/lib/utils'
 import type { AlertResponse } from '../alerts/alerts-view'
 import { PROBE_AGENT_STATE } from '../settings/probe-agent-labels'
@@ -103,7 +103,7 @@ function nameList(names: string[], shown = 3): string {
   return `${names.slice(0, shown).join(', ')} and ${names.length - shown} more`
 }
 
-const clock = (time: number) => new Date(time).toLocaleTimeString(undefined, inDisplayZone({ hour: '2-digit', minute: '2-digit' }))
+const clock = (time: number) => formatInZone(time, undefined, { hour: '2-digit', minute: '2-digit' })
 
 // ─── Now ────────────────────────────────────────────────────────────────────
 
@@ -356,14 +356,15 @@ function Day({
           const trouble = each.down > 0 || each.lossy > 0
           const style = { background: sliceColour(each) }
           const dimmed = picked !== null && picked !== each.start
+          const note = sliceNote(each, sliceMs)
           return (
-            <Tooltip key={each.start} content={trouble ? `${sliceNote(each, sliceMs)}. Click to see who.` : sliceNote(each, sliceMs)}>
+            <Tooltip key={each.start} content={trouble ? `${note}. Click to see who.` : note}>
               {trouble ? (
                 <button
                   type="button"
                   onClick={() => pick(each.start)}
                   aria-pressed={picked === each.start}
-                  aria-label={sliceNote(each, sliceMs)}
+                  aria-label={note}
                   className={cn(
                     'h-full min-w-0 flex-1 cursor-pointer transition-opacity @xl/main:rounded-xs hover:opacity-80',
                     dimmed && 'opacity-35',

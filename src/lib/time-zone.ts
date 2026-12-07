@@ -42,6 +42,27 @@ export function inDisplayZone<T extends Intl.DateTimeFormatOptions>(options: T):
   return { ...options, timeZone: displayTimeZone(), hourCycle: 'h23' }
 }
 
+const momentFormats = new Map<string, Intl.DateTimeFormat>()
+
+/**
+ * A moment written in the zone times are shown in, as toLocaleString writes it
+ * for these options (name the fields wanted: a call with none gets every field
+ * from toLocaleString and only the time from toLocaleTimeString).
+ *
+ * The formatter is made once for each set of options. Making one costs far more
+ * than using it, and a chart asks for a label on every move of the pointer.
+ */
+export function formatInZone(time: Date | number, locale: string | undefined, options: Intl.DateTimeFormatOptions): string {
+  const zoned = inDisplayZone(options)
+  const key = JSON.stringify([locale, zoned])
+  let format = momentFormats.get(key)
+  if (!format) {
+    format = new Intl.DateTimeFormat(locale, zoned)
+    momentFormats.set(key, format)
+  }
+  return format.format(time)
+}
+
 /**
  * The viewer's language with the 24-hour clock, for components that take a
  * locale rather than options (Arc's Timeline). On the server, US English.

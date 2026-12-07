@@ -40,7 +40,7 @@ import {
   type TraceSubject,
 } from '@/lib/traceroute/export'
 import type { IpVersion, Traceroute, TracerouteHop } from '@/types/probe'
-import { inDisplayZone } from '@/lib/time-zone'
+import { formatInZone } from '@/lib/time-zone'
 import { LossFigure } from '../charts/loss-figure'
 import { Masked } from '../privacy/masked'
 
@@ -93,7 +93,7 @@ const FAMILY_OPTIONS = [
 ]
 
 function formatTime(timestamp: Date): string {
-  return timestamp.toLocaleString('en-US', inDisplayZone({ month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }))
+  return formatInZone(timestamp, 'en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
 /** How long after a trace its hop names are still expected to be arriving. */
