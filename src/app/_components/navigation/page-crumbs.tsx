@@ -36,7 +36,8 @@ const ICON = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const
  */
 export function PageCrumbs({ crumbs, onGo, previous, next, stepping = false }: PageCrumbsProps) {
   const mask = useMask()
-  if (crumbs.length === 0) return null
+  // A trail of one is the page's own title again: nothing to lead back up to.
+  if (crumbs.length < 2 && !stepping) return null
 
   const labelOf = (crumb: Crumb) => mask.text(crumb.label)
   const items = crumbs.map(crumb => {
