@@ -74,6 +74,11 @@ describe('the pages for adding and editing a target', () => {
     expect(pageFromPath('/monitors/new/in/Home/Network')).toEqual({ kind: 'target-new', group: 'Home/Network' })
     expect(pageFromPath('/monitors/new/in/Cool%20Ideas/Lab')).toEqual({ kind: 'target-new', group: 'Cool Ideas/Lab' })
     expect(pageFromPath('/monitors/new/copy/abc-123')).toEqual({ kind: 'target-new', from: 'abc-123' })
+    expect(pageFromPath('/monitors/new/as/cron')).toEqual({ kind: 'target-new', monitorKind: 'cron' })
+    expect(pageFromPath('/monitors/new/as/api/in/Home/Network')).toEqual({ kind: 'target-new', monitorKind: 'api', group: 'Home/Network' })
+    expect(pageFromPath('/monitors/new/as/nonsense')).toBeNull()
+    expect(pageFromPath('/monitors/new/as')).toBeNull()
+    expect(pageFromPath('/monitors/new/as/ssl/extra')).toBeNull()
     expect(pageFromPath('/monitors/abc-123/edit')).toEqual({ kind: 'target-edit', id: 'abc-123' })
   })
 
@@ -88,6 +93,8 @@ describe('the pages for adding and editing a target', () => {
       { kind: 'target-new' },
       { kind: 'target-new', group: 'Cool Ideas/Lab & Rack' },
       { kind: 'target-new', from: 'x y' },
+      { kind: 'target-new', monitorKind: 'domain' },
+      { kind: 'target-new', monitorKind: 'port', group: 'Cool Ideas/Lab' },
       { kind: 'target-edit', id: 'abc-123' },
     ]
     for (const page of pages) expect(pageFromPath(pathOf(page))).toEqual(page)

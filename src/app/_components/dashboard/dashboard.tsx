@@ -19,6 +19,7 @@ import type {
 import { DEFAULT_LOCAL_PROBE_NAME, LOCAL_PROBE } from '@/types/probe-agent'
 import type { ResolverProbeChange } from '@/lib/targets/resolver-probes'
 import { probeIdsOf } from '@/lib/targets/probes'
+import { kindOfProbe } from '@/lib/targets/kinds'
 import { probeSummaries } from '../targets/probe-checklist'
 import { COMPARE_PROBES, ProbeSwitch } from '../targets/probe-switch'
 import { ViewSwap } from './view-swap'
@@ -53,6 +54,7 @@ import { ErrorBoundary } from '@/components/error-boundary'
 import { AlertsView, type AlertResponse } from '../alerts/alerts-view'
 import { ADMIN_ONLY_SETTINGS, SettingsPage } from '../settings/settings-page'
 import { MaintenanceToast } from '../settings/maintenance-toast'
+import { KindPicker } from '../targets/kind-picker'
 import { AddTargetPage, EditTargetPage, type MonitorPreset } from '../targets/target-page'
 import { GamePingPage } from '../game-ping/game-ping-page'
 import { SetupAdvice } from './setup-advice'
@@ -1414,6 +1416,7 @@ export function Dashboard() {
       items.push({
         key: `monitor:${target.id}`,
         kind: 'monitor',
+        monitorKind: kindOfProbe(target.probeType, target.probeConfig),
         label: target.name,
         detail: targetAddressLabel(target),
         state: monitorState(target),
@@ -1749,18 +1752,26 @@ export function Dashboard() {
               ) : !isLoaded ? (
                 <PaneSkeleton />
               ) : targetPage.kind === 'target-new' ? (
+                !targetPage.monitorKind && !targetPage.from && !monitorPreset ? (
+                <KindPicker
+                  onChoose={monitorKind => goTo({ kind: 'target-new', monitorKind, group: targetPage.group })}
+                  onClose={closeTargetPage}
+                />
+                ) : (
                 <AddTargetPage
                   availableGroups={availableGroups}
                   probeAgents={probeAgents}
                   localProbeName={localProbeName}
                   group={targetPage.group ?? ''}
                   template={targetPage.from ? targets.find(target => target.id === targetPage.from) ?? null : null}
-                  preset={targetPage.from || targetPage.group ? null : monitorPreset}
+                  monitorKind={targetPage.monitorKind}
+                  preset={targetPage.from || targetPage.group || targetPage.monitorKind ? null : monitorPreset}
                   onAddTarget={copy =>
                     handleAddTarget(targetPage.from ? targets.find(target => target.id === targetPage.from) ?? null : null, copy)
                   }
                   onClose={closeTargetPage}
                 />
+                )
               ) : (
                 <EditTargetPage
                   target={targets.find(target => target.id === targetPage.id) ?? null}

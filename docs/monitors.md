@@ -10,8 +10,14 @@ kind of check measures is in [automatic-probing.md](automatic-probing.md).
 
 ![The add monitor page, in numbered sections](screenshots/add-target.jpg)
 
-**Create monitor** (top right of **Monitors** in the sidebar) opens the add monitor page. Its sections are
-numbered in the order the questions come up:
+**Create monitor** (top right of **Monitors** in the sidebar, or in the quick switcher) first asks what you
+want to monitor, with a card for each kind: **Website**, **API**, **Cron job**,
+**SSL certificate**, **Domain expiry**, **Port**, **Ping**, **DNS**, **ARP** and
+**Game server**. Each card has the same icon in the Monitors list and the quick
+switcher. Choosing one opens the add monitor page with that kind already set, so
+pasting an address does not change it; the kind can still be changed in the
+**Check** section. Duplicating a monitor goes straight to the form. The page's
+sections are numbered in the order the questions come up:
 
 1. **Address.** A hostname, an IP address, `host:port` or a whole URL. The
    address is all it needs: a URL becomes a web page check, `host:port` a TCP

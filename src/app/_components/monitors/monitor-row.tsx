@@ -2,13 +2,14 @@
 
 import { memo } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import { Activity, Cable, CalendarClock, ClipboardCopy, Copy, ExternalLink, Gamepad2, Globe, GripVertical, HeartPulse, Network, Pause, Pencil, Play, Plug, Share2, ShieldCheck, Trash2, type LucideIcon } from 'lucide-react'
+import { Activity, ClipboardCopy, Copy, ExternalLink, GripVertical, Pause, Pencil, Play, Share2, Trash2 } from 'lucide-react'
 import { Checkbox } from '@/components/arc/checkbox/checkbox'
 import { Tooltip } from '@/components/arc/tooltip/tooltip'
 import { useToast } from '@/components/notifications'
 import { copyText } from '@/lib/clipboard'
 import { targetAddressLabel } from '@/lib/probes/config'
 import { addressFamilyFor, isDualStack } from '@/lib/probes/host'
+import { kindOfProbe } from '@/lib/targets/kinds'
 import { formatInterval, relativeTime } from '@/lib/targets/monitor-state'
 import { probeIdsOf } from '@/lib/targets/probes'
 import { cn } from '@/lib/utils'
@@ -17,22 +18,11 @@ import type { ProbeType, SparklinePoint, Target } from '@/types/probe'
 import { Masked } from '../privacy/masked'
 import { DualStackBadge, Ipv6Badge } from '../targets/target-badges'
 import { ProbeCount } from '../targets/probed-from'
+import { KIND_ICON } from './kind-icon'
 import { ROW_GRID, SHOW_FROM_2XL, SHOW_FROM_4XL } from './columns'
 import { RowMenu } from './row-menu'
 import { Sparkline } from './sparkline'
 import { StatusPill } from './status-pill'
-
-const KIND_ICON: Record<ProbeType, LucideIcon> = {
-  ping: Activity,
-  arp: Cable,
-  dns: Network,
-  tcp: Plug,
-  game: Gamepad2,
-  http: Globe,
-  heartbeat: HeartPulse,
-  ssl: ShieldCheck,
-  domainExpiry: CalendarClock,
-}
 
 const ICON = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const
 
@@ -99,7 +89,7 @@ export const MonitorRow = memo(function MonitorRow({
   const address = targetAddressLabel(target)
   const dualStack = isDualStack(target.host, target.ipVersion)
   const usesIpv6 = addressFamilyFor(target.host, target.ipVersion) === 6
-  const Kind = KIND_ICON[target.probeType] ?? Activity
+  const Kind = KIND_ICON[kindOfProbe(target.probeType, target.probeConfig)] ?? Activity
   const draggable = !deleting && (floating || onHandlePointerDown !== undefined)
 
   // The domain or address itself, not the URL or port around it.

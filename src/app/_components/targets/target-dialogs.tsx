@@ -721,6 +721,8 @@ export interface TargetFormProps {
   probeAgents?: ProbeAgentSummary[]
   /** What the local probe is called. */
   localProbeName?: string
+  /** The kind was picked before the form opened, so pasting an address must not change it. */
+  kindChosen?: boolean
 }
 
 type RequiredField = 'address' | 'port'
@@ -771,7 +773,7 @@ function FormSection({ number, tone, title, hint, children }: {
  * schedule, which already hold a sensible answer. Only the first has to be
  * answered, so an address and Enter is a whole target.
  */
-export function TargetForm({ idPrefix, initial, availableGroups, submitLabel, onSubmit, onCancel, probeAgents = [], localProbeName = DEFAULT_LOCAL_PROBE_NAME }: TargetFormProps) {
+export function TargetForm({ idPrefix, initial, availableGroups, submitLabel, onSubmit, onCancel, probeAgents = [], localProbeName = DEFAULT_LOCAL_PROBE_NAME, kindChosen = false }: TargetFormProps) {
   const initialGroupIsNew = !!initial.group && !availableGroups.includes(initial.group)
   const [probes, setProbes] = useState<ProbeId[]>(initial.probes)
   const summaries = probeSummaries(probeAgents, localProbeName)
@@ -782,7 +784,7 @@ export function TargetForm({ idPrefix, initial, availableGroups, submitLabel, on
   const [probeType, setProbeType] = useState<ProbeType>(initial.probeType)
   // Once the method has been picked by hand, typing more of the address must
   // not quietly switch it back. An existing target's method was picked.
-  const [probeChosen, setProbeChosen] = useState(initial.host !== '')
+  const [probeChosen, setProbeChosen] = useState(initial.host !== '' || kindChosen)
   // The method the address asked for by being a URL, a host:port or a
   // well-known resolver, so the card it jumped to can say why.
   const [suggested, setSuggested] = useState<ProbeType | null>(null)
