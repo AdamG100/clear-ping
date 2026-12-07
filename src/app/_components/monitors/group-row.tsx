@@ -1,9 +1,11 @@
 'use client'
 
-import { ChevronDown, ChevronRight, ChartLine, Folder, FolderPlus, Pencil, Plus, Share2, ArrowUp, ArrowDown } from 'lucide-react'
+import { motion, useReducedMotion } from 'motion/react'
+import { ChevronDown, ChartLine, Folder, FolderPlus, Pencil, Plus, Share2, ArrowUp, ArrowDown } from 'lucide-react'
 import { Badge } from '@/components/arc/badge/badge'
 import { Checkbox } from '@/components/arc/checkbox/checkbox'
 import type { DropdownItem } from '@/components/arc/dropdown-menu/dropdown-menu'
+import { motionTokens } from '@/components/arc/lib/motion-tokens'
 import { describeTrouble, type StateCounts } from '@/lib/targets/monitor-state'
 import { cn } from '@/lib/utils'
 import { ROW_GRID } from './columns'
@@ -61,6 +63,7 @@ interface GroupRowProps {
  */
 export function GroupRow({ group, label, depth, members, counts, collapsed, ticked, dropDestination = false, actions, onToggleCollapse, onToggleTicked }: GroupRowProps) {
   const trouble = describeTrouble(counts)
+  const reduced = useReducedMotion()
   // Several monitors open as one chart; a group of one has nothing to compare, so its name only folds it.
   const opensChart = !!actions?.compare && members > 1
   const nameClass = 'min-w-0 truncate text-left text-sm font-medium text-foreground'
@@ -88,7 +91,14 @@ export function GroupRow({ group, label, depth, members, counts, collapsed, tick
           aria-label={`${collapsed ? 'Open' : 'Fold away'} ${label}`}
           className="flex shrink-0 cursor-pointer rounded p-0.5 text-muted-foreground hover:text-foreground"
         >
-          {collapsed ? <ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" /> : <ChevronDown size={16} strokeWidth={1.75} aria-hidden="true" />}
+          <motion.span
+            className="flex"
+            initial={false}
+            animate={{ rotate: collapsed ? -90 : 0 }}
+            transition={reduced ? { duration: 0 } : motionTokens.spring.smooth}
+          >
+            <ChevronDown size={16} strokeWidth={1.75} aria-hidden="true" />
+          </motion.span>
         </button>
         <Folder size={16} strokeWidth={1.75} aria-hidden="true" className="shrink-0 text-muted-foreground" />
         {opensChart ? (

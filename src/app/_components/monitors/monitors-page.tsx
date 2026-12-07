@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FolderPlus, Plus, X } from 'lucide-react'
-import { MotionConfig, motion } from 'motion/react'
+import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react'
+import { motionTokens } from '@/components/arc/lib/motion-tokens'
 import type { GroupOrder, SparklinePoint, Target, TargetDefinition } from '@/types/probe'
 import { DEFAULT_LOCAL_PROBE_NAME, type ProbeAgentSummary } from '@/types/probe-agent'
 import { Badge } from '@/components/arc/badge/badge'
@@ -430,6 +431,18 @@ export function MonitorsPage({
   const draggedTarget = drag.active ? targetsById.get(drag.active.id) : undefined
   const deletingTarget = deletingId ? targetsById.get(deletingId) ?? null : null
   const canDrag = !readOnly && !filtering
+
+  // Folding a group slides its rows away, and a group inside it with them. Not
+  // while a row is being dragged or the table is being searched: the drag
+  // measures where rows are, and a row mid-slide is not where it will be.
+  const reducedMotion = useReducedMotion()
+  const animateFold = !reducedMotion && !drag.active && !filtering
+  const foldMotion = {
+    initial: { height: 0, opacity: 0, overflow: 'hidden' },
+    animate: { height: 'auto', opacity: 1, transitionEnd: { overflow: 'visible' } },
+    exit: { height: 0, opacity: 0, overflow: 'hidden' },
+    transition: animateFold ? motionTokens.spring.smooth : { duration: 0 },
+  } as const
   const empty = !loading && targets.length === 0
 
   return (
@@ -541,15 +554,17 @@ export function MonitorsPage({
                 </div>
 
                 <SearchResults query={query}>
+                  <AnimatePresence initial={false}>
                   {blocks.map(({ group, label, depth, ids, memberIds }) => {
                     const collapsed = !filtering && collapsedGroups.has(group)
                     const showHeader = !onlyUngrouped || !!drag.active
                     const members = memberIds.map(id => targetsById.get(id)).filter((target): target is Target => !!target)
                     return (
-                      <div
+                      <motion.div
                         key={group}
                         role="rowgroup"
                         data-group={group}
+                        {...foldMotion}
                         className={cn('rounded-[inherit] transition-colors', drag.active?.overGroup === group && drag.active.originGroup !== group && 'bg-primary/5')}
                       >
                         {showHeader && (
@@ -567,8 +582,10 @@ export function MonitorsPage({
                             onToggleTicked={(_, ticked) => toggleMany(memberIds, ticked)}
                           />
                         )}
-                        {!collapsed &&
-                          ids.map(id => {
+                        <AnimatePresence initial={false}>
+                        {!collapsed && (
+                        <motion.div key="rows" role="presentation" {...foldMotion}>
+                          {ids.map(id => {
                             const target = targetsById.get(id)
                             if (!target) return null
                             const isSource = drag.active?.id === id
@@ -624,9 +641,13 @@ export function MonitorsPage({
                             )}
                           </div>
                         )}
-                      </div>
+                        </motion.div>
+                        )}
+                        </AnimatePresence>
+                      </motion.div>
                     )
                   })}
+                  </AnimatePresence>
                   {blocks.length === 0 && <p className="border-t border-border py-10 text-center text-sm text-muted-foreground">No monitors found</p>}
                 </SearchResults>
               </div>
