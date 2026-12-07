@@ -51,24 +51,20 @@ import { groupLabel, isWithinGroup, normalizeGroupPath, rebaseGroupPath } from '
 import { buildSidebarLayout, groupsInOrder, targetsWithin, UNGROUPED } from '@/lib/targets/sidebar-layout'
 import { useToast } from '@/components/notifications'
 import { ErrorBoundary } from '@/components/error-boundary'
-import { AlertsView, type AlertResponse } from '../alerts/alerts-view'
-import { ADMIN_ONLY_SETTINGS, SettingsPage } from '../settings/settings-page'
+import type { AlertResponse } from '../alerts/alerts-view'
 import { MaintenanceToast } from '../settings/maintenance-toast'
-import { AddTargetPage, EditTargetPage, type MonitorPreset } from '../targets/target-page'
-import { GamePingPage } from '../game-ping/game-ping-page'
+import type { MonitorPreset } from '../targets/target-page'
 import { SetupAdvice } from './setup-advice'
 import { useDashboardPage } from './use-dashboard-page'
 import { useSignedIn } from './use-signed-in'
-import { DEFAULT_SETTINGS_SECTION, isSettingsSection, pathOf, SETTINGS_SECTION_LABELS, SETTINGS_SECTIONS, type DashboardPage } from '@/lib/dashboard-pages'
+import { ADMIN_ONLY_SETTINGS, DEFAULT_SETTINGS_SECTION, isSettingsSection, pathOf, SETTINGS_SECTION_LABELS, SETTINGS_SECTIONS, type DashboardPage } from '@/lib/dashboard-pages'
 import { ProbeDetailsPanel } from '../targets/probe-details'
 import { agentDown, holdReason, type ProbeFromFilter } from '../targets/probed-from'
 import { TraceroutePanel } from '../targets/traceroute-panel'
 import { CopyAddress } from './copy-address'
 import { ComparePanel } from '../charts/compare-panel'
-import { PatchNotesPage } from './patch-notes'
 import { OverviewPage } from './overview'
-import { PrefixPage } from '../routing/prefix-page'
-import { RoutingPage } from '../routing/routing-page'
+import { AddTargetPage, AlertsView, EditTargetPage, GamePingPage, PatchNotesPage, PrefixPage, RoutingPage, SettingsPage, usePreloadPages } from './lazy-pages'
 import { useRoutingStatus } from '../routing/use-bgp'
 import { FamilySection } from './family-section'
 import { formatWindowEdge } from '../charts/chart-brush'
@@ -719,6 +715,8 @@ function useRemembered(key: string): string | null {
 export function Dashboard() {
   const { notify, reportError } = useToast()
   const { targets, latest, series, groups, groupOrders, probeAgents, localProbeName, createGroup, deleteGroup, setGroupProbe, setGroupResolvers, addTarget, importTargets, updateTarget, deleteTargets, reorderGroups, reorderTargets, moveGroup, isLoaded, reloadTargets } = useTargets(reportError)
+  // The other pages are fetched once this one has what it shows.
+  usePreloadPages(isLoaded)
   // The sidebar's "probed from" filter: every target, this server's, or one probe agent's.
   const [probeFrom, setProbeFrom] = useState<ProbeFromFilter>('all')
   const { alerts, loaded: alertsLoaded, reload: reloadAlerts } = useAlerts(reportError)
