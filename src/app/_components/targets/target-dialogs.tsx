@@ -36,6 +36,7 @@ import {
 } from '@/lib/probes/config'
 import { DualStackBadge, Ipv6Badge, TypeBadge } from './target-badges'
 import { ResolverList } from './resolver-list'
+import { RequestFields, requestConfigFrom, requestDraftFrom, requestProblem, type RequestDraft } from './request-settings'
 import { Gamepad2, Globe, Network, Pause, Plug, Router, Trash2, Wifi } from 'lucide-react'
 import { Masked } from '../privacy/masked'
 
@@ -65,6 +66,9 @@ interface ConfigDraft {
   queryName: string
   recordType: DnsRecordType
   expectedAnswer: string
+  /** http: made as an API monitor, which sends a request of its own and checks the JSON it answers. */
+  api: boolean
+  request: RequestDraft
   /** Empty for the system resolver alone. A row may be half typed, like any other field. */
   resolvers: DnsResolver[]
 }
@@ -81,6 +85,8 @@ function draftFrom(config: ProbeConfig = {}): ConfigDraft {
     queryName: config.queryName ?? '',
     recordType: config.recordType ?? 'A',
     expectedAnswer: config.expectedAnswer ?? '',
+    api: config.api === true,
+    request: requestDraftFrom(config),
     resolvers: config.resolvers ?? [],
   }
 }
@@ -103,6 +109,7 @@ function configFrom(draft: ConfigDraft): Record<string, unknown> {
     recordType: draft.recordType,
     expectedAnswer: draft.expectedAnswer,
     resolvers: draft.resolvers,
+    ...requestConfigFrom(draft.request, draft.api),
   }
 }
 
@@ -214,6 +221,7 @@ function ProbeConfigFields({
   ipVersion,
   draft,
   portError,
+  attempted,
   onChange,
   onPortBlur,
 }: {
@@ -225,6 +233,8 @@ function ProbeConfigFields({
   draft: ConfigDraft
   /** Set when a TCP or UDP target's port is missing or wrong and it is time to say so. */
   portError?: string
+  /** The form has been submitted once, so what is missing is called out. */
+  attempted: boolean
   onChange: (changes: Partial<ConfigDraft>) => void
   onPortBlur: () => void
 }) {
@@ -361,6 +371,23 @@ function ProbeConfigFields({
             onChange={e => onChange({ keyword: e.target.value })}
           />
         </div>
+        <SegmentedField
+          label="Made as"
+          value={draft.api ? 'api' : 'website'}
+          onValueChange={value => onChange({ api: value === 'api' })}
+          options={[
+            { value: 'website', label: 'Web page' },
+            { value: 'api', label: 'API' },
+          ]}
+        />
+        {draft.api && (
+          <RequestFields
+            idPrefix={idPrefix}
+            draft={draft.request}
+            attempted={attempted}
+            onChange={changes => onChange({ request: { ...draft.request, ...changes } })}
+          />
+        )}
       </div>
     )
   }
@@ -743,7 +770,8 @@ export function TargetForm({ idPrefix, initial, availableGroups, submitLabel, on
     problems.port && 'a port',
   ].filter((item): item is string => !!item)
 
-  const isValid = missing.length === 0 && validation.ok
+  const headerProblem = probeType === 'http' && draft.api ? requestProblem(draft.request) : null
+  const isValid = missing.length === 0 && validation.ok && !headerProblem
 
   const handleSubmit = () => {
     if (!isValid || !validation.ok) {
@@ -776,7 +804,7 @@ export function TargetForm({ idPrefix, initial, availableGroups, submitLabel, on
   // A setting that is filled in but wrong. Shown only once the address is
   // fine, and never for the port, which reports under its own field: two
   // messages for one mistake is one too many.
-  const settingsError = hostValid && host && !validation.ok && !problems.port ? validation.error : null
+  const settingsError = hostValid && host && !problems.port ? (!validation.ok ? validation.error : attempted ? headerProblem : null) : null
   const recap = isValid && validation.ok ? recapFor(host, probeType, config, interval) : null
 
   // "New group…" picked: typing goes to the new group's name next. Once the
@@ -822,6 +850,7 @@ export function TargetForm({ idPrefix, initial, availableGroups, submitLabel, on
           ipVersion={isDomain ? ipVersion : 'auto'}
           draft={draft}
           portError={shown('port') ?? undefined}
+          attempted={attempted}
           onChange={changes => setDraft(current => ({ ...current, ...changes }))}
           onPortBlur={() => touch('port')}
         />

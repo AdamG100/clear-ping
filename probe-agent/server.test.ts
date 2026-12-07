@@ -81,7 +81,7 @@ describe('the probe agent’s server', () => {
   it('can be reached over TLS with its own certificate pinned', async () => {
     const { status, body } = await ask('GET', '/v1/info')
     expect(status).toBe(200)
-    expect(body).toMatchObject({ version: '9.9.9', protocol: 1, tools: { ping: true, traceroute: true } })
+    expect(body).toMatchObject({ version: '9.9.9', protocol: 2, tools: { ping: true, traceroute: true } })
   })
 
   it('answers nothing without the token', async () => {

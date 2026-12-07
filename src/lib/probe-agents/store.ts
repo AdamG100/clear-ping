@@ -54,6 +54,7 @@ interface ProbeAgentRow {
   hostname: string | null;
   platform: string | null;
   tools: string | null;
+  protocol: number | null;
   exposure: ProbeAgentExposure;
   created_at: number;
   updated_at: number;
@@ -71,6 +72,8 @@ export interface ProbeAgentConnection {
   fingerprint: string | null;
   offeredFingerprint: string | null;
   state: ProbeAgentState;
+  /** The protocol version it last said it speaks; null until it has been asked. */
+  protocol: number | null;
 }
 
 /** The states in which a probe agent cannot take readings. Entering one begins an outage. */
@@ -131,6 +134,7 @@ function connectionOf(row: ProbeAgentRow): ProbeAgentConnection {
     fingerprint: row.cert_fingerprint,
     offeredFingerprint: row.offered_fingerprint,
     state: row.state,
+    protocol: row.protocol,
   };
 }
 
@@ -323,8 +327,8 @@ export async function setProbeAgentState(
     values.push(details.offeredFingerprint);
   }
   if (info) {
-    sets.push('version = ?', 'hostname = ?', 'platform = ?', 'tools = ?');
-    values.push(info.version, info.hostname, `${info.platform} ${info.arch}`, JSON.stringify(info.tools));
+    sets.push('version = ?', 'hostname = ?', 'platform = ?', 'tools = ?', 'protocol = ?');
+    values.push(info.version, info.hostname, `${info.platform} ${info.arch}`, JSON.stringify(info.tools), info.protocol);
   }
   await run(database, `UPDATE probe_agents SET ${sets.join(', ')} WHERE id = ?`, [...values, id]);
 

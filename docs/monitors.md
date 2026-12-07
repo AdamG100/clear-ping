@@ -34,6 +34,36 @@ probe is not added twice.
 in from that one, for a monitor that differs only in its address or its
 settings.
 
+## API monitors
+
+A web page monitor can be made as an **API**: choose **API** under **Made as**
+in the Check section. It requests the address as a web page does, and also:
+
+- **Method**: GET, POST, PUT, PATCH, DELETE or HEAD. A request that changes
+  something (anything but GET or HEAD) is sent once a probe, not three times, so
+  a POST every few minutes makes one record, not three.
+- **Headers**: a name and a value each. Values can be secrets (`Authorization`,
+  an API key), so they are kept where nothing can read them back: the page,
+  the API, a share link, the export file, the logs and the assistant tools all
+  show a header's name and never its value. In the edit form a header that has
+  a value says so, and **leave blank to keep** it; typing one replaces it.
+  A monitor imported from a file or share link has its headers' names without
+  values, and its readings say which one to enter.
+- **Body** and its content type (JSON, form fields, plain text or XML), for
+  methods that have one. Unlike a header, the body is shown and shared with the
+  monitor, so put credentials in a header.
+- **JSON checks**: a path into the answer (`data.items[0].status`), an operator
+  (equals, does not equal, contains, exists, is less than, is greater than) and
+  a value. Every check has to hold. A reading that fails says which did not:
+  `JSON check failed: data.status is "error", expected "ok"`. The status and
+  keyword checks still apply.
+
+An API monitor runs from probe agents as well, which need to be updated first:
+one from before API monitors says so in the readings (*Probe agent … is too old
+for this monitor's settings*) rather than leaving the settings out. ClearPing
+does not make requests to link-local addresses, where cloud providers keep the
+service that hands out the machine's credentials.
+
 ## A monitor's page
 
 ![A monitor's page: median, loss and jitter, with the latency spread underneath](screenshots/target.jpg)

@@ -190,7 +190,17 @@ export function describeProbe(
       const wanted = config.expectedStatus ? `HTTP ${config.expectedStatus}` : 'a 2xx or 3xx response'
       const keyword = config.keyword ? ` containing "${config.keyword}"` : ''
       const certificate = (config.scheme ?? 'https') === 'https' ? ' Also tracks when the certificate expires.' : ''
-      return `Requests ${httpUrlFor(host, config)} and expects ${wanted}${keyword}.${certificate}${family}`
+      const method = config.method ?? 'GET'
+      const sends = [
+        config.headers?.length ? `${config.headers.length} header${config.headers.length === 1 ? '' : 's'}` : '',
+        config.body ? 'a body' : '',
+      ].filter(Boolean).join(' and ')
+      const checks = config.jsonChecks?.length
+        ? ` Every one of its ${config.jsonChecks.length === 1 ? 'JSON check' : `${config.jsonChecks.length} JSON checks`} has to hold.`
+        : ''
+      // Once, not three times: a POST an interval should be one record made.
+      const once = method !== 'GET' && method !== 'HEAD' ? ' Sent once a probe.' : ''
+      return `${method === 'GET' && !sends ? 'Requests' : `Sends a ${method} to`} ${httpUrlFor(host, config)}${sends ? ` with ${sends}` : ''} and expects ${wanted}${keyword}.${checks}${once}${certificate}${family}`
     }
 
     case 'dns': {

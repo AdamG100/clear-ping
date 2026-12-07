@@ -784,6 +784,35 @@ async function readingsTogether(database: Database): Promise<void> {
   );
 }
 
+/**
+ * The protocol version each probe agent last said it speaks, so a request that
+ * needs more than an older one knows can be answered in words ("update the
+ * probe agent") instead of being sent to a program that would quietly leave
+ * part of it out. Unknown (null) until it is next asked how it is.
+ */
+async function probeAgentProtocol(database: Database): Promise<void> {
+  const columns = await all<{ name: string }>(database, 'PRAGMA table_info(probe_agents)');
+  if (!columns.some(column => column.name === 'protocol')) {
+    await run(database, 'ALTER TABLE probe_agents ADD COLUMN protocol INTEGER');
+  }
+}
+
+/**
+ * Values a monitor's settings hold that are secret, kept apart from the
+ * settings: a request header's value (an Authorization header, an API key).
+ * The settings keep the header's name alone, so nothing that shows, shares or
+ * exports a monitor has a value in it to leave out.
+ */
+async function monitorSecrets(database: Database): Promise<void> {
+  await run(database, `CREATE TABLE IF NOT EXISTS target_secrets (
+    target_id TEXT NOT NULL REFERENCES targets(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('header')),
+    name TEXT NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY (target_id, kind, name)
+  )`);
+}
+
 const MIGRATIONS: Migration[] = [
   { name: 'nested groups', up: nestedGroups },
   { name: 'shared alerts', up: sharedAlerts },
@@ -802,6 +831,8 @@ const MIGRATIONS: Migration[] = [
   { name: 'alert rules', up: alertRules },
   { name: 'alert spread', up: alertSpread },
   { name: 'readings kept together', up: readingsTogether },
+  { name: 'probe agent protocol', up: probeAgentProtocol },
+  { name: 'monitor secrets', up: monitorSecrets },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

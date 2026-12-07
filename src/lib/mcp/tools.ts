@@ -230,6 +230,23 @@ async function probeAgentNamer(): Promise<(target: Target) => string | string[] 
   }
 }
 
+/**
+ * What an API monitor sends and checks, for an assistant to read. The names of
+ * its headers and never their values, which are secrets: they are not in what
+ * is stored for the monitor to be read from, and an assistant is told so.
+ */
+function describeRequest(target: Target) {
+  const config = target.probeConfig
+  if (target.probeType !== 'http' || !config) return {}
+  const request = {
+    ...(config.method ? { method: config.method } : {}),
+    ...(config.headers?.length ? { headers: config.headers.map(header => header.name), headerValues: 'secret: never shown, kept as they were when a header is sent again without one' } : {}),
+    ...(config.body ? { sendsBody: config.bodyType ?? 'application/json' } : {}),
+    ...(config.jsonChecks?.length ? { jsonChecks: config.jsonChecks.map(check => `${check.path} ${check.operator}${check.value !== undefined ? ` ${check.value}` : ''}`) } : {}),
+  }
+  return Object.keys(request).length > 0 ? { request } : {}
+}
+
 function describeTarget(target: Target, name: string, probedFrom?: string | string[]) {
   const address = target.resolvedAddress ?? target.host
   return {
@@ -241,6 +258,7 @@ function describeTarget(target: Target, name: string, probedFrom?: string | stri
     address: targetAddressLabel(target),
     ...(target.resolvedAddress && target.resolvedAddress !== target.host ? { resolvesTo: target.resolvedAddress } : {}),
     probe: PROBE_NAME[target.probeType],
+    ...describeRequest(target),
     ...(target.group ? { group: groupLabel(target.group) } : {}),
     probedEverySeconds: target.interval,
     ...(isDualStack(target.host, target.ipVersion) ? { ipVersions: 'IPv4 and IPv6, each probed separately' } : {}),
@@ -764,7 +782,7 @@ const TARGET_PROPERTIES = {
     type: 'object',
     description:
       'What only that probe has. ping: packets (echo requests per probe, 5 to 100, default 20; loss is read in steps of 100/packets percent). arp: packets (ARP requests per probe, the same). tcp: port (required unless it is in the address). ' +
-      'game: port (required unless it is in the address; for a Steam game, its query port), gameQuery ("source" for Steam games such as CS2, Rust, ARK and Valheim, the default; "minecraft" for Minecraft Java; "bedrock" for Minecraft Bedrock; "quake" for FiveM, RedM and Quake 3; "unreachable" for games that answer no query, such as Call of Duty, Valorant and League of Legends: it times the "port unreachable" the server sends for closed ports, needs ClearPing on Linux, and cannot measure a server whose firewall drops such packets, as on Google Cloud). http: scheme ("http" or "https"), port, path, expectedStatus, keyword (text the page must contain). ' +
+      'game: port (required unless it is in the address; for a Steam game, its query port), gameQuery ("source" for Steam games such as CS2, Rust, ARK and Valheim, the default; "minecraft" for Minecraft Java; "bedrock" for Minecraft Bedrock; "quake" for FiveM, RedM and Quake 3; "unreachable" for games that answer no query, such as Call of Duty, Valorant and League of Legends: it times the "port unreachable" the server sends for closed ports, needs ClearPing on Linux, and cannot measure a server whose firewall drops such packets, as on Google Cloud). http: scheme ("http" or "https"), port, path, expectedStatus, keyword (text the page must contain). An API check also takes api (true), method (GET, POST, PUT, PATCH, DELETE or HEAD), headers (a list of { name, value }: a value is a secret, kept where it is never shown again, and a header sent without one keeps the value it had), body and bodyType (for a method that has one), and jsonChecks (a list of { path: "data.items[0].status", operator: "equals" | "notEquals" | "contains" | "exists" | "lessThan" | "greaterThan", value }, all of which have to hold). ' +
       'dns on a server address: queryName, recordType, expectedAnswer. dns on a hostname: resolvers (a list of { protocol: "system" | "udp" | "dot" | "doh", server, name }), recordType, expectedAnswer.',
   },
 } as const

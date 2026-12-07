@@ -11,6 +11,7 @@ import { finishProbeUpgrade, reconcileTargetProbes, settleProbeIndexes } from '.
 import { databaseFailed, databaseOpeningAgain, databaseReady, upgradeProgress, type UpgradeRecord } from './upgrade-progress';
 import { LOCAL_PROBE, type ProbeId } from '@/types/probe-agent';
 import { agentIdOf, probeIdsOf, probeOf } from '../targets/probes';
+import { splitSecrets, type SplitConfig } from '../targets/secrets';
 import { LOSS_READINGS_IN_A_ROW, sustainedLoss as sustainedLossOf, type LossReading } from '../targets/sustained-loss';
 
 // Use sqlite3.Database type
@@ -810,12 +811,15 @@ export async function createTarget(target: Omit<Target, 'createdAt' | 'updatedAt
   const probeIds = probeIdsOf(target);
   const primaryAgent = agentIdOf(probeIds[0]);
 
+  // What is secret in the settings is kept apart, and never comes back out.
+  const secrets = splitSecrets(target.probeConfig);
   await runSql(
     database,
     `INSERT INTO targets (id, name, host, probe_type, interval, status, group_name, sort_order, ip_version, probe_config, probe_agent_id, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [target.id, target.name, target.host, target.probeType, target.interval, target.status, group, target.sortOrder ?? 0, target.ipVersion ?? 'auto', toJson(target.probeConfig), primaryAgent, now, now]
+    [target.id, target.name, target.host, target.probeType, target.interval, target.status, group, target.sortOrder ?? 0, target.ipVersion ?? 'auto', toJson(target.probeConfig === undefined ? undefined : secrets.config), primaryAgent, now, now]
   );
+  await keepSecrets(database, target.id, secrets);
   for (const [position, probe] of probeIds.entries()) {
     await runSql(
       database,
@@ -826,6 +830,7 @@ export async function createTarget(target: Omit<Target, 'createdAt' | 'updatedAt
   saveDatabase();
   return {
     ...target,
+    ...(target.probeConfig === undefined ? {} : { probeConfig: secrets.config }),
     group: group || undefined,
     probeAgentId: primaryAgent,
     probes: probeIds.map((id, position) => ({ id, position })),
@@ -948,9 +953,11 @@ export async function updateTarget(id: string, updates: Partial<Target>): Promis
     fields.push('ip_version = ?');
     values.push(updates.ipVersion);
   }
+  let secrets: SplitConfig | undefined;
   if (updates.probeConfig !== undefined) {
+    secrets = splitSecrets(updates.probeConfig);
     fields.push('probe_config = ?');
-    values.push(toJson(updates.probeConfig));
+    values.push(toJson(secrets.config));
   }
   // Where it is measured from: a list, or the one probe agent an older client
   // sends, which then is the whole list. Kept apart from the fields above,
@@ -987,9 +994,39 @@ export async function updateTarget(id: string, updates: Partial<Target>): Promis
       });
     });
   }
+  if (secrets && changed) await keepSecrets(database, id, secrets);
   if (probeChange) changed = (await setTargetProbes(id, probeChange)) || changed;
   saveDatabase();
   return changed;
+}
+
+/**
+ * Hold a monitor's secret values: the ones just given, and the ones it already
+ * has for headers it still sends. A header given without a value keeps what it
+ * had; one that is no longer in the settings loses it.
+ */
+async function keepSecrets(database: Database, targetId: string, secrets: SplitConfig): Promise<void> {
+  for (const [name, value] of secrets.values) {
+    await runSql(
+      database,
+      `INSERT INTO target_secrets (target_id, kind, name, value) VALUES (?, 'header', ?, ?)
+       ON CONFLICT(target_id, kind, name) DO UPDATE SET value = excluded.value`,
+      [targetId, name, value]
+    );
+  }
+  const kept = secrets.names.map(() => '?').join(', ');
+  await runSql(
+    database,
+    `DELETE FROM target_secrets WHERE target_id = ? AND kind = 'header'${secrets.names.length > 0 ? ` AND name NOT IN (${kept})` : ''}`,
+    [targetId, ...secrets.names]
+  );
+}
+
+/** A monitor's header values by name, in lower case: what is put back into its settings when a reading is taken. */
+export async function getHeaderSecrets(targetId: string): Promise<Map<string, string>> {
+  const database = await getDatabase();
+  const rows = await allSql<{ name: string; value: string }>(database, `SELECT name, value FROM target_secrets WHERE target_id = ? AND kind = 'header'`, [targetId]);
+  return new Map(rows.map(row => [row.name, row.value]));
 }
 
 /**

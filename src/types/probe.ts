@@ -29,6 +29,34 @@ export type UdpGameQuery = Exclude<GameQuery, 'minecraft' | 'unreachable'>;
 
 export type DnsRecordType = 'A' | 'AAAA' | 'CNAME' | 'MX' | 'NS' | 'TXT';
 
+/** The methods an API monitor can send. */
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD';
+
+/**
+ * A request header an HTTP monitor sends. Its value can hold a secret
+ * (Authorization, an API key), so it is kept apart from the monitor's other
+ * settings and never sent back out: what is stored, shown, exported and
+ * returned has the name alone. `value` is only ever present on the way in
+ * (blank or absent leaves the stored value as it is), and on the way to a
+ * probe.
+ */
+export interface HttpHeader {
+  name: string;
+  value?: string;
+}
+
+/** What a JSON check compares the value at its path with. */
+export type JsonCheckOperator = 'equals' | 'notEquals' | 'contains' | 'exists' | 'lessThan' | 'greaterThan';
+
+/** One check of the JSON an API answered: the value at `path` against `value`. */
+export interface JsonCheck {
+  /** Where to look, as `data.items[0].status`. */
+  path: string;
+  operator: JsonCheckOperator;
+  /** What to compare with, as text. Not used by `exists`. */
+  value?: string;
+}
+
 /**
  * How a resolver is asked. `system` is whatever this machine uses for every
  * other lookup; `udp` is ordinary DNS to a server's address; `dot` is DNS
@@ -105,6 +133,18 @@ export interface ProbeConfig {
   expectedStatus?: number;
   /** http: text the response body must contain. */
   keyword?: string;
+  /** http: made as an API monitor, which has the settings below. Unset for a website. */
+  api?: boolean;
+  /** http: the method to send. Unset is GET. */
+  method?: HttpMethod;
+  /** http: headers to send. Only their names are stored here; see HttpHeader. */
+  headers?: HttpHeader[];
+  /** http: the request body, for a method that has one. */
+  body?: string;
+  /** http: the body's content type. Unset is application/json. */
+  bodyType?: string;
+  /** http: checks of the JSON the response is, each of which has to hold. */
+  jsonChecks?: JsonCheck[];
   /** dns, server targets: the name to ask the server for. */
   queryName?: string;
   /**
