@@ -1,5 +1,5 @@
 import type { Target } from '@/types/probe'
-import { isMeaningfulLoss } from '@/lib/charts/packet-loss-colors'
+import { isDegraded } from '@/lib/targets/sustained-loss'
 
 /**
  * Where a monitor stands, as one word, for the Monitors page: its status pill,
@@ -10,19 +10,20 @@ import { isMeaningfulLoss } from '@/lib/charts/packet-loss-colors'
  * - `pending`: no reading yet, or a closed-port check that has never had an
  *   answer: neither says the server is down.
  * - `down`: every probe got nothing back.
- * - `degraded`: answering, and losing packets.
+ * - `degraded`: answering, and losing packets reading after reading from most
+ *   of the probes that are reporting (see sustained-loss).
  * - `up`: answering.
  */
 export type MonitorState = 'up' | 'down' | 'degraded' | 'paused' | 'hold' | 'pending'
 
-type StateInput = Pick<Target, 'status' | 'onHold' | 'neverAnswered' | 'isOnline' | 'packetLoss'>
+type StateInput = Pick<Target, 'status' | 'onHold' | 'neverAnswered' | 'isOnline' | 'sustainedLoss'>
 
 export function monitorState(target: StateInput): MonitorState {
   if (target.status === 'paused') return 'paused'
   if (target.onHold) return 'hold'
   if (target.neverAnswered || target.isOnline === undefined) return 'pending'
   if (!target.isOnline) return 'down'
-  return isMeaningfulLoss(target.packetLoss) ? 'degraded' : 'up'
+  return isDegraded(target.sustainedLoss) ? 'degraded' : 'up'
 }
 
 /** The filter above the table. "Failing" is down or losing packets. */

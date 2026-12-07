@@ -222,6 +222,8 @@ export interface Target {
   lastCheck?: Date;
   avgLatency?: number;
   packetLoss?: number;
+  /** From the latest measurement: what decides whether it shows as degraded. */
+  sustainedLoss?: SustainedLoss;
   isNew?: boolean;
   /** How each address family is doing, for a target probed over both. */
   statusNote?: string;
@@ -407,6 +409,12 @@ export interface SparklinePoint {
   packetLoss: number;
 }
 
+/** How many of a monitor's reporting probes are losing packets reading after reading (lib/targets/sustained-loss). */
+export interface SustainedLoss {
+  losing: number;
+  reporting: number;
+}
+
 /** Most recent measurement for a target, used for at-a-glance status. */
 export interface LatestMeasurement {
   targetId: string;
@@ -429,13 +437,15 @@ export interface LatestMeasurement {
    * reachable if any probe reaches it, with the loss of the worst.
    */
   byProbe?: Record<ProbeId, ProbeReading>;
+  /** How many of its probes are losing packets reading after reading, which is what makes a monitor degraded (see lib/targets/sustained-loss). */
+  sustainedLoss?: SustainedLoss;
 }
 
 /** One family's share of a dual-stack target's latest reading. */
-export type FamilyReading = Omit<LatestMeasurement, 'byFamily' | 'byProbe'>;
+export type FamilyReading = Omit<LatestMeasurement, 'byFamily' | 'byProbe' | 'sustainedLoss'>;
 
 /** One probe's share of a monitor's latest reading. */
-export type ProbeReading = Omit<LatestMeasurement, 'byProbe'>;
+export type ProbeReading = Omit<LatestMeasurement, 'byProbe' | 'sustainedLoss'>;
 
 /**
  * One line on a comparison chart: a target, or one address family of a target

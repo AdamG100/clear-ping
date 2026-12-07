@@ -5,8 +5,9 @@ const live = { status: 'active' as const }
 
 describe('monitor state', () => {
   it('reads where a monitor stands', () => {
-    expect(monitorState({ ...live, isOnline: true, packetLoss: 0 })).toBe('up')
-    expect(monitorState({ ...live, isOnline: true, packetLoss: 40 })).toBe('degraded')
+    expect(monitorState({ ...live, isOnline: true, sustainedLoss: { losing: 0, reporting: 1 } })).toBe('up')
+    expect(monitorState({ ...live, isOnline: true, sustainedLoss: { losing: 1, reporting: 1 } })).toBe('degraded')
+    expect(monitorState({ ...live, isOnline: true, sustainedLoss: { losing: 1, reporting: 3 } })).toBe('up')
     expect(monitorState({ ...live, isOnline: false })).toBe('down')
     expect(monitorState({ ...live })).toBe('pending')
     expect(monitorState({ ...live, isOnline: false, neverAnswered: true })).toBe('pending')
@@ -25,9 +26,9 @@ describe('monitor state', () => {
 
   it('counts and describes trouble', () => {
     const targets = [
-      { ...live, isOnline: true, packetLoss: 0 },
+      { ...live, isOnline: true, sustainedLoss: { losing: 0, reporting: 1 } },
       { ...live, isOnline: false },
-      { ...live, isOnline: true, packetLoss: 50 },
+      { ...live, isOnline: true, sustainedLoss: { losing: 2, reporting: 2 } },
       { status: 'paused' as const },
     ]
     expect(countFailing(targets)).toBe(2)

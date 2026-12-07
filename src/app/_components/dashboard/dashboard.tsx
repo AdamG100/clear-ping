@@ -1224,6 +1224,7 @@ export function Dashboard() {
         lastCheck: lastMeasurement?.timestamp,
         avgLatency: lastMeasurement?.latency ?? undefined,
         packetLoss: lastMeasurement?.packetLoss,
+        sustainedLoss: lastMeasurement?.sustainedLoss,
         isNew: !lastMeasurement,
         deleting: deletingIds?.has(t.id),
       }

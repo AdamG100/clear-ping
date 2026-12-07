@@ -95,6 +95,12 @@ it in the sidebar is how many are failing: down, or answering and losing packets
   over the last 24 hours, how often it is measured (**Interval**) and when it
   was **Last check**ed. On a narrow screen the response, interval and last
   check are left out.
+- **Degraded** is for loss that lasts. A probe counts as losing packets when
+  each of its last 3 readings lost some, or got no reply; a monitor is degraded
+  when more than half of the probes reading it are losing. One bad reading, or
+  one probe in three seeing loss, leaves it Up, with a note on the status when
+  you hover it ("Losing packets from 1 of 3 probes"). The Overview uses the
+  same rule. A monitor's own page and charts show every reading as it came.
 - **Groups** are rows that fold away, with how many monitors are in them and,
   where something is wrong, how many are down or degraded. A group inside
   another is indented. Folding is remembered. Click a group's name to compare
