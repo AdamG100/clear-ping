@@ -12,6 +12,7 @@ import { databaseFailed, databaseOpeningAgain, databaseReady, upgradeProgress, t
 import { LOCAL_PROBE, type ProbeId } from '@/types/probe-agent';
 import { agentIdOf, probeIdsOf, probeOf } from '../targets/probes';
 import { splitSecrets, type SplitConfig } from '../targets/secrets';
+import { newToken, tokenHash } from '../security/secrets';
 import { LOSS_READINGS_IN_A_ROW, sustainedLoss as sustainedLossOf, type LossReading } from '../targets/sustained-loss';
 
 // Use sqlite3.Database type
@@ -820,6 +821,7 @@ export async function createTarget(target: Omit<Target, 'createdAt' | 'updatedAt
     [target.id, target.name, target.host, target.probeType, target.interval, target.status, group, target.sortOrder ?? 0, target.ipVersion ?? 'auto', toJson(target.probeConfig === undefined ? undefined : secrets.config), primaryAgent, now, now]
   );
   await keepSecrets(database, target.id, secrets);
+  if (target.probeType === 'heartbeat') await ensureHeartbeatRow(database, target.id);
   for (const [position, probe] of probeIds.entries()) {
     await runSql(
       database,
@@ -995,9 +997,16 @@ export async function updateTarget(id: string, updates: Partial<Target>): Promis
     });
   }
   if (secrets && changed) await keepSecrets(database, id, secrets);
+  if (updates.probeType === 'heartbeat' && changed) await ensureHeartbeatRow(database, id);
   if (probeChange) changed = (await setTargetProbes(id, probeChange)) || changed;
   saveDatabase();
   return changed;
+}
+
+/** A cron job monitor's token, made once. (Read and changed in heartbeat/store.ts.) */
+async function ensureHeartbeatRow(database: Database, targetId: string): Promise<void> {
+  const token = newToken('hb_');
+  await runSql(database, 'INSERT OR IGNORE INTO heartbeats (target_id, token, token_hash, created_at) VALUES (?, ?, ?, ?)', [targetId, token, tokenHash(token), Date.now()]);
 }
 
 /**

@@ -1,13 +1,13 @@
 import type { ProbeAgentSummary, ProbeId } from './probe-agent';
 import type { AlertRuleSettings, ConditionResult, ProbeVerdict } from './alert-rules';
 
-export type ProbeType = 'ping' | 'arp' | 'dns' | 'tcp' | 'game' | 'http';
+export type ProbeType = 'ping' | 'arp' | 'dns' | 'tcp' | 'game' | 'http' | 'heartbeat';
 
 export type ProbeStatus = 'active' | 'paused' | 'error';
 
 export type TimeRange = '1h' | '3h' | '6h' | '12h' | '24h' | '2d' | '7d' | '30d' | '90d';
 
-export type TargetType = 'ip' | 'domain' | 'arp' | 'dns' | 'tcp' | 'game' | 'http';
+export type TargetType = 'ip' | 'domain' | 'arp' | 'dns' | 'tcp' | 'game' | 'http' | 'heartbeat';
 
 /**
  * How a game server probe asks the server how it is: in the game's own query,
@@ -145,6 +145,10 @@ export interface ProbeConfig {
   bodyType?: string;
   /** http: checks of the JSON the response is, each of which has to hold. */
   jsonChecks?: JsonCheck[];
+  /** heartbeat: how often the job is meant to report in, in seconds. */
+  period?: number;
+  /** heartbeat: how long past its period a report may be before the run counts as missed, in seconds. */
+  grace?: number;
   /** dns, server targets: the name to ask the server for. */
   queryName?: string;
   /**
@@ -184,6 +188,8 @@ export interface ProbeDetails {
   resolvers?: DnsResolverReading[];
   /** game: what the server said about itself. */
   gameServer?: GameServerInfo;
+  /** heartbeat: how the reading came about, and how long the run took when the job said when it started. */
+  heartbeat?: { event: 'ping' | 'fail' | 'missed'; runMs?: number };
 }
 
 /** What a game server says about itself in answer to a query. Each field only if it said it. */

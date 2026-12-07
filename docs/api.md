@@ -55,6 +55,8 @@ in its place and stops the old one at once. See
 | `GET /api/game-ping` | The games Game Server Ping knows; `GET /api/game-ping/:game` one game's regions ([game-server-ping.md](game-server-ping.md)) |
 | `GET /api/game-ping/:game/test?region=&probe=` | Ping one region of a game from one probe. Only the regions in the list can be reached this way, and nothing is kept |
 | `GET /api/health` | Whether the server is up; open even with sign-in on |
+| `GET`, `POST /api/heartbeat/:token`, `…/:token/start`, `…/:token/fail` | A cron job reporting in, in the monitor's own URL; open without sign-in, with the token as the key. `Not found` for any token that is wrong ([security.md](security.md#cron-job-urls)) |
+| `GET`, `POST /api/targets/:id/heartbeat` | A cron job monitor's token, and a new one in its place (the old URL stops working at once); only for an account that may change things, or a key that may write |
 | `POST /api/auth/login`, `/register`, `/logout`; `GET /api/auth/status` | Signing in and out ([docs/security.md](security.md)) |
 | `POST /api/auth/password-reset` | A forgotten password: the primary account's code from the server log, or the code in a password link ([docs/security.md](security.md#forgotten-password)) |
 | `POST /api/auth/two-factor`, `/passkey` | The code after a password, and signing in with a passkey ([docs/security.md](security.md#second-factors)) |

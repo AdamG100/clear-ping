@@ -17,9 +17,18 @@ export type DefinitionValidation =
   | { ok: true; target: TargetDefinition }
   | { ok: false; error: string }
 
+/**
+ * A cron job has no address: it is called, not measured. Its host is a name of
+ * its own, there to keep it apart from the others, and never looked up.
+ */
+export function heartbeatHost(): string {
+  return `cron-${Math.random().toString(36).slice(2, 10).padEnd(8, '0')}`
+}
+
 export function validateTargetDefinition(raw: unknown): DefinitionValidation {
   const input = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
-  const { host, probeType, interval, ipVersion } = input
+  const { probeType, interval, ipVersion } = input
+  const host = input.host || (probeType === 'heartbeat' ? heartbeatHost() : input.host)
   const name = typeof input.name === 'string' ? input.name.trim() : ''
 
   if (!name || !host || !probeType || !interval) {

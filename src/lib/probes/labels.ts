@@ -1,6 +1,7 @@
 import type { IpVersion, ProbeConfig, ProbeType } from '@/types/probe'
 import { resolverLabel } from './dns/resolvers'
 import { classifyHost } from './host'
+import { DEFAULT_HEARTBEAT_GRACE, DEFAULT_HEARTBEAT_PERIOD, formatDuration } from '../heartbeat/timing'
 import { DEFAULT_PING_PACKETS, dnsQueryNameFor, GAME_QUERY_INFO, httpUrlFor, isAddressRecord, nameRecordType } from './config'
 
 /**
@@ -88,6 +89,18 @@ const VOCABULARY: Record<ProbeType, ProbeVocabulary> = {
     noLoss: 'No failed requests in this window',
     unit: 'requests',
     summarize: (latency, loss) => `${latency}ms to first byte, ${loss}% of requests failed`,
+  },
+  heartbeat: {
+    method: 'Cron',
+    latencyTitle: 'Run length',
+    latencyLabel: 'Time from the job saying it started to saying it finished',
+    lossTitle: 'Missed runs',
+    lossLabel: 'Average share of expected runs that never reported in, or reported a failure',
+    jitterLabel: 'Variation between runs',
+    chartTitle: 'Runs',
+    noLoss: 'No missed runs in this window',
+    unit: 'runs',
+    summarize: (_latency, loss) => `${loss}% of runs missed`,
   },
   dns: {
     method: 'DNS',
@@ -202,6 +215,9 @@ export function describeProbe(
       const once = method !== 'GET' && method !== 'HEAD' ? ' Sent once a probe.' : ''
       return `${method === 'GET' && !sends ? 'Requests' : `Sends a ${method} to`} ${httpUrlFor(host, config)}${sends ? ` with ${sends}` : ''} and expects ${wanted}${keyword}.${checks}${once}${certificate}${family}`
     }
+
+    case 'heartbeat':
+      return `Waits for the job to call its URL. Expects it every ${formatDuration(config.period ?? DEFAULT_HEARTBEAT_PERIOD)}, and counts a run as missed once ${formatDuration(config.grace ?? DEFAULT_HEARTBEAT_GRACE)} more have passed. Nothing is sent to anything.`
 
     case 'dns': {
       const expected = config.expectedAnswer

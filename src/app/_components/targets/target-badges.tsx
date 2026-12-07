@@ -9,6 +9,7 @@ const TYPE_LABEL: Record<TargetType, string> = {
   tcp: 'TCP',
   game: 'Game',
   http: 'HTTP',
+  heartbeat: 'Cron',
 }
 
 /** What kind of target this is, and so what its readings mean. */

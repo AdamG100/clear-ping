@@ -121,11 +121,13 @@ export async function PATCH(
     // Null moves it back to being probed from this server.
     const from = await readRequestedProbes(body);
     if (!from.ok) return NextResponse.json({ error: from.error }, { status: 400 });
-    if (from.probes !== undefined) {
+    // A cron job is heard here, from no probe: where it is "probed from" is not a choice.
+    const before = from.probes !== undefined ? await getTargetById(id) : null;
+    const isCron = (updates.probeType ?? before?.probeType) === 'heartbeat';
+    if (from.probes !== undefined && !isCron) {
       updates.probes = from.probes.map((probe, position) => ({ id: probe, position }));
       updates.probeAgentId = agentIdOf(from.probes[0]);
     }
-    const before = from.probes !== undefined ? await getTargetById(id) : null;
 
     // A probe's settings are only valid for that probe and that host, so
     // changing any of the three means re-checking the settings against what
@@ -177,7 +179,7 @@ export async function PATCH(
     const fields = Object.keys(updates).filter(field => field !== 'probeAgentId' && field !== 'probes');
     // Readings before and after a move are from two places, so the record
     // says which two.
-    if (before && from.probes && !sameProbes(probeIdsOf(before), from.probes)) {
+    if (before && !isCron && from.probes && !sameProbes(probeIdsOf(before), from.probes)) {
       const names = await probeNames([...probeIdsOf(before), ...from.probes]);
       const list = (probes: string[]) => probes.map(probe => names.get(probe)).join(', ');
       fields.push(`measured from ${list(probeIdsOf(before))} → ${list(from.probes)}`);

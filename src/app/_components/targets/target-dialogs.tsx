@@ -37,7 +37,8 @@ import {
 import { DualStackBadge, Ipv6Badge, TypeBadge } from './target-badges'
 import { ResolverList } from './resolver-list'
 import { RequestFields, requestConfigFrom, requestDraftFrom, requestProblem, type RequestDraft } from './request-settings'
-import { Gamepad2, Globe, Network, Pause, Plug, Router, Trash2, Wifi } from 'lucide-react'
+import { Gamepad2, Globe, HeartPulse, Network, Pause, Plug, Router, Trash2, Wifi } from 'lucide-react'
+import { DEFAULT_HEARTBEAT_GRACE, DEFAULT_HEARTBEAT_PERIOD, formatDuration } from '@/lib/heartbeat/timing'
 import { Masked } from '../privacy/masked'
 
 /**
@@ -68,6 +69,9 @@ interface ConfigDraft {
   expectedAnswer: string
   /** http: made as an API monitor, which sends a request of its own and checks the JSON it answers. */
   api: boolean
+  /** heartbeat: how often the job runs and how long past that it may be, in seconds. */
+  period: number
+  grace: number
   request: RequestDraft
   /** Empty for the system resolver alone. A row may be half typed, like any other field. */
   resolvers: DnsResolver[]
@@ -86,6 +90,8 @@ function draftFrom(config: ProbeConfig = {}): ConfigDraft {
     recordType: config.recordType ?? 'A',
     expectedAnswer: config.expectedAnswer ?? '',
     api: config.api === true,
+    period: config.period ?? DEFAULT_HEARTBEAT_PERIOD,
+    grace: config.grace ?? DEFAULT_HEARTBEAT_GRACE,
     request: requestDraftFrom(config),
     resolvers: config.resolvers ?? [],
   }
@@ -109,6 +115,8 @@ function configFrom(draft: ConfigDraft): Record<string, unknown> {
     recordType: draft.recordType,
     expectedAnswer: draft.expectedAnswer,
     resolvers: draft.resolvers,
+    period: draft.period,
+    grace: draft.grace,
     ...requestConfigFrom(draft.request, draft.api),
   }
 }
@@ -142,6 +150,7 @@ const PROBE_METHODS: { value: ProbeType; label: string; question: string; icon: 
   { value: 'game', label: 'Game server', question: 'Is a game server up, and how fast does it answer?', icon: Gamepad2 },
   { value: 'http', label: 'Web page', question: 'HTTP. Does a page load as expected?', icon: Globe },
   { value: 'dns', label: 'DNS lookup', question: 'Is DNS answering correctly?', icon: Network },
+  { value: 'heartbeat', label: 'Cron job', question: 'Did a scheduled job run? It calls a URL each time.', icon: HeartPulse },
 ]
 
 /**
@@ -263,6 +272,33 @@ function ProbeConfigFields({
             IPv4 only.
           </FieldHint>
         )}
+      </div>
+    )
+  }
+
+  if (probeType === 'heartbeat') {
+    return (
+      <div className="space-y-4">
+        <div className="grid items-start gap-3 sm:grid-cols-2">
+          <Select
+            id={`${idPrefix}-period`}
+            label="The job runs"
+            value={draft.period.toString()}
+            onValueChange={value => onChange({ period: parseInt(value) })}
+            options={withCurrent(HEARTBEAT_PERIODS, draft.period).map(seconds => ({ value: seconds.toString(), label: `every ${formatDuration(seconds)}` }))}
+          />
+          <Select
+            id={`${idPrefix}-grace`}
+            label="Allow it to be late by"
+            value={draft.grace.toString()}
+            onValueChange={value => onChange({ grace: parseInt(value) })}
+            options={withCurrent(HEARTBEAT_GRACES, draft.grace).map(seconds => ({ value: seconds.toString(), label: seconds === 0 ? 'Not at all' : formatDuration(seconds) }))}
+          />
+        </div>
+        <FieldHint>
+          Once the monitor is saved it has a URL of its own. Have the job call it each time it runs, and a run that
+          does not arrive within the time above is a down reading, which alerts like any other.
+        </FieldHint>
       </div>
     )
   }
@@ -556,6 +592,14 @@ function IpVersionPicker({
   )
 }
 
+const HEARTBEAT_PERIODS = [60, 300, 900, 1800, 3600, 6 * 3600, 12 * 3600, 86_400, 7 * 86_400, 30 * 86_400]
+const HEARTBEAT_GRACES = [0, 60, 300, 900, 1800, 3600, 6 * 3600, 86_400]
+
+/** The choices, with the value a monitor already has if it is not one of them. */
+function withCurrent(choices: number[], current: number): number[] {
+  return choices.includes(current) ? choices : [...choices, current].sort((a, b) => a - b)
+}
+
 /** `every` is how the interval reads in the sentence at the foot of the form. */
 const INTERVALS = [
   { seconds: 30, label: '30 seconds', every: 'every 30 seconds' },
@@ -574,6 +618,7 @@ const RECAP_VERB: Record<ProbeType, string> = {
   game: 'Queries',
   http: 'Requests',
   dns: 'Looks up',
+  heartbeat: 'Waits for',
 }
 
 /** The whole target in a line, beside the button that creates it. */
@@ -707,6 +752,8 @@ export function TargetForm({ idPrefix, initial, availableGroups, submitLabel, on
   const host = parsed.host
   const hostKind = classifyHost(host)
   const isDomain = hostKind === 'hostname'
+  // A cron job is called, not measured: no address, no probes, no interval.
+  const isCron = probeType === 'heartbeat'
 
   const handleAddressChange = (value: string) => {
     setAddress(value)
@@ -758,7 +805,7 @@ export function TargetForm({ idPrefix, initial, availableGroups, submitLabel, on
   // What each required field still needs, if anything.
   const needsPort = probeType === 'tcp' || probeType === 'game'
   const problems: Record<RequiredField, string | null> = {
-    address: !host ? 'Enter a hostname, an IP address or a URL.' : !hostValid ? 'Not a valid hostname, IPv4 address or IPv6 address.' : null,
+    address: isCron ? null : !host ? 'Enter a hostname, an IP address or a URL.' : !hostValid ? 'Not a valid hostname, IPv4 address or IPv6 address.' : null,
     port: !needsPort || isPort(numberOrUndefined(draft.port))
       ? null
       : draft.port.trim() === '' ? `Enter the port to ${probeType === 'game' ? 'query' : 'connect to'}.` : 'The port must be between 1 and 65535.',
@@ -785,27 +832,28 @@ export function TargetForm({ idPrefix, initial, availableGroups, submitLabel, on
     onSubmit({
       // A target nobody named is called by its address, which is what the
       // name box shows it will be.
-      name: name.trim() || host,
-      host,
+      name: name.trim() || (isCron ? 'Cron job' : host),
+      // A cron job keeps the name it was made with, or is given one when it is saved.
+      host: isCron ? initial.host : host,
       probeType,
       // Only a domain has a choice of family; a literal already fixes its own.
       ipVersion: effectiveIpVersion,
       probeConfig: validation.config,
       interval,
       group: group === NEW_GROUP ? newGroupPath : group,
-      probes,
+      probes: isCron ? [LOCAL_PROBE] : probes,
     })
   }
 
   const addressError = shown('address')
   // Nothing to describe until the address is something that can be probed.
   // What is wrong with it is said under the address field.
-  const summary = host ? describeProbe(host, probeType, effectiveIpVersion, config) : ''
+  const summary = host && !isCron ? describeProbe(host, probeType, effectiveIpVersion, config) : ''
   // A setting that is filled in but wrong. Shown only once the address is
   // fine, and never for the port, which reports under its own field: two
   // messages for one mistake is one too many.
   const settingsError = hostValid && host && !problems.port ? (!validation.ok ? validation.error : attempted ? headerProblem : null) : null
-  const recap = isValid && validation.ok ? recapFor(host, probeType, config, interval) : null
+  const recap = isValid && validation.ok ? (isCron ? `Waits for the job to call every ${formatDuration(config.period ?? DEFAULT_HEARTBEAT_PERIOD)}` : recapFor(host, probeType, config, interval)) : null
 
   // "New group…" picked: typing goes to the new group's name next. Once the
   // list has closed, which hands focus back to itself first.
@@ -870,21 +918,28 @@ export function TargetForm({ idPrefix, initial, availableGroups, submitLabel, on
           its own colour: what, what to call it, how, and from where. Nothing
           to step through, so an address and Enter is a target. */}
       <div className="space-y-4">
-        <FormSection
-          number={1}
-          tone="neutral"
-          title="Address"
-          hint="A hostname, an IP address, host:port or a whole URL. A port or path moves into the check's settings."
-        >
-          {addressField}
-        </FormSection>
+        {!isCron && (
+          <FormSection
+            number={1}
+            tone="neutral"
+            title="Address"
+            hint="A hostname, an IP address, host:port or a whole URL. A port or path moves into the check's settings."
+          >
+            {addressField}
+          </FormSection>
+        )}
 
-        <FormSection number={2} tone="series-4" title="Name" hint="Optional. Leave it blank to use the address.">
+        <FormSection
+          number={isCron ? 1 : 2}
+          tone="series-4"
+          title="Name"
+          hint={isCron ? 'Optional. Leave it blank to call it Cron job.' : 'Optional. Leave it blank to use the address.'}
+        >
           <div className="grid items-start gap-4 sm:grid-cols-2">
             <Input
               id={`${idPrefix}-name`}
               label="Name"
-              placeholder={host && hostValid ? host : 'e.g. Office router'}
+              placeholder={isCron ? 'e.g. Nightly backup' : host && hostValid ? host : 'e.g. Office router'}
               value={name}
               onChange={e => setName(e.target.value)}
             />
@@ -926,16 +981,23 @@ export function TargetForm({ idPrefix, initial, availableGroups, submitLabel, on
           </div>
         </FormSection>
 
-        <FormSection number={3} tone="series-1" title="Check" hint="How it is checked, picked from the address where possible, and how often.">
+        <FormSection
+          number={isCron ? 2 : 3}
+          tone="series-1"
+          title="Check"
+          hint={isCron ? 'A cron job is not measured: it reports in, and a run that does not is a down reading.' : "How it is checked, picked from the address where possible, and how often."}
+        >
           {methodSection}
-          <div className="grid items-start gap-4 sm:grid-cols-2">
-            <IntervalSelect id={`${idPrefix}-interval`} value={interval} onChange={setInterval} />
-          </div>
-          {hostKind !== 'ipv4' && hostKind !== 'ipv6' && !asksNoAddress && probeType !== 'arp' && <IpVersionPicker value={ipVersion} onChange={setIpVersion} />}
+          {!isCron && (
+            <div className="grid items-start gap-4 sm:grid-cols-2">
+              <IntervalSelect id={`${idPrefix}-interval`} value={interval} onChange={setInterval} />
+            </div>
+          )}
+          {!isCron && hostKind !== 'ipv4' && hostKind !== 'ipv6' && !asksNoAddress && probeType !== 'arp' && <IpVersionPicker value={ipVersion} onChange={setIpVersion} />}
         </FormSection>
 
         {/* From where: asked only once there is somewhere besides here. */}
-        {probeAgents.length > 0 && (
+        {probeAgents.length > 0 && !isCron && (
           <FormSection number={4} tone="series-2" title="Probes" hint="Readings show the network as each chosen machine sees it. Tick more than one to compare them.">
             <ProbeChecklist idPrefix={idPrefix} probes={summaries} value={probes} onChange={setProbes} />
             {initial.host !== '' && !sameProbes(probes, initial.probes) && (

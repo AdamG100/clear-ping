@@ -1,7 +1,7 @@
 # Monitors
 
 A **monitor** is one thing ClearPing measures: an address, a web page, a game
-server, a DNS lookup or a port. Every monitor has a name, a way of checking it,
+server, a DNS lookup or a port, or waits for: a cron job. Every monitor has a name, a way of checking it,
 an interval, and a group on the Monitors page. It is measured from one probe, or from
 several (the local probe and any [probe agents](probe-agents.md)). What each
 kind of check measures is in [automatic-probing.md](automatic-probing.md).
@@ -19,7 +19,7 @@ numbered in the order the questions come up:
    check's settings.
 2. **Name.** Optional. Left blank, it is called by its address.
 3. **Check**: Ping, ARP, TCP port, Web page (HTTP or HTTPS), DNS
-   lookup or Game server, with the settings of that kind, and how often to
+   lookup, Game server or Cron job, with the settings of that kind, and how often to
    measure it (every 30 seconds up to every hour; 5 minutes unless you change
    it).
 4. **Probes**: the probes that measure it. The first one ticked is its
@@ -63,6 +63,45 @@ one from before API monitors says so in the readings (*Probe agent … is too ol
 for this monitor's settings*) rather than leaving the settings out. ClearPing
 does not make requests to link-local addresses, where cloud providers keep the
 service that hands out the machine's credentials.
+
+## Cron jobs
+
+A **cron job** monitor turns the check round: it does not measure anything.
+The job calls a URL of its own each time it runs, and ClearPing watches for
+the call. Choose **Cron job** as the check; it has no address and no probe,
+only how often the job runs and how late it may be (**Allow it to be late
+by**, five minutes unless you change it).
+
+Once it is saved, its page shows the URL, with buttons to copy it or a `curl`
+command, and a crontab line to start from. Only someone who may change the
+monitor sees it, so a viewer, a read-only key or someone not signed in does
+not:
+
+```bash
+0 * * * * /path/to/job.sh && curl -fsS -m 10 --retry 3 https://ping.example.com/api/heartbeat/hb_… > /dev/null
+```
+
+- `GET` or `POST` to the URL says the job ran. Add `/start` before the job
+  and the run is timed, so its length is the reading's latency; add `/fail` to
+  say it went wrong, which is a down reading at once.
+- When no call has come for the period plus the grace time, the run counts as
+  missed and a **down** reading is made, with how long it has been quiet. It is
+  noted again every period (at least a minute, at most an hour) until the job
+  calls, so alerts, uptime and the Overview treat it like any other monitor
+  that is down. A call after that makes it up again.
+- A new monitor, a resumed one, and ClearPing starting up each begin waiting
+  from that moment, so a job is never blamed for the time ClearPing was not
+  watching.
+- The readings have no latency, and show it as a dash, unless the job says when
+  it starts.
+- **Make a new URL** on the page replaces the URL, and the old one stops
+  working at once. The URL is not part of an export, a share link or what an
+  assistant is told; an imported cron job gets a new one.
+
+The address of a cron job is open to the world, with the URL itself as the key.
+Those who try other URLs are told only "Not found", whatever they tried, and
+too many tries from one address, or too many calls for one monitor, are told to
+wait. See [security.md](security.md#cron-job-urls).
 
 ## A monitor's page
 

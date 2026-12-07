@@ -65,7 +65,13 @@ export interface ProbedNow {
  * other. From its probe agent if it has one; a ProbeAgentUnavailableError
  * means nothing was taken or kept.
  */
+/** Asked to take a reading of something that reports in and is not measured. */
+export class NotMeasuredError extends Error {}
+
 export function probeNow(target: Target, probes: ProbeId[] = [primaryProbeOf(target)]): Promise<ProbedNow> {
+  if (target.probeType === 'heartbeat') {
+    return Promise.reject(new NotMeasuredError('A cron job is not measured: it is heard when the job calls its URL'));
+  }
   // The same round asked for again while it runs is that round, not another.
   const key = `${target.id}:${[...probes].sort().join(',')}`;
   const running = roundsRunning.get(key);

@@ -414,3 +414,21 @@ describe('isApiRequest', () => {
     expect(isApiRequest({ jsonChecks: [{ path: 'a', operator: 'exists' }] })).toBe(true)
   })
 })
+
+describe('validateProbeConfig for a cron job', () => {
+  it('always says its period and grace, the usual ones when not given', () => {
+    expect(validateProbeConfig('heartbeat', 'cron-abcd1234', {})).toEqual({ ok: true, config: { period: 3600, grace: 300 } })
+    expect(validateProbeConfig('heartbeat', 'cron-abcd1234', { period: 86400, grace: 0 })).toEqual({ ok: true, config: { period: 86400, grace: 0 } })
+  })
+
+  it('turns down a period or a grace that makes no sense', () => {
+    expect(validateProbeConfig('heartbeat', 'cron-abcd1234', { period: 30 })).toMatchObject({ ok: false, error: expect.stringContaining('How often the job runs') })
+    expect(validateProbeConfig('heartbeat', 'cron-abcd1234', { period: 40 * 86400 })).toMatchObject({ ok: false })
+    expect(validateProbeConfig('heartbeat', 'cron-abcd1234', { period: '3600' })).toMatchObject({ ok: false })
+    expect(validateProbeConfig('heartbeat', 'cron-abcd1234', { grace: -1 })).toMatchObject({ ok: false, error: expect.stringContaining('grace') })
+  })
+
+  it('has no address to show, so it shows when it expects the job', () => {
+    expect(targetAddressLabel({ host: 'cron-abcd1234', probeType: 'heartbeat', probeConfig: { period: 3600 } })).toBe('Cron job, every 1 hour')
+  })
+})

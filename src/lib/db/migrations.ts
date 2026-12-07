@@ -813,6 +813,23 @@ async function monitorSecrets(database: Database): Promise<void> {
   )`);
 }
 
+/**
+ * Cron job monitors: the token each one's URL carries, kept with when the job
+ * last reported in, started a run, and a missed run was last noted. Looked up
+ * by the hash of the token, which is never the way the token itself is held.
+ */
+async function heartbeats(database: Database): Promise<void> {
+  await run(database, `CREATE TABLE IF NOT EXISTS heartbeats (
+    target_id TEXT PRIMARY KEY REFERENCES targets(id) ON DELETE CASCADE,
+    token TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    last_ping_at INTEGER,
+    last_start_at INTEGER,
+    last_miss_at INTEGER,
+    created_at INTEGER NOT NULL
+  )`);
+}
+
 const MIGRATIONS: Migration[] = [
   { name: 'nested groups', up: nestedGroups },
   { name: 'shared alerts', up: sharedAlerts },
@@ -833,6 +850,7 @@ const MIGRATIONS: Migration[] = [
   { name: 'readings kept together', up: readingsTogether },
   { name: 'probe agent protocol', up: probeAgentProtocol },
   { name: 'monitor secrets', up: monitorSecrets },
+  { name: 'cron jobs', up: heartbeats },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

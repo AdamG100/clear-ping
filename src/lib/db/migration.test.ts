@@ -136,6 +136,13 @@ describe('opening a database left by an old version', () => {
     expect(plan.map(row => row.detail).join(' ')).toContain('COVERING INDEX idx_measurements_readings')
   })
 
+  it('has room for what a cron job reports, one row for each monitor and a token that is found by its hash', async () => {
+    const columns = await all<{ name: string }>("SELECT name FROM pragma_table_info('heartbeats')")
+    expect(columns.map(column => column.name)).toEqual(
+      expect.arrayContaining(['target_id', 'token', 'token_hash', 'last_ping_at', 'last_start_at', 'last_miss_at'])
+    )
+  })
+
   it('records how far the database has been brought', async () => {
     expect(await all('PRAGMA user_version')).toEqual([{ user_version: SCHEMA_VERSION }])
   })

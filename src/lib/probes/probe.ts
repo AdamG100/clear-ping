@@ -33,6 +33,9 @@ function runProbe(target: ProbeTarget, ipVersion: ProbeIpVersion): Promise<Probe
       return config.port === undefined
         ? Promise.resolve(failedProbe(id, new Date(), 'No port configured for this TCP target'))
         : executeTcpProbe(id, host, { port: config.port, ipVersion });
+    case 'heartbeat':
+      // Never measured: a cron job calls ClearPing, and what is overdue is seen from the scheduler.
+      return Promise.resolve(failedProbe(id, new Date(), 'A cron job is not measured: it reports in by calling its URL'));
     case 'game':
       return config.port === undefined
         ? Promise.resolve(failedProbe(id, new Date(), 'No port configured for this game server'))

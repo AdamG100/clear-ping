@@ -72,7 +72,8 @@ export async function POST(request: NextRequest) {
     const from = await readRequestedProbes(body);
     if (!from.ok) return NextResponse.json({ error: from.error }, { status: 400 });
 
-    const probes = from.probes ?? [LOCAL_PROBE];
+    // A cron job is heard here, from no probe: where it is "probed from" is not a choice.
+    const probes = definition.target.probeType === 'heartbeat' ? [LOCAL_PROBE] : from.probes ?? [LOCAL_PROBE];
     const target = await createTarget({
       id: randomUUID(),
       ...definition.target,

@@ -2,6 +2,7 @@ import type { DnsRecordType, HttpHeader, HttpMethod, IpVersion, JsonCheck, JsonC
 import { validateResolvers } from './dns/resolvers'
 import { classifyHost, isIpv6, normalizeHost, resolverDomain } from './host'
 import { jsonCheckProblem, MAX_JSON_CHECKS } from './json-check'
+import { DEFAULT_HEARTBEAT_GRACE, DEFAULT_HEARTBEAT_PERIOD, MAX_HEARTBEAT_GRACE, MAX_HEARTBEAT_PERIOD, MIN_HEARTBEAT_PERIOD, formatDuration } from '../heartbeat/timing'
 
 /**
  * Per-probe settings: reading them out of what the user typed, checking them,
@@ -16,7 +17,7 @@ import { jsonCheckProblem, MAX_JSON_CHECKS } from './json-check'
  * Pure, with no Node imports: the add-target dialog runs this as you type.
  */
 
-export const PROBE_TYPES: readonly ProbeType[] = ['ping', 'arp', 'tcp', 'game', 'http', 'dns']
+export const PROBE_TYPES: readonly ProbeType[] = ['ping', 'arp', 'tcp', 'game', 'http', 'dns', 'heartbeat']
 
 /**
  * Whether a probe counts packets of its own, so a target can ask for how many:
@@ -323,6 +324,19 @@ export function validateProbeConfig(probeType: ProbeType, host: string, raw: unk
       return { ok: true, config }
     }
 
+    case 'heartbeat': {
+      const period = input.period ?? DEFAULT_HEARTBEAT_PERIOD
+      if (typeof period !== 'number' || !Number.isInteger(period) || period < MIN_HEARTBEAT_PERIOD || period > MAX_HEARTBEAT_PERIOD) {
+        return { ok: false, error: `How often the job runs must be from ${formatDuration(MIN_HEARTBEAT_PERIOD)} to ${formatDuration(MAX_HEARTBEAT_PERIOD)}` }
+      }
+      const grace = input.grace ?? DEFAULT_HEARTBEAT_GRACE
+      if (typeof grace !== 'number' || !Number.isInteger(grace) || grace < 0 || grace > MAX_HEARTBEAT_GRACE) {
+        return { ok: false, error: `The grace time must be from 0 to ${formatDuration(MAX_HEARTBEAT_GRACE)}` }
+      }
+      // Always said, so what a job is held to does not move if the usual one does.
+      return { ok: true, config: { period, grace } }
+    }
+
     case 'dns': {
       const isServer = classifyHost(host) !== 'hostname'
 
@@ -505,6 +519,7 @@ export function httpUrlFor(host: string, config: ProbeConfig = {}): string {
 export function targetAddressLabel(target: Pick<Target, 'host' | 'probeType' | 'probeConfig'>): string {
   const config = target.probeConfig ?? {}
 
+  if (target.probeType === 'heartbeat') return `Cron job, every ${formatDuration(config.period ?? DEFAULT_HEARTBEAT_PERIOD)}`
   if (target.probeType === 'http') return httpUrlFor(target.host, config)
   if ((target.probeType === 'tcp' || target.probeType === 'game') && config.port) return `${bracketIfIpv6(target.host)}:${config.port}`
   return target.host

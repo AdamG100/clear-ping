@@ -34,7 +34,7 @@ import { localProbeName, readProbeChoices } from '../probe-agents/probes'
 import { agentIdOf, knownProbeIdsOf, primaryProbeOf, probeIdsOf, sameProbes } from '../targets/probes'
 import { LOCAL_PROBE, type ProbeId } from '@/types/probe-agent'
 import { getScheduler } from '../scheduler'
-import { addTargets, probeNow } from '../targets/actions'
+import { addTargets, NotMeasuredError, probeNow } from '../targets/actions'
 import { measurementKey, validateTargetDefinition } from '../targets/definition'
 import { probeNames } from '../probe-agents/probes'
 import { ensureTracerouteSchema, getTraceroutes, traceAndStore, traceFamiliesProblem } from '../traceroute/store'
@@ -66,6 +66,7 @@ const PROBE_NAME: Record<Target['probeType'], string> = {
   game: 'Game server query',
   http: 'HTTP(S) request',
   dns: 'DNS query',
+  heartbeat: 'Cron job (the job calls a URL, and a missed run is down)',
 }
 
 // ─── Arguments ──────────────────────────────────────────────────────────────
@@ -759,7 +760,7 @@ const TARGET_PROPERTIES = {
     type: 'string',
     enum: PROBE_TYPES,
     description:
-      'How to check it: "ping" (ICMP), "arp" (a device on the same network as the probe answers ARP, even if it ignores ping; IPv4 and Linux only, so usually from a probe agent on that network), "tcp" (a port accepts connections), "game" (a game server answers its query), "http" (a page loads) or "dns" (a lookup answers). Left out, it is taken from the address: a URL is http, udp://host:port is game, host:port is tcp, anything else ping.',
+      'How to check it: "ping" (ICMP), "arp" (a device on the same network as the probe answers ARP, even if it ignores ping; IPv4 and Linux only, so usually from a probe agent on that network), "tcp" (a port accepts connections), "game" (a game server answers its query), "http" (a page loads), "dns" (a lookup answers) or "heartbeat" (a cron job that has to call a URL of its own, which its owner finds on the monitor page in the dashboard; a run that does not come is down. It has no address and is never probed from anywhere). Left out, it is taken from the address: a URL is http, udp://host:port is game, host:port is tcp, anything else ping.',
   },
   group: { type: 'string', description: 'The group to put it in, as a path: "Home/Network". Made if it is not there. An empty string for no group.' },
   interval_seconds: { type: 'number', description: 'How often to probe it, from 10 to 86400 seconds. 300 unless said.' },
@@ -783,6 +784,7 @@ const TARGET_PROPERTIES = {
     description:
       'What only that probe has. ping: packets (echo requests per probe, 5 to 100, default 20; loss is read in steps of 100/packets percent). arp: packets (ARP requests per probe, the same). tcp: port (required unless it is in the address). ' +
       'game: port (required unless it is in the address; for a Steam game, its query port), gameQuery ("source" for Steam games such as CS2, Rust, ARK and Valheim, the default; "minecraft" for Minecraft Java; "bedrock" for Minecraft Bedrock; "quake" for FiveM, RedM and Quake 3; "unreachable" for games that answer no query, such as Call of Duty, Valorant and League of Legends: it times the "port unreachable" the server sends for closed ports, needs ClearPing on Linux, and cannot measure a server whose firewall drops such packets, as on Google Cloud). http: scheme ("http" or "https"), port, path, expectedStatus, keyword (text the page must contain). An API check also takes api (true), method (GET, POST, PUT, PATCH, DELETE or HEAD), headers (a list of { name, value }: a value is a secret, kept where it is never shown again, and a header sent without one keeps the value it had), body and bodyType (for a method that has one), and jsonChecks (a list of { path: "data.items[0].status", operator: "equals" | "notEquals" | "contains" | "exists" | "lessThan" | "greaterThan", value }, all of which have to hold). ' +
+      'heartbeat: period (seconds between runs, 60 to 2678400, 3600 unless said) and grace (seconds it may be late, 0 to 604800, 300 unless said). ' +
       'dns on a server address: queryName, recordType, expectedAnswer. dns on a hostname: resolvers (a list of { protocol: "system" | "udp" | "dot" | "doh", server, name }), recordType, expectedAnswer.',
   },
 } as const
@@ -819,7 +821,8 @@ async function probeOfTarget(target: Target, raw: unknown): Promise<ProbeId> {
 /** A target as the app would add it, from what an assistant gave for it. `where` says which one, in an error. */
 function definitionFrom(input: Args, where: string, existing?: Target): TargetDefinition {
   const address = typeof input.address === 'string' ? input.address.trim() : ''
-  if (!address && !existing) throw new ToolError(`${where}: give its address.`)
+  // A cron job has no address: it is called, not measured.
+  if (!address && !existing && input.probe !== 'heartbeat') throw new ToolError(`${where}: give its address.`)
 
   // An address can carry more than a host, as it can in the app: a URL is a
   // web page to load, and host:port a port to connect to.
@@ -831,8 +834,8 @@ function definitionFrom(input: Args, where: string, existing?: Target): TargetDe
   const kept = existing && existing.probeType === probeType ? existing.probeConfig ?? {} : {}
 
   const checked = validateTargetDefinition({
-    name: typeof input.name === 'string' && input.name.trim() ? input.name : existing?.name ?? host,
-    host,
+    name: typeof input.name === 'string' && input.name.trim() ? input.name : existing?.name ?? (host || 'Cron job'),
+    ...(probeType === 'heartbeat' && !existing ? {} : { host }),
     probeType,
     ipVersion: input.ip_version ?? existing?.ipVersion,
     probeConfig: { ...kept, ...(parsed?.config ?? {}), ...(isRecord(input.settings) ? input.settings : {}) },
@@ -862,10 +865,10 @@ const addTargetsTool: McpTool = {
         items: {
           type: 'object',
           properties: {
-            address: { type: 'string', description: 'A hostname, an IP address, host:port, or a URL: "192.168.1.1", "db.internal:5432", "https://example.com/health".' },
+            address: { type: 'string', description: 'A hostname, an IP address, host:port, or a URL: "192.168.1.1", "db.internal:5432", "https://example.com/health". Not needed for a cron job (probe "heartbeat"), which has none.' },
             ...TARGET_PROPERTIES,
           },
-          required: ['address'],
+          required: [],
           additionalProperties: false,
         },
       },
@@ -888,7 +891,7 @@ const addTargetsTool: McpTool = {
       const input = isRecord(entry) ? entry : {}
       const where = `Monitor ${index + 1}${typeof input.address === 'string' ? ` (${input.address})` : ''}`
       const definition = definitionFrom(input, where)
-      const probes = (await probesFrom(input, where)) ?? [LOCAL_PROBE]
+      const probes = definition.probeType === 'heartbeat' ? [LOCAL_PROBE] : (await probesFrom(input, where)) ?? [LOCAL_PROBE]
       // Already measured when every probe asked for measures it.
       const keys = probes.map(probe => `${probe}|${measurementKey(definition)}`)
       const as = keys.every(key => monitored.has(key)) ? monitored.get(keys[0]) : undefined
@@ -1017,6 +1020,7 @@ const probeNowTool: McpTool = {
     const target = findTarget(await getAllTargets(), args.target)
     const probe = await probeOfTarget(target, args.probe)
     const { result, results } = await probeNow(target, [probe]).catch(error => {
+      if (error instanceof NotMeasuredError) throw new ToolError(`${target.name}: ${error.message}.`)
       if (error instanceof ProbeAgentUnavailableError) {
         throw new ToolError(`${target.name} is measured by probe agent ${error.agentName}, which cannot take a reading now: ${error.message}. Nothing was recorded.`)
       }
