@@ -57,7 +57,7 @@ import { GamePingPage } from '../game-ping/game-ping-page'
 import { SetupAdvice } from './setup-advice'
 import { useDashboardPage } from './use-dashboard-page'
 import { useSignedIn } from './use-signed-in'
-import { DEFAULT_SETTINGS_SECTION, isSettingsSection, pathOf, type DashboardPage } from '@/lib/dashboard-pages'
+import { DEFAULT_SETTINGS_SECTION, isSettingsSection, pathOf, SETTINGS_SECTION_LABELS, type DashboardPage } from '@/lib/dashboard-pages'
 import { ProbeDetailsPanel } from '../targets/probe-details'
 import { agentDown, holdReason, type ProbeFromFilter } from '../targets/probed-from'
 import { TraceroutePanel } from '../targets/traceroute-panel'
@@ -78,6 +78,9 @@ import SegmentedControl from '@/components/arc/segmented-control/segmented-contr
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { inDisplayZone } from '@/lib/time-zone'
 import { Masked } from '../privacy/masked'
+import { PageCrumbs } from '../navigation/page-crumbs'
+import { useGameName } from '../game-ping/use-game-name'
+import { crumbsFor, type Place } from '@/lib/navigation/crumbs'
 
 /** Content that replaces a placeholder fades in over it instead of cutting. */
 const FADE_IN = {
@@ -1299,6 +1302,40 @@ export function Dashboard() {
   // keeps the previous range on screen and dims it, so the layout never
   // collapses and reflows underneath the pointer.
   const showSpinner = !!selectedTarget && initialLoad
+
+  // ─── Getting around: breadcrumbs, the quick switcher and the shortcuts ─────
+
+  const gameName = useGameName(gamePing?.game)
+  const routingPrefixes = routing.prefixes
+  const crumbs = useMemo(
+    () =>
+      crumbsFor(
+        {
+          page,
+          group: !page && groupTargets ? selectedGroup : null,
+          monitor: !page && !groupTargets && selectedTarget ? { id: selectedTarget.id, name: selectedTarget.name, group: selectedTarget.group } : null,
+        },
+        {
+          settingsSection: section => SETTINGS_SECTION_LABELS[section],
+          monitor: id => targets.find(target => target.id === id)?.name,
+          alert: id => alerts.find(alert => alert.id === id)?.name,
+          prefix: id => routingPrefixes.find(each => each.id === id)?.prefix,
+          game: id => (id === gamePing?.game ? gameName : undefined),
+        }
+      ),
+    [page, groupTargets, selectedGroup, selectedTarget, targets, alerts, routingPrefixes, gamePing?.game, gameName]
+  )
+
+  const goPlace = useCallback(
+    (place: Place) => {
+      if (place.kind === 'page') openPage(place.page)
+      else if (place.kind === 'group') selectGroup(place.group)
+      else setSelectedTargetId(place.id)
+    },
+    [openPage, selectGroup, setSelectedTargetId]
+  )
+
+
   const hasMeasurements = !!statistics && statistics.sampleCount > 0
 
   return (
@@ -1349,6 +1386,7 @@ export function Dashboard() {
       <main data-scroll-root className="flex-1 overflow-x-hidden overflow-y-auto scrollbar-gutter-stable pb-(--safe-bottom) pr-(--safe-right) max-lg:pl-(--safe-left) lg:pt-(--safe-top)">
         <div ref={paneRef} className="@container/main">
         <SetupAdvice pageKey={pathOf(page)} onSetupSso={() => openSettings('sso')} />
+        <PageCrumbs crumbs={crumbs} onGo={goPlace} />
         {(showLoadingState || showEmptyState) && !showingOverview ? (
           <PaneSkeleton />
         ) : (

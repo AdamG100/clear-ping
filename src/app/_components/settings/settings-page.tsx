@@ -20,7 +20,7 @@ import { Switch } from '@/components/arc/switch/switch'
 import { TagInput } from '@/components/arc/tag-input/tag-input'
 import { Timeline } from '@/components/arc/timeline/timeline'
 import { useToast } from '@/components/notifications'
-import type { SettingsSection } from '@/lib/dashboard-pages'
+import { SETTINGS_SECTION_LABELS, type SettingsSection } from '@/lib/dashboard-pages'
 import { describeTimeLeft, KEY_LIFETIMES } from '@/lib/security/key-lifetime'
 import { canAdminister, maxKeyAccess, ROLE_DETAIL, ROLE_LABEL, ROLES, type Role } from '@/lib/security/roles'
 import type { FactorPolicy } from '@/lib/security/factors'
@@ -1352,18 +1352,18 @@ interface Section {
 }
 
 const SECTIONS: Section[] = [
-  { value: 'access', label: 'Access', intro: 'Whether people must sign in to use the dashboard and its API, and whether AI assistants connecting over MCP need a key.', icon: ShieldCheck, group: 'Security', adminOnly: true },
-  { value: 'sign-in', label: 'Sign-in', intro: 'Your own sign-in: a second step after the password, with an authenticator app (TOTP) or a passkey, and backup codes for when neither is to hand.', icon: Fingerprint, group: 'Security' },
-  { value: 'keys', label: 'Keys', intro: "API keys for scripts and AI assistants: each is sent as a bearer token to ClearPing's API and MCP server, with the access you give it, so nothing has to sign in.", icon: KeyRound, group: 'Security' },
-  { value: 'sso', label: 'Single sign-on', intro: 'Let people sign in through Authentik, or any OpenID Connect provider, instead of with a ClearPing password. An existing account is only ever joined to a provider by its owner, never matched by email.', icon: LogIn, group: 'Security' },
-  { value: 'accounts', label: 'Accounts', intro: 'Everyone who can sign in, and their role: admins change settings, editors manage monitors and alerts, viewers only look.', icon: Users, group: 'Security' },
-  { value: 'privacy', label: 'Privacy', intro: 'What ClearPing shows on screen, gives to AI assistants, keeps in its records, and asks services on the internet about.', icon: EyeOff, group: 'Security' },
-  { value: 'probes', label: 'Probes', intro: 'Where readings are taken from. The local probe is the machine the dashboard runs on; probe agents are small programs you install on other machines, such as a VPS abroad, so a monitor can be measured from several places at once.', icon: RadioTower, group: 'Monitoring', adminOnly: true },
-  { value: 'notifications', label: 'Notifications', intro: 'How alerts look where they are sent: the name and picture they are posted with in Discord.', icon: Bell, group: 'Monitoring', adminOnly: true },
-  { value: 'routing', label: 'Routing', intro: "Watch your own IP prefixes in BGP, as RIPE RIS's route collectors see them: who announces them, the paths networks take to reach them, and when that changes.", icon: Network, group: 'Monitoring', adminOnly: true },
-  { value: 'maintenance', label: 'Maintenance', intro: "Look after the SQLite database ClearPing keeps everything in: check it for damage, remove leftovers and data past its retention, reclaim the space, and see each upgrade it has been through.", icon: Wrench, group: 'Monitoring', adminOnly: true },
-  { value: 'activity', label: 'Activity', intro: 'A record of every change, sign-in and failed sign-in: who did it, when, and whether through the dashboard, a key or an assistant. How long it is kept is set under Privacy.', icon: History, group: 'More', adminOnly: true },
-  { value: 'assistant', label: 'AI assistant', intro: "Connect an AI assistant such as Claude to ClearPing's MCP server, then ask it about your monitors, outages and routes in plain words.", icon: Bot, group: 'More' },
+  { value: 'access', label: SETTINGS_SECTION_LABELS['access'], intro: 'Whether people must sign in to use the dashboard and its API, and whether AI assistants connecting over MCP need a key.', icon: ShieldCheck, group: 'Security', adminOnly: true },
+  { value: 'sign-in', label: SETTINGS_SECTION_LABELS['sign-in'], intro: 'Your own sign-in: a second step after the password, with an authenticator app (TOTP) or a passkey, and backup codes for when neither is to hand.', icon: Fingerprint, group: 'Security' },
+  { value: 'keys', label: SETTINGS_SECTION_LABELS['keys'], intro: "API keys for scripts and AI assistants: each is sent as a bearer token to ClearPing's API and MCP server, with the access you give it, so nothing has to sign in.", icon: KeyRound, group: 'Security' },
+  { value: 'sso', label: SETTINGS_SECTION_LABELS['sso'], intro: 'Let people sign in through Authentik, or any OpenID Connect provider, instead of with a ClearPing password. An existing account is only ever joined to a provider by its owner, never matched by email.', icon: LogIn, group: 'Security' },
+  { value: 'accounts', label: SETTINGS_SECTION_LABELS['accounts'], intro: 'Everyone who can sign in, and their role: admins change settings, editors manage monitors and alerts, viewers only look.', icon: Users, group: 'Security' },
+  { value: 'privacy', label: SETTINGS_SECTION_LABELS['privacy'], intro: 'What ClearPing shows on screen, gives to AI assistants, keeps in its records, and asks services on the internet about.', icon: EyeOff, group: 'Security' },
+  { value: 'probes', label: SETTINGS_SECTION_LABELS['probes'], intro: 'Where readings are taken from. The local probe is the machine the dashboard runs on; probe agents are small programs you install on other machines, such as a VPS abroad, so a monitor can be measured from several places at once.', icon: RadioTower, group: 'Monitoring', adminOnly: true },
+  { value: 'notifications', label: SETTINGS_SECTION_LABELS['notifications'], intro: 'How alerts look where they are sent: the name and picture they are posted with in Discord.', icon: Bell, group: 'Monitoring', adminOnly: true },
+  { value: 'routing', label: SETTINGS_SECTION_LABELS['routing'], intro: "Watch your own IP prefixes in BGP, as RIPE RIS's route collectors see them: who announces them, the paths networks take to reach them, and when that changes.", icon: Network, group: 'Monitoring', adminOnly: true },
+  { value: 'maintenance', label: SETTINGS_SECTION_LABELS['maintenance'], intro: "Look after the SQLite database ClearPing keeps everything in: check it for damage, remove leftovers and data past its retention, reclaim the space, and see each upgrade it has been through.", icon: Wrench, group: 'Monitoring', adminOnly: true },
+  { value: 'activity', label: SETTINGS_SECTION_LABELS['activity'], intro: 'A record of every change, sign-in and failed sign-in: who did it, when, and whether through the dashboard, a key or an assistant. How long it is kept is set under Privacy.', icon: History, group: 'More', adminOnly: true },
+  { value: 'assistant', label: SETTINGS_SECTION_LABELS['assistant'], intro: "Connect an AI assistant such as Claude to ClearPing's MCP server, then ask it about your monitors, outages and routes in plain words.", icon: Bot, group: 'More' },
 ]
 
 interface SettingsPageProps {

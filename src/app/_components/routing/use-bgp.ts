@@ -118,12 +118,15 @@ export function useRoutingGlance(): BgpOverview | null {
   return overview
 }
 
+const NO_PREFIXES: { id: string; prefix: string }[] = []
+
 /** For the sidebar: whether BGP monitoring is on (null until known), and how many prefixes are not as normal. */
-export function useRoutingStatus(): { enabled: boolean | null; trouble: number } {
+export function useRoutingStatus(): { enabled: boolean | null; trouble: number; prefixes: { id: string; prefix: string }[] } {
   const overview = useRoutingGlance()
   return {
     enabled: overview?.enabled ?? null,
     trouble: overview?.enabled ? overview.prefixes.filter(each => !['normal', 'learning'].includes(each.status.state)).length : 0,
+    prefixes: overview?.prefixes.map(each => ({ id: each.id, prefix: each.prefix })) ?? NO_PREFIXES,
   }
 }
 
