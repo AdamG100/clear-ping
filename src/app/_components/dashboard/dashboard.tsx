@@ -19,6 +19,7 @@ import type {
 import { DEFAULT_LOCAL_PROBE_NAME, LOCAL_PROBE } from '@/types/probe-agent'
 import type { ResolverProbeChange } from '@/lib/targets/resolver-probes'
 import { probeIdsOf } from '@/lib/targets/probes'
+import { keepUnchanged } from '@/lib/keep-unchanged'
 import { probeSummaries } from '../targets/probe-checklist'
 import { COMPARE_PROBES, ProbeSwitch } from '../targets/probe-switch'
 import { ViewSwap } from './view-swap'
@@ -122,8 +123,10 @@ function useTargets(reportError: (title: string, error?: unknown) => void) {
       const response = await fetch('/api/targets?packetLoss=true')
       if (response.ok) {
         const data = await response.json()
-        setTargets(data.targets || data)
-        setProbeAgents(data.probeAgents || [])
+        // Each read keeps what has not changed (see keepUnchanged), so a read that finds
+        // nothing new redraws nothing, and one that finds a few readings only those monitors.
+        setTargets(held => keepUnchanged(held, data.targets || data))
+        setProbeAgents(held => keepUnchanged(held, data.probeAgents || []))
         if (typeof data.localProbeName === 'string') setLocalProbeName(data.localProbeName)
 
         // Timestamps arrive as text, including the ones inside each family's
@@ -152,12 +155,12 @@ function useTargets(reportError: (title: string, error?: unknown) => void) {
             parsed[id].byProbe = Object.fromEntries(Object.entries(byProbe).map(([probe, reading]) => [probe, parseWithFamilies(reading)]))
           }
         }
-        setLatest(parsed)
-        setSeries(data.series || {})
+        setLatest(held => keepUnchanged(held, parsed))
+        setSeries(held => keepUnchanged(held, data.series || {}))
 
-        setGroups(data.groups || [])
+        setGroups(held => keepUnchanged(held, data.groups || []))
         if (data.groupOrders) {
-          setGroupOrders(data.groupOrders)
+          setGroupOrders(held => keepUnchanged(held, data.groupOrders))
         }
       } else {
         reportError('Could not load monitors', `Server responded ${response.status}`)
@@ -412,7 +415,10 @@ function useAlerts(reportError: (title: string, error?: unknown) => void) {
   const load = useCallback(async () => {
     try {
       const response = await fetch('/api/alerts')
-      if (response.ok) setAlerts((await response.json()).alerts ?? [])
+      if (response.ok) {
+        const read = (await response.json()).alerts ?? []
+        setAlerts(held => keepUnchanged(held, read))
+      }
       else reportError('Could not load alerts', `Server responded ${response.status}`)
     } catch (error) {
       reportError('Could not load alerts', error)
