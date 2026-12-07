@@ -79,8 +79,12 @@ import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { inDisplayZone } from '@/lib/time-zone'
 import { Masked } from '../privacy/masked'
 import { PageCrumbs } from '../navigation/page-crumbs'
+import { ShortcutsDialog } from '../navigation/shortcuts-dialog'
+import { useShortcuts } from '../navigation/use-shortcuts'
 import { useGameName } from '../game-ping/use-game-name'
+import { MONITORS_SEARCH_ID } from '../monitors/toolbar'
 import { crumbsFor, type Place } from '@/lib/navigation/crumbs'
+import { monitorOrder, neighbours } from '@/lib/navigation/monitor-order'
 
 /** Content that replaces a placeholder fades in over it instead of cutting. */
 const FADE_IN = {
@@ -1335,7 +1339,34 @@ export function Dashboard() {
     [openPage, selectGroup, setSelectedTargetId]
   )
 
+  // The monitors either side of the one on screen, in the order of the Monitors page.
+  const order = useMemo(() => monitorOrder(savedLayout), [savedLayout])
+  const onAMonitor = !page && !groupTargets && !!selectedTarget
+  const around = useMemo(() => (selectedTarget ? neighbours(order, selectedTarget.id) : { previous: null, next: null }), [order, selectedTarget])
+  const targetsById = useMemo(() => new Map(targets.map(target => [target.id, target])), [targets])
+  const neighbour = useCallback(
+    (id: string | null) => {
+      const target = id ? targetsById.get(id) : undefined
+      return target ? { name: target.name, open: () => setSelectedTargetId(target.id) } : null
+    },
+    [targetsById, setSelectedTargetId]
+  )
+  const previousMonitor = onAMonitor ? neighbour(around.previous) : null
+  const nextMonitor = onAMonitor ? neighbour(around.next) : null
 
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
+
+  useShortcuts({
+    help: () => setShortcutsOpen(true),
+    'go-overview': openOverview,
+    'go-monitors': openMonitors,
+    'go-alerts': openAlerts,
+    'go-routing': routing.enabled === false ? undefined : openRouting,
+    'go-settings': () => openSettings(),
+    search: page?.kind === 'monitors' ? () => document.getElementById(MONITORS_SEARCH_ID)?.focus() : undefined,
+    'previous-monitor': previousMonitor?.open,
+    'next-monitor': nextMonitor?.open,
+  })
   const hasMeasurements = !!statistics && statistics.sampleCount > 0
 
   return (
@@ -1344,6 +1375,7 @@ export function Dashboard() {
     <div className="flex h-dvh bg-background">
       {deleteJob && <DeleteProgress title={deleteJob.title} done={deleteJob.done} total={deleteJob.total} />}
       <MaintenanceToast />
+      <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
       <Sidebar
         open={sidebarOpen}
         onClose={hideSidebar}
@@ -1386,7 +1418,7 @@ export function Dashboard() {
       <main data-scroll-root className="flex-1 overflow-x-hidden overflow-y-auto scrollbar-gutter-stable pb-(--safe-bottom) pr-(--safe-right) max-lg:pl-(--safe-left) lg:pt-(--safe-top)">
         <div ref={paneRef} className="@container/main">
         <SetupAdvice pageKey={pathOf(page)} onSetupSso={() => openSettings('sso')} />
-        <PageCrumbs crumbs={crumbs} onGo={goPlace} />
+        <PageCrumbs crumbs={crumbs} onGo={goPlace} stepping={onAMonitor} previous={previousMonitor} next={nextMonitor} />
         {(showLoadingState || showEmptyState) && !showingOverview ? (
           <PaneSkeleton />
         ) : (
