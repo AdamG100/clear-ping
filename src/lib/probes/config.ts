@@ -2,6 +2,7 @@ import type { DnsRecordType, HttpHeader, HttpMethod, IpVersion, JsonCheck, JsonC
 import { validateResolvers } from './dns/resolvers'
 import { classifyHost, isIpv6, normalizeHost, resolverDomain } from './host'
 import { jsonCheckProblem, MAX_JSON_CHECKS } from './json-check'
+import { STARTTLS_PROTOCOLS, type StartTlsProtocol } from './starttls'
 import { DEFAULT_HEARTBEAT_GRACE, DEFAULT_HEARTBEAT_PERIOD, MAX_HEARTBEAT_GRACE, MAX_HEARTBEAT_PERIOD, MIN_HEARTBEAT_PERIOD, formatDuration } from '../heartbeat/timing'
 
 /**
@@ -17,7 +18,7 @@ import { DEFAULT_HEARTBEAT_GRACE, DEFAULT_HEARTBEAT_PERIOD, MAX_HEARTBEAT_GRACE,
  * Pure, with no Node imports: the add-target dialog runs this as you type.
  */
 
-export const PROBE_TYPES: readonly ProbeType[] = ['ping', 'arp', 'tcp', 'game', 'http', 'dns', 'heartbeat']
+export const PROBE_TYPES: readonly ProbeType[] = ['ping', 'arp', 'tcp', 'game', 'http', 'dns', 'heartbeat', 'ssl']
 
 /**
  * Whether a probe counts packets of its own, so a target can ask for how many:
@@ -324,6 +325,20 @@ export function validateProbeConfig(probeType: ProbeType, host: string, raw: unk
       return { ok: true, config }
     }
 
+    case 'ssl': {
+      const port = input.port ?? DEFAULT_PORT.https
+      if (!isPort(port)) return { ok: false, error: 'The port must be between 1 and 65535' }
+      const config: ProbeConfig = { port }
+      const starttls = input.starttls
+      if (starttls !== undefined && starttls !== null && starttls !== '' && starttls !== 'none') {
+        if (!STARTTLS_PROTOCOLS.includes(starttls as StartTlsProtocol)) {
+          return { ok: false, error: `STARTTLS must be one of: ${STARTTLS_PROTOCOLS.join(', ')}` }
+        }
+        config.starttls = starttls as StartTlsProtocol
+      }
+      return { ok: true, config }
+    }
+
     case 'heartbeat': {
       const period = input.period ?? DEFAULT_HEARTBEAT_PERIOD
       if (typeof period !== 'number' || !Number.isInteger(period) || period < MIN_HEARTBEAT_PERIOD || period > MAX_HEARTBEAT_PERIOD) {
@@ -521,6 +536,7 @@ export function targetAddressLabel(target: Pick<Target, 'host' | 'probeType' | '
 
   if (target.probeType === 'heartbeat') return `Cron job, every ${formatDuration(config.period ?? DEFAULT_HEARTBEAT_PERIOD)}`
   if (target.probeType === 'http') return httpUrlFor(target.host, config)
+  if (target.probeType === 'ssl') return `${bracketIfIpv6(target.host)}:${config.port ?? DEFAULT_PORT.https}`
   if ((target.probeType === 'tcp' || target.probeType === 'game') && config.port) return `${bracketIfIpv6(target.host)}:${config.port}`
   return target.host
 }

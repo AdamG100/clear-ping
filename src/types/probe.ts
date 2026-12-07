@@ -1,13 +1,13 @@
 import type { ProbeAgentSummary, ProbeId } from './probe-agent';
 import type { AlertRuleSettings, ConditionResult, ProbeVerdict } from './alert-rules';
 
-export type ProbeType = 'ping' | 'arp' | 'dns' | 'tcp' | 'game' | 'http' | 'heartbeat';
+export type ProbeType = 'ping' | 'arp' | 'dns' | 'tcp' | 'game' | 'http' | 'heartbeat' | 'ssl';
 
 export type ProbeStatus = 'active' | 'paused' | 'error';
 
 export type TimeRange = '1h' | '3h' | '6h' | '12h' | '24h' | '2d' | '7d' | '30d' | '90d';
 
-export type TargetType = 'ip' | 'domain' | 'arp' | 'dns' | 'tcp' | 'game' | 'http' | 'heartbeat';
+export type TargetType = 'ip' | 'domain' | 'arp' | 'dns' | 'tcp' | 'game' | 'http' | 'heartbeat' | 'ssl';
 
 /**
  * How a game server probe asks the server how it is: in the game's own query,
@@ -125,6 +125,8 @@ export interface ProbeConfig {
   port?: number;
   /** game: which query the server speaks. */
   gameQuery?: GameQuery;
+  /** ssl: the mail protocol to ask to start TLS in before the handshake. Left out for a port that is TLS from the first byte. */
+  starttls?: 'smtp' | 'imap' | 'pop3';
   /** http */
   scheme?: 'http' | 'https';
   /** http: path and query, starting with `/`. */
@@ -182,6 +184,10 @@ export interface ProbeDetails {
   waitMs?: number;
   /** https: when the server's certificate stops being valid, in epoch milliseconds. */
   certExpiresAt?: number;
+  /** ssl: the certificate the server presented. */
+  certificate?: CertificateReading;
+  /** ssl: the TLS version the connection used, such as TLSv1.3. */
+  tlsProtocol?: string;
   /** dns: the answer to the last query that got one. */
   answers?: string[];
   /** dns, with several resolvers: how each of them did, in the order they are listed. */
@@ -190,6 +196,20 @@ export interface ProbeDetails {
   gameServer?: GameServerInfo;
   /** heartbeat: how the reading came about, and how long the run took when the job said when it started. */
   heartbeat?: { event: 'ping' | 'fail' | 'missed'; runMs?: number };
+}
+
+/** What is known of a certificate a server presented. */
+export interface CertificateReading {
+  /** Whom it was issued to: its common name, as a visitor would see it. */
+  subject?: string;
+  /** Who issued it: the organisation, or the common name where there is none. */
+  issuer?: string;
+  validFrom?: number;
+  validTo?: number;
+  /** Days of validity left when it was read, negative once it has run out. */
+  daysLeft?: number;
+  /** The names it is valid for. */
+  altNames: string[];
 }
 
 /** What a game server says about itself in answer to a query. Each field only if it said it. */

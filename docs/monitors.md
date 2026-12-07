@@ -19,7 +19,7 @@ numbered in the order the questions come up:
    check's settings.
 2. **Name.** Optional. Left blank, it is called by its address.
 3. **Check**: Ping, ARP, TCP port, Web page (HTTP or HTTPS), DNS
-   lookup, Game server or Cron job, with the settings of that kind, and how often to
+   lookup, Game server, SSL certificate or Cron job, with the settings of that kind, and how often to
    measure it (every 30 seconds up to every hour; 5 minutes unless you change
    it).
 4. **Probes**: the probes that measure it. The first one ticked is its
@@ -63,6 +63,33 @@ one from before API monitors says so in the readings (*Probe agent … is too ol
 for this monitor's settings*) rather than leaving the settings out. ClearPing
 does not make requests to link-local addresses, where cloud providers keep the
 service that hands out the machine's credentials.
+
+## SSL certificates
+
+An **SSL certificate** monitor connects to a host and port (443 unless you say),
+finishes the TLS handshake and checks the certificate the server presents. It
+sends no request, so it says nothing of the service behind the port: only
+whether a visitor would trust what it presents, and for how much longer.
+
+- It is **up** while the certificate is valid for the name you gave, from an
+  issuer ClearPing trusts, and inside its dates. It is **down**, with the
+  reason, when it is expired (and since when), not yet valid, self-signed, from
+  an issuer that is not trusted (or whose intermediate certificate the server
+  did not send), or valid for other names (it says which).
+- Each reading keeps the days left, the issuer, whom it was issued to, the names
+  it is valid for and the TLS version. The monitor's page shows them, and the
+  **Certificate expires in** [alert](alerting.md) uses the days left, so it can
+  warn weeks before the certificate runs out.
+- The time is the handshake. A name is asked for by name, so a server holding
+  several certificates answers with the right one.
+- **TLS starts**: for a mail server that begins in the clear and is then asked to
+  secure the connection, pick SMTP, IMAP or POP3 (usually ports 587, 143 and 110;
+  the port is filled in for you). Ports that are secure from the first byte
+  (443, 465, 993, 995) need nothing.
+- Trust is the list of authorities that comes with Node.js, not the one of the
+  machine, so a private authority's certificates are reported as not trusted. A
+  probe agent needs to be updated to measure one (it says so in the readings
+  otherwise). Nothing is sent to a link-local address.
 
 ## Cron jobs
 

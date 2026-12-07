@@ -446,7 +446,8 @@ export async function runProbes(
     agent = (await getProbeAgentConnection(probe)) ?? agent;
   }
   if (needed > (agent.protocol ?? 1)) {
-    return failedRound(target, `Probe agent ${agent.name} is too old for this monitor's settings. Update the probe agent`, probe);
+    const what = target.probeType === 'ssl' ? 'SSL certificate monitors' : "this monitor's settings";
+    return failedRound(target, `Probe agent ${agent.name} is too old for ${what}. Update the probe agent`, probe);
   }
 
   const startedAt = new Date();

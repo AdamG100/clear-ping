@@ -333,7 +333,7 @@ number. A dashboard and the agent of the same version always work together.
 If the two can't understand each other, the agent is marked **Update needed**.
 An agent a version behind keeps taking the readings it always did, and says in the
 readings of a monitor that needs something newer (an API monitor's headers and JSON
-checks) that it has to be updated.
+checks, an SSL certificate monitor) that it has to be updated.
 
 - Docker: `docker pull ghcr.io/adamg100/clear-ping-probe-agent:latest` and
   recreate the container (with Compose: `docker compose pull && docker compose up -d`).
@@ -352,6 +352,7 @@ checks) that it has to be updated.
 | **Update needed** | The agent and the dashboard are different versions. Update the older one |
 | *No ping installed* | Install `iputils-ping` (and `traceroute`) on the agent's machine |
 | *Probe agent … is too old for this monitor's settings* | An API monitor (method, headers, body, JSON checks) on an agent from before them. Update it. Its other monitors are unaffected |
+| *Probe agent … is too old for SSL certificate monitors* | An SSL certificate monitor on an agent from before them. Update it |
 | *It is too old for this kind of monitor* | The agent is from before that probe type (ARP, say). Update it |
 | *arping is not installed on this machine* | Install `iputils-arping` on the agent's machine, for ARP monitors |
 | *Not on a local network of this machine* | An ARP monitor on an agent that is not on the device's network, or in Docker without `--network host` |

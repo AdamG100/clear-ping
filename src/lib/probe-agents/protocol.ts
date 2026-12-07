@@ -20,8 +20,9 @@ import type { ProbeTarget } from '../probes/probe';
  *
  * 1: ping, ARP, TCP, game servers, web pages and DNS.
  * 2: what an API monitor sends and checks (method, headers, body, JSON checks).
+ * 3: SSL certificate monitors.
  */
-export const PROBE_AGENT_PROTOCOL = 2;
+export const PROBE_AGENT_PROTOCOL = 3;
 
 /**
  * The oldest protocol the dashboard still works with. A change that only adds
@@ -38,6 +39,7 @@ export const MIN_PROBE_AGENT_PROTOCOL = 1;
  * header, a JSON check) without a word, so it is not asked at all.
  */
 export function protocolNeededBy(target: Pick<ProbeTarget, 'probeType' | 'probeConfig'>): number {
+  if (target.probeType === 'ssl') return 3;
   if (target.probeType === 'http' && isApiRequest(target.probeConfig)) return 2;
   return 1;
 }

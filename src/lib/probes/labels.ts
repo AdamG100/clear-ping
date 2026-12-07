@@ -90,6 +90,18 @@ const VOCABULARY: Record<ProbeType, ProbeVocabulary> = {
     unit: 'requests',
     summarize: (latency, loss) => `${latency}ms to first byte, ${loss}% of requests failed`,
   },
+  ssl: {
+    method: 'SSL',
+    latencyTitle: 'Median Handshake Time',
+    latencyLabel: 'Median time to complete the TLS handshake',
+    lossTitle: 'Failed Checks',
+    lossLabel: 'Average share of checks where the certificate was bad or could not be read',
+    jitterLabel: 'Variation between consecutive handshakes',
+    chartTitle: 'Handshake time & failed checks',
+    noLoss: 'No failed checks in this window',
+    unit: 'checks',
+    summarize: (latency, loss) => `${latency}ms handshake, ${loss}% of checks failed`,
+  },
   heartbeat: {
     method: 'Cron',
     latencyTitle: 'Run length',
@@ -214,6 +226,11 @@ export function describeProbe(
       // Once, not three times: a POST an interval should be one record made.
       const once = method !== 'GET' && method !== 'HEAD' ? ' Sent once a probe.' : ''
       return `${method === 'GET' && !sends ? 'Requests' : `Sends a ${method} to`} ${httpUrlFor(host, config)}${sends ? ` with ${sends}` : ''} and expects ${wanted}${keyword}.${checks}${once}${certificate}${family}`
+    }
+
+    case 'ssl': {
+      const mail = config.starttls ? ` Asks the ${config.starttls.toUpperCase()} server to start TLS first.` : ''
+      return `Connects to port ${config.port ?? 443} and reads the certificate the server presents.${mail} Fails, and says why, if it is expired, not yet valid, self-signed, from an issuer that is not trusted or for another name. Tracks how many days it has left.`
     }
 
     case 'heartbeat':

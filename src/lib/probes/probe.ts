@@ -7,6 +7,7 @@ import { executePing } from './ping';
 import { failedProbe } from './result';
 import { executeTcpProbe } from './tcp';
 import { executeGameProbe } from './game';
+import { executeSslProbe, sslOptionsOf } from './ssl';
 
 export type ProbeTarget = Pick<Target, 'id' | 'host' | 'probeType' | 'ipVersion' | 'probeConfig'>;
 
@@ -33,6 +34,8 @@ function runProbe(target: ProbeTarget, ipVersion: ProbeIpVersion): Promise<Probe
       return config.port === undefined
         ? Promise.resolve(failedProbe(id, new Date(), 'No port configured for this TCP target'))
         : executeTcpProbe(id, host, { port: config.port, ipVersion });
+    case 'ssl':
+      return executeSslProbe(id, host, sslOptionsOf(config, ipVersion));
     case 'heartbeat':
       // Never measured: a cron job calls ClearPing, and what is overdue is seen from the scheduler.
       return Promise.resolve(failedProbe(id, new Date(), 'A cron job is not measured: it reports in by calling its URL'));

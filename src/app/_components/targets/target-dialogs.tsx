@@ -37,7 +37,8 @@ import {
 import { DualStackBadge, Ipv6Badge, TypeBadge } from './target-badges'
 import { ResolverList } from './resolver-list'
 import { RequestFields, requestConfigFrom, requestDraftFrom, requestProblem, type RequestDraft } from './request-settings'
-import { Gamepad2, Globe, HeartPulse, Network, Pause, Plug, Router, Trash2, Wifi } from 'lucide-react'
+import { Gamepad2, Globe, HeartPulse, Network, Pause, Plug, Router, ShieldCheck, Trash2, Wifi } from 'lucide-react'
+import { STARTTLS_LABEL, STARTTLS_PORT, STARTTLS_PROTOCOLS, type StartTlsProtocol } from '@/lib/probes/starttls'
 import { DEFAULT_HEARTBEAT_GRACE, DEFAULT_HEARTBEAT_PERIOD, formatDuration } from '@/lib/heartbeat/timing'
 import { Masked } from '../privacy/masked'
 
@@ -72,6 +73,8 @@ interface ConfigDraft {
   /** heartbeat: how often the job runs and how long past that it may be, in seconds. */
   period: number
   grace: number
+  /** ssl: the mail protocol to start TLS in, or none for a port that is TLS from the first byte. */
+  starttls: StartTlsProtocol | 'none'
   request: RequestDraft
   /** Empty for the system resolver alone. A row may be half typed, like any other field. */
   resolvers: DnsResolver[]
@@ -92,6 +95,7 @@ function draftFrom(config: ProbeConfig = {}): ConfigDraft {
     api: config.api === true,
     period: config.period ?? DEFAULT_HEARTBEAT_PERIOD,
     grace: config.grace ?? DEFAULT_HEARTBEAT_GRACE,
+    starttls: config.starttls ?? 'none',
     request: requestDraftFrom(config),
     resolvers: config.resolvers ?? [],
   }
@@ -117,6 +121,7 @@ function configFrom(draft: ConfigDraft): Record<string, unknown> {
     resolvers: draft.resolvers,
     period: draft.period,
     grace: draft.grace,
+    starttls: draft.starttls === 'none' ? undefined : draft.starttls,
     ...requestConfigFrom(draft.request, draft.api),
   }
 }
@@ -150,6 +155,7 @@ const PROBE_METHODS: { value: ProbeType; label: string; question: string; icon: 
   { value: 'game', label: 'Game server', question: 'Is a game server up, and how fast does it answer?', icon: Gamepad2 },
   { value: 'http', label: 'Web page', question: 'HTTP. Does a page load as expected?', icon: Globe },
   { value: 'dns', label: 'DNS lookup', question: 'Is DNS answering correctly?', icon: Network },
+  { value: 'ssl', label: 'SSL certificate', question: 'Is the certificate valid, and how long has it got?', icon: ShieldCheck },
   { value: 'heartbeat', label: 'Cron job', question: 'Did a scheduled job run? It calls a URL each time.', icon: HeartPulse },
 ]
 
@@ -272,6 +278,43 @@ function ProbeConfigFields({
             IPv4 only.
           </FieldHint>
         )}
+      </div>
+    )
+  }
+
+  if (probeType === 'ssl') {
+    return (
+      <div className="space-y-4">
+        <div className="grid items-start gap-3 sm:grid-cols-[7rem_1fr]">
+          <Input
+            id={`${idPrefix}-ssl-port`}
+            label="Port"
+            inputMode="numeric"
+            placeholder="443"
+            value={draft.port}
+            onChange={e => onChange({ port: e.target.value })}
+            onBlur={onPortBlur}
+            error={portError}
+          />
+          <Select
+            id={`${idPrefix}-starttls`}
+            label="TLS starts"
+            value={draft.starttls}
+            onValueChange={value => {
+              const next = value as StartTlsProtocol | 'none'
+              // The usual port for it, unless one was typed.
+              onChange({ starttls: next, ...(draft.port.trim() === '' && next !== 'none' ? { port: String(STARTTLS_PORT[next]) } : {}) })
+            }}
+            options={[
+              { value: 'none', label: 'Straight away (HTTPS, SMTPS, IMAPS…)' },
+              ...STARTTLS_PROTOCOLS.map(protocol => ({ value: protocol, label: `After STARTTLS: ${STARTTLS_LABEL[protocol]}` })),
+            ]}
+          />
+        </div>
+        <FieldHint>
+          Fails, and says why, if the certificate is expired, not yet valid, self-signed, from an issuer that is not
+          trusted or for another name. It keeps how many days are left, so an alert can warn before it runs out.
+        </FieldHint>
       </div>
     )
   }
@@ -619,6 +662,7 @@ const RECAP_VERB: Record<ProbeType, string> = {
   http: 'Requests',
   dns: 'Looks up',
   heartbeat: 'Waits for',
+  ssl: 'Checks the certificate of',
 }
 
 /** The whole target in a line, beside the button that creates it. */

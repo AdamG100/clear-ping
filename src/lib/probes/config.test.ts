@@ -432,3 +432,26 @@ describe('validateProbeConfig for a cron job', () => {
     expect(targetAddressLabel({ host: 'cron-abcd1234', probeType: 'heartbeat', probeConfig: { period: 3600 } })).toBe('Cron job, every 1 hour')
   })
 })
+
+describe('validateProbeConfig for an SSL certificate', () => {
+  it('always says its port, 443 unless told', () => {
+    expect(validateProbeConfig('ssl', 'example.com', {})).toEqual({ ok: true, config: { port: 443 } })
+    expect(validateProbeConfig('ssl', 'example.com', { port: 8443 })).toEqual({ ok: true, config: { port: 8443 } })
+  })
+
+  it('takes STARTTLS for a mail protocol, and nothing else', () => {
+    expect(validateProbeConfig('ssl', 'mail.example.com', { port: 587, starttls: 'smtp' })).toEqual({ ok: true, config: { port: 587, starttls: 'smtp' } })
+    expect(validateProbeConfig('ssl', 'mail.example.com', { port: 993, starttls: 'none' })).toEqual({ ok: true, config: { port: 993 } })
+    expect(validateProbeConfig('ssl', 'mail.example.com', { starttls: 'ftp' })).toMatchObject({ ok: false })
+  })
+
+  it('turns down a port that is not one', () => {
+    expect(validateProbeConfig('ssl', 'example.com', { port: 0 })).toMatchObject({ ok: false })
+    expect(validateProbeConfig('ssl', 'example.com', { port: '443' })).toMatchObject({ ok: false })
+  })
+
+  it('shows its host and port as its address', () => {
+    expect(targetAddressLabel({ host: 'example.com', probeType: 'ssl', probeConfig: { port: 443 } })).toBe('example.com:443')
+    expect(targetAddressLabel({ host: '2001:db8::1', probeType: 'ssl', probeConfig: { port: 8443 } })).toBe('[2001:db8::1]:8443')
+  })
+})

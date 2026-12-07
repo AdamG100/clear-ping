@@ -224,6 +224,22 @@ describe('taking readings through a probe agent', () => {
     expect(work.probe).toHaveBeenCalledTimes(1)
   })
 
+  it('says in its readings that a probe agent from before SSL certificate monitors is too old for one', async () => {
+    const { probeAgent, token } = await newAgent('Version 2 old', 1)
+    const running = await startAgent(token)
+    await agents.updateProbeAgent(probeAgent.id, { port: running.port })
+    await connectProbeAgent(probeAgent.id)
+    const database = await getDatabase()
+    await new Promise<void>((resolve, reject) =>
+      database.run('UPDATE probe_agents SET protocol = 2 WHERE id = ?', [probeAgent.id], error => (error ? reject(error) : resolve()))
+    )
+
+    vi.mocked(work.probe).mockClear()
+    const [reading] = await runProbes({ id: 'old-ssl', host: 'example.com', probeType: 'ssl', ipVersion: 'auto', probeConfig: { port: 443 }, probeAgentId: probeAgent.id })
+    expect(reading).toMatchObject({ success: false, targetId: 'old-ssl', errorMessage: 'Probe agent Version 2 old is too old for SSL certificate monitors. Update the probe agent' })
+    expect(work.probe).not.toHaveBeenCalled()
+  })
+
   it("sends the values of a monitor's headers to its probe agent, and keeps them out of what is stored", async () => {
     const { probeAgent, token } = await newAgent('Version 2', 1)
     const running = await startAgent(token)

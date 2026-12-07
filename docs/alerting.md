@@ -36,12 +36,15 @@ a test, mute it, edit it and delete it.
 | Latency | Average RTT exceeds the threshold (ms) |
 | Jitter | Jitter exceeds the threshold (ms) |
 | Unreachable | A probe gets no reply at all |
-| Certificate expires in | Fewer days than the threshold remain on an HTTPS monitor's certificate |
+| Certificate expires in | Fewer days than the threshold remain on the certificate of an HTTPS or SSL certificate monitor |
 
 The certificate condition is the one that fires when a value falls *below* its
 threshold. It defaults to a single probe rather than several in a row: a
-certificate's expiry date does not flap. Only HTTPS monitors have a certificate,
-so on any other monitor it never fires.
+certificate's expiry date does not flap. Only HTTPS and SSL certificate monitors
+have a certificate, so on any other monitor it never fires. An SSL certificate
+monitor goes down on its own when the certificate is already bad (expired,
+self-signed, for another name), so a plain **Unreachable** alert covers that, and
+this one is for the weeks before.
 
 ### Tracing the route when an alert fires
 
