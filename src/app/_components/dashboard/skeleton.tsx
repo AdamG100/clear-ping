@@ -214,30 +214,23 @@ export function OverviewSkeleton() {
  * drawn, a header with the group's name and count over rows of a status dot,
  * a name, an address and a trace, so the list fills in where it stood.
  */
-export function SidebarSkeleton() {
+export function MonitorsSkeleton() {
   return (
-    <div className="space-y-2" role="status" aria-busy="true">
+    <div role="status" aria-busy="true">
       <span className="sr-only">Loading the monitors</span>
-      {[5, 3].map((rows, group) => (
-        <div key={group} className="rounded-xl border border-sidebar-group-border bg-sidebar-group" aria-hidden="true">
-          <div className="flex h-12 items-center gap-2 px-3">
-            <Block className="size-3.5 shrink-0 rounded" />
-            <Block className="h-3.5 w-24" />
-            <Block className="ml-auto h-3 w-4" />
-            <Block className="size-6 rounded-md" />
+      <div className="flex gap-3 p-3 @3xl/main:p-4" aria-hidden="true">
+        <Block className="h-10 w-full max-w-sm rounded-xl" />
+        <Block className="ml-auto h-10 w-48 rounded-xl" />
+      </div>
+      {[0, 1, 2, 3, 4, 5].map(row => (
+        <div key={row} className="flex h-14 items-center gap-3 border-t border-border px-3" aria-hidden="true">
+          <Block className="size-4 shrink-0 rounded" />
+          <Block className="size-9 shrink-0 rounded-xl" />
+          <div className="min-w-0 flex-1 space-y-2">
+            <Block className="h-3.5" style={{ width: `${35 + ((row * 17) % 30)}%` }} />
+            <Block className="h-3 w-24" />
           </div>
-          <div className="space-y-0.5 px-1 pb-1">
-            {Array.from({ length: rows }, (_, row) => (
-              <div key={row} className="flex h-[58px] items-center gap-3 px-3">
-                <Block className="size-2.5 shrink-0 rounded-full" />
-                <div className="min-w-0 flex-1 space-y-2">
-                  <Block className="h-3.5" style={{ width: `${55 + ((row * 17) % 30)}%` }} />
-                  <Block className="h-3 w-24" />
-                </div>
-                <Block className="h-4 w-12 shrink-0" />
-              </div>
-            ))}
-          </div>
+          <Block className="h-5 w-16 shrink-0 rounded-full" />
         </div>
       ))}
     </div>

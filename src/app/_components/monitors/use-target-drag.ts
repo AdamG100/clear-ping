@@ -189,7 +189,7 @@ export function useTargetDrag({
   }, [rootRef])
 
   const scrollNearEdges = useCallback((gesture: Gesture) => {
-    const viewport = rootRef.current?.closest<HTMLElement>('[data-slot="scroll-area-viewport"]')
+    const viewport = rootRef.current?.closest<HTMLElement>('[data-slot="scroll-area-viewport"], [data-scroll-root]')
     if (!viewport) return
 
     const rect = viewport.getBoundingClientRect()

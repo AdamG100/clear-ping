@@ -8,7 +8,7 @@ import { ConfirmMorph, type ConfirmMorphState } from '@/components/arc/confirm-m
 import { Dialog, DialogContent } from '@/components/arc/dialog/dialog'
 import { parentGroup } from '@/lib/targets/group-path'
 import { buildSidebarLayout, wholeGroups } from '@/lib/targets/sidebar-layout'
-import { TargetChecklist } from './target-checklist'
+import { TargetChecklist } from '../targets/target-checklist'
 import type { GroupOrder, Target } from '@/types/probe'
 
 /**
@@ -47,10 +47,12 @@ interface DeleteTargetsDialogProps {
    * goes on in the background.
    */
   onDelete: (ids: string[], groups: string[]) => Promise<boolean>
+  /** Monitors to start with ticked: the ones picked on the Monitors page. Left out, nothing starts ticked. */
+  preselected?: string[]
 }
 
-function DeleteTargetsBody({ targets, groupOrders, groups, onDelete, onClose }: Omit<DeleteTargetsDialogProps, 'open' | 'onOpenChange'> & { onClose: () => void }) {
-  const [selected, setSelected] = useState(() => new Set<string>())
+function DeleteTargetsBody({ targets, groupOrders, groups, onDelete, onClose, preselected }: Omit<DeleteTargetsDialogProps, 'open' | 'onOpenChange'> & { onClose: () => void }) {
+  const [selected, setSelected] = useState(() => new Set<string>(preselected ?? []))
   const [tickedGroups, setTickedGroups] = useState(() => new Set<string>())
   // While the delete button is asking, it carries its own Cancel.
   const [asking, setAsking] = useState<ConfirmMorphState>('idle')

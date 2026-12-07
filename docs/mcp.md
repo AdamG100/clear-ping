@@ -19,7 +19,7 @@ The address is `/api/mcp` on wherever your ClearPing is reached:
 http://clearping.lan:3000/api/mcp
 ```
 
-**Settings → AI assistant** (the cog at the foot of the sidebar, or
+**Settings → AI assistant** (**Settings** in the sidebar, or
 `/settings/assistant`) shows the address for your installation and what to do
 with it.
 

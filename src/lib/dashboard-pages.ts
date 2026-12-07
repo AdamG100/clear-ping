@@ -18,6 +18,8 @@ export const DEFAULT_SETTINGS_SECTION: SettingsSection = 'access'
 export type DashboardPage =
   /** Everything at a glance: where the dashboard opens. */
   | { kind: 'overview' }
+  /** Every monitor in a table, with its groups: where monitors are found, searched and managed. */
+  | { kind: 'monitors' }
   | { kind: 'alerts' }
   /** The form for a new alert, in the main pane rather than a panel over it. */
   | { kind: 'alert-new' }
@@ -51,7 +53,7 @@ function decodeSegment(segment: string): string {
 /**
  * The page at an address, or null for the dashboard itself (a target or a group).
  *
- * Adding a monitor is /monitors/new, /monitors/new/in/<group> to start in a group
+ * All the monitors are /monitors. Adding one is /monitors/new, /monitors/new/in/<group> to start in a group
  * (the group's own path, so /monitors/new/in/Home/Network) and
  * /monitors/new/copy/<id> to duplicate one. Editing is /monitors/<id>/edit.
  * The same under /targets, which is what they were called, still reads.
@@ -78,6 +80,8 @@ export function pageFromPath(pathname: string): DashboardPage | null {
     if (rest.length === 1 && rest[0] === 'edit') return { kind: 'target-edit', id: decodeSegment(second) }
     return null
   }
+
+  if ((first === 'monitors' || first === 'targets') && !second) return { kind: 'monitors' }
 
   if (first === 'routing') {
     if (!second) return { kind: 'routing' }

@@ -5,7 +5,7 @@ alert turns it into something that tells you when your network breaks.
 
 ## Making an alert
 
-Open **Alerts** at the bottom of the sidebar and choose **New alert**. An alert
+Open **Alerts** in the sidebar and choose **New alert**. An alert
 is three things:
 
 1. **A condition**: what to watch for, and for how many probes in a row.

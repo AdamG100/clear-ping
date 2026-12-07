@@ -5,7 +5,7 @@ Thanks for helping. Bug reports, ideas and pull requests are all welcome.
 ## Reporting a bug
 
 Open an issue with what you did, what you expected and what happened instead,
-the version (beside the ClearPing name at the top of the sidebar) and how you
+the version (beside Patch notes, under Help in the sidebar) and how you
 run it (Docker, Compose, from source). Logs help: `docker logs clearping`.
 
 Leave out anything private: real IP addresses, host names, keys, and the

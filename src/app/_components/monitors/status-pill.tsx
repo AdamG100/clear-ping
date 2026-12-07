@@ -1,0 +1,33 @@
+import { Badge, type BadgeTone } from '@/components/arc/badge/badge'
+import { Tooltip } from '@/components/arc/tooltip/tooltip'
+import type { Target } from '@/types/probe'
+import { monitorState, type MonitorState } from '@/lib/targets/monitor-state'
+
+const PILL: Record<MonitorState, { label: string; tone: BadgeTone }> = {
+  up: { label: 'Up', tone: 'success' },
+  down: { label: 'Down', tone: 'danger' },
+  degraded: { label: 'Degraded', tone: 'warning' },
+  paused: { label: 'Paused', tone: 'neutral' },
+  hold: { label: 'On hold', tone: 'warning' },
+  pending: { label: 'Pending', tone: 'neutral' },
+}
+
+/** What a closed-port check that has never had an answer says in place of a status. */
+export const NEVER_ANSWERED =
+  'No answer yet: this server does not answer the closed-port check, so it cannot be measured this way'
+
+/** A monitor's state as a pill, with the reason for it where the word alone does not give one. */
+export function StatusPill({ target }: { target: Target }) {
+  const state = monitorState(target)
+  const pill = target.deleting ? { label: 'Deleting', tone: 'neutral' as const } : PILL[state]
+  const why =
+    state === 'hold'
+      ? target.onHold
+      : target.neverAnswered && state === 'pending'
+        ? NEVER_ANSWERED
+        : state === 'pending'
+          ? 'Waiting for the first reading'
+          : target.statusNote
+  const badge = <Badge size="sm" tone={pill.tone} icon={<span className="size-1.5 rounded-full bg-current" />}>{pill.label}</Badge>
+  return why ? <Tooltip content={why}><span className="flex">{badge}</span></Tooltip> : badge
+}

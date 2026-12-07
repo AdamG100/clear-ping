@@ -139,11 +139,11 @@ Alerts need Apprise: `pip install "apprise[all-plugins]"`.
    docker logs clearping 2>&1 | grep -i "setup code"
    ```
 
-2. **Turn sign-in on** under Settings (the cog at the foot of the sidebar) →
+2. **Turn sign-in on** under Settings (**Settings** in the sidebar) →
    **Access**. Until then anyone who can reach ClearPing can use all of it,
    including the passwords in your alerts' notification URLs. If it never
    leaves your own network you can say so instead, and the prompt goes away.
-3. **Add a monitor.** **Add monitor** at the foot of the sidebar: type an
+3. **Add a monitor.** **Monitors** → **Create monitor**: type an
    address and press Enter. Your router and something beyond it, such as
    `1.1.1.1`, are a good start: together they show whether a fault was inside
    your network or outside it.
@@ -171,18 +171,24 @@ Everything in these is made-up demo data.
 
 ### The sidebar
 
-From the top: the name and version, with the theme and collapse buttons;
-**Overview** and **Tools** (Routing and Game Server Ping); a search over names
-and addresses, and a filter for one probe's monitors; how many monitors are
-online, offline and paused; then the monitors in their groups. At the foot are
-**Add monitor**, **Alerts** (with how many are firing), deleting several
-monitors at once, sharing, and Settings.
+Where to go, and nothing else: **Overview**, **Monitors** (with how many are
+failing), **Alerts** (with how many are firing), **Routing** and **Game Server
+Ping**, and **Settings**; then **Documentation** and the **patch notes**; and
+at the foot, who is signed in, with sign out. The theme and collapse buttons
+are at the top. Collapsed, it is a strip of the same icons. On a phone the
+sidebar is a drawer behind the ☰ button.
 
-Each row shows the monitor's state, its address and a trace of its recent
-readings. Its badges say what it is (IP, DNS, TCP, HTTP, Game), and a pin with
-a number marks one measured from several probes. The ⋯ button copies the
-address, pauses, edits, duplicates or deletes it. On a phone the sidebar is a
-drawer behind the ☰ button; tapping a chart shows the reading at that point,
+### The Monitors page
+
+Every monitor in one table, with its groups as rows that fold away. Each row
+shows the monitor's kind, name and address, its status, its uptime and response
+over the last 24 hours, how often it is measured and when it was last measured.
+A pin with a number marks one measured from several probes. Search, filter by
+how monitors stand, tick several and act on them under **Actions**; the ⋯ button
+on a row copies the address, pauses, edits, duplicates, shares or deletes it.
+Details are in [docs/monitors.md](docs/monitors.md#the-monitors-page).
+
+Tapping a chart shows the reading at that point, tapping a chart shows the reading at that point,
 and dragging across it zooms in.
 
 ### Monitors
@@ -290,8 +296,8 @@ docker compose pull && docker compose up -d
 or, with `docker run`, pull the image, remove the container and run the same
 command again. The database is brought up to date by itself when the new
 version starts, and history is kept. When a newer version is out, a notice at
-the top of the sidebar says so; the version beside the name opens the **patch
-notes**. Details, and going back to an older version, are in
+the sidebar says so; **Patch notes**, under Help, opens what changed in each
+version. Details, and going back to an older version, are in
 [docs/running.md](docs/running.md#upgrading).
 
 ## Configuration

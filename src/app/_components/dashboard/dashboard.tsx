@@ -25,7 +25,10 @@ import { ViewSwap } from './view-swap'
 import { NetworkLine, ProbeChips } from '../targets/monitor-network'
 import type { ProbeAgentOutage, ProbeAgentSummary, ProbeId } from '@/types/probe-agent'
 import { TIME_RANGE_CONFIG } from '@/types/probe'
-import { Sidebar, SIDEBAR_FOLD_MS, SIDEBAR_FOLD_PX } from '../sidebar/sidebar'
+import { Sidebar, SIDEBAR_FOLD_MS, SIDEBAR_FOLD_PX, type SidebarPage } from '../sidebar/sidebar'
+import { MonitorsPage } from '../monitors/monitors-page'
+import { useIncomingShareCode } from '../monitors/use-incoming-share-code'
+import { countFailing } from '@/lib/targets/monitor-state'
 import { DeleteProgress } from './delete-progress'
 import { MobileTopBar } from './mobile-top-bar'
 import { onSidebarFold, useSidebarDrawer } from '../sidebar/use-sidebar-drawer'
@@ -821,6 +824,7 @@ export function Dashboard() {
   }, [goTo, hideSidebar])
   const openOverview = useCallback(() => openPage({ kind: 'overview' }), [openPage])
   const openAlerts = useCallback(() => openPage({ kind: 'alerts' }), [openPage])
+  const openMonitors = useCallback(() => openPage({ kind: 'monitors' }), [openPage])
   const openRouting = useCallback(() => openPage({ kind: 'routing' }), [openPage])
   const openRoutingSettings = useCallback(() => openPage({ kind: 'settings', section: 'routing' }), [openPage])
   const openProbeAgentSettings = useCallback(() => openPage({ kind: 'settings', section: 'probes' }), [openPage])
@@ -1226,6 +1230,9 @@ export function Dashboard() {
     })
   }, [targets, latest, probeAgents, localProbeName, deletingIds])
 
+  // Monitors that are down or losing packets, for the sidebar's count.
+  const failingMonitors = useMemo(() => countFailing(transformedTargets), [transformedTargets])
+
   // Alerts that are firing on at least one target, for the sidebar's count.
   const firingAlerts = useMemo(
     () => alerts.filter(alert => alert.enabled && alert.targets.some(entry => entry.state === 'firing')).length,
@@ -1246,10 +1253,33 @@ export function Dashboard() {
   // And its address says so, once the list is in. Not sooner: on the first
   // render Next.js has yet to take charge of the history, and an address
   // changed then is one it never hears of.
-  const settledOnOverview = isLoaded && nothingChosen
+  // Arriving by a share link is for the import, which is on the Monitors page.
+  const [incomingShare] = useIncomingShareCode()
+  const settledOnOverview = isLoaded && nothingChosen && incomingShare === null
   useEffect(() => {
     if (settledOnOverview) goTo({ kind: 'overview' }, 'replace')
   }, [settledOnOverview, goTo])
+  const importOnMonitors = incomingShare !== null && isLoaded && page?.kind !== 'monitors'
+  useEffect(() => {
+    // Kept with its `#`: that is where the link's code is.
+    if (importOnMonitors) window.history.replaceState(null, '', `/monitors${window.location.hash}`)
+  }, [importOnMonitors])
+
+  // The page the sidebar marks as open. A monitor, a group and the forms for
+  // adding and changing one are all part of Monitors.
+  const sidebarPage: SidebarPage = showingOverview
+    ? 'overview'
+    : showingAlerts
+      ? 'alerts'
+      : showingRouting
+        ? 'routing'
+        : gamePing
+          ? 'game-ping'
+          : page?.kind === 'settings'
+            ? 'settings'
+            : page?.kind === 'patch-notes'
+              ? 'patch-notes'
+              : 'monitors'
 
   // Moves on whenever anything is probed again, for the overview to catch up.
   const latestRefreshKey = useMemo(
@@ -1258,13 +1288,11 @@ export function Dashboard() {
   )
   const showTargetsFrom = useCallback(
     (from: string) => {
-      // The list of those targets is the sidebar's, which may be folded away
-      // or, on a phone, a drawer to be opened.
+      // The list of those monitors is the Monitors page.
       setProbeFrom(from)
-      expandSidebar()
-      showSidebar()
+      openPage({ kind: 'monitors' })
     },
-    [expandSidebar, showSidebar]
+    [openPage]
   )
   // Only the very first load for a target blanks the pane. Switching ranges
   // keeps the previous range on screen and dims it, so the layout never
@@ -1283,48 +1311,20 @@ export function Dashboard() {
         onClose={hideSidebar}
         onCollapse={collapseSidebar}
         onExpand={expandSidebar}
-        targets={transformedTargets}
-        selectedTargetId={groupTargets || page ? null : selectedTargetId}
-        onSelectTarget={setSelectedTargetId}
-        selectedGroup={groupTargets && !page ? selectedGroup : null}
-        onSelectGroup={selectGroup}
-        onMoveGroup={handleMoveGroup}
-        overviewOpen={showingOverview}
+        current={sidebarPage}
         onOpenOverview={openOverview}
-        routingOpen={showingRouting}
+        onOpenMonitors={openMonitors}
+        failingMonitors={failingMonitors}
+        onOpenAlerts={openAlerts}
+        firingAlerts={firingAlerts}
         onOpenRouting={openRouting}
         routingTrouble={routing.trouble}
         routingEnabled={routing.enabled !== false}
         onTurnOnRouting={canTurnOnRouting ? openRoutingSettings : undefined}
-        gamePingOpen={gamePing !== null}
         onOpenGamePing={openGamePing}
-        alertsOpen={showingAlerts}
-        onOpenAlerts={openAlerts}
-        settingsOpen={page?.kind === 'settings'}
         onOpenSettings={openSettings}
         onOpenPatchNotes={openPatchNotes}
-        readOnly={readOnly}
-        firingAlerts={firingAlerts}
-        onOpenAddTarget={openAddTarget}
-        onOpenEditTarget={openEditTarget}
-        onImportTargets={handleImportTargets}
-        onDeleteTargets={handleDeleteTargets}
-        onDeleteTarget={handleDeleteTarget}
-        onTogglePaused={handleTogglePaused}
-        series={series}
-        groups={groups}
-        groupOrders={groupOrders}
-        onReorderGroups={reorderGroups}
-        onCreateGroup={createGroup}
-        onDeleteGroup={deleteGroup}
-        onReorderTargets={reorderTargets}
-        loading={!isLoaded}
-        probeFrom={probeFrom}
-        onProbeFromChange={setProbeFrom}
-        probeAgents={probeAgents}
-        localProbeName={localProbeName}
-        onSetGroupProbe={readOnly ? undefined : setGroupProbe}
-        onSetGroupResolvers={readOnly ? undefined : setGroupResolvers}
+        signedIn={signedIn}
       />
 
       {/* Behind an open drawer the page cannot be used, by pointer or by
@@ -1345,7 +1345,7 @@ export function Dashboard() {
           pane, and everything in it, charts included, shifts sideways.
           The pane is a container: what is inside is laid out from the pane's
           own width, not the screen's (see pane-layout.ts). */}
-      <main className="flex-1 overflow-x-hidden overflow-y-auto scrollbar-gutter-stable pb-(--safe-bottom) pr-(--safe-right) max-lg:pl-(--safe-left) lg:pt-(--safe-top)">
+      <main data-scroll-root className="flex-1 overflow-x-hidden overflow-y-auto scrollbar-gutter-stable pb-(--safe-bottom) pr-(--safe-right) max-lg:pl-(--safe-left) lg:pt-(--safe-top)">
         <div ref={paneRef} className="@container/main">
         <SetupAdvice pageKey={pathOf(page)} onSetupSso={() => openSettings('sso')} />
         {(showLoadingState || showEmptyState) && !showingOverview ? (
@@ -1385,6 +1385,46 @@ export function Dashboard() {
                 onAddTarget={() => openAddTarget()}
                 onOpenRouting={openRouting}
                 onOpenRoutingPrefix={openRoutingPrefix}
+                reportError={reportError}
+              />
+            </ErrorBoundary>
+          </motion.div>
+          ) : page?.kind === 'monitors' ? (
+          <motion.div
+            key="monitors"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4, transition: { duration: 0.1, ease: 'easeIn' } }}
+            transition={{ duration: 0.22, ease: [0.2, 0, 0, 1] }}
+          >
+            <ErrorBoundary label="Monitors">
+              <MonitorsPage
+                targets={transformedTargets}
+                series={series}
+                groups={groups}
+                groupOrders={groupOrders}
+                loading={!isLoaded}
+                readOnly={readOnly}
+                refreshKey={latestRefreshKey}
+                onSelectTarget={setSelectedTargetId}
+                onSelectGroup={selectGroup}
+                onOpenAddTarget={openAddTarget}
+                onOpenEditTarget={openEditTarget}
+                onImportTargets={handleImportTargets}
+                onDeleteTargets={handleDeleteTargets}
+                onDeleteTarget={handleDeleteTarget}
+                onTogglePaused={handleTogglePaused}
+                onReorderTargets={reorderTargets}
+                onReorderGroups={reorderGroups}
+                onCreateGroup={createGroup}
+                onDeleteGroup={deleteGroup}
+                onMoveGroup={handleMoveGroup}
+                probeFrom={probeFrom}
+                onProbeFromChange={setProbeFrom}
+                probeAgents={probeAgents}
+                localProbeName={localProbeName}
+                onSetGroupProbe={readOnly ? undefined : setGroupProbe}
+                onSetGroupResolvers={readOnly ? undefined : setGroupResolvers}
                 reportError={reportError}
               />
             </ErrorBoundary>
@@ -1495,11 +1535,9 @@ export function Dashboard() {
                 onProbesChanged={() => void reloadTargets()}
                 onSection={section => goTo({ kind: 'settings', section }, 'replace')}
                 onShowTargetsFrom={agentId => {
-                  // The list of that agent's targets is in the sidebar, which
-                  // on a phone is a drawer to be opened.
+                  // The list of that agent's monitors is the Monitors page.
                   setProbeFrom(agentId)
-                  goTo(null)
-                  showSidebar()
+                  goTo({ kind: 'monitors' })
                 }}
               />
             </ErrorBoundary>

@@ -153,8 +153,8 @@ version, or go back to an earlier one, run its tag instead of `:latest`. A
 minor release adds something new; a major one needs you to do something before
 updating, and its patch notes say what.
 
-The dashboard shows the version it is running beside the ClearPing name at the
-top of the sidebar, and every quarter of an hour asks the registry what
+The dashboard shows the version it is running as **Patch notes**, under Help
+in the sidebar, and every quarter of an hour asks the registry what
 `:latest` is (and again when you come back to a page left open):
 
 - the version in **green** is the latest;

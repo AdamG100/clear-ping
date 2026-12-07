@@ -25,7 +25,7 @@ import {
   type ShareDecoding,
 } from '@/lib/targets/share'
 import { CopyField } from '../settings/mcp-setup'
-import { TargetChecklist, type ChecklistTarget } from './target-checklist'
+import { TargetChecklist, type ChecklistTarget } from '../targets/target-checklist'
 import type { GroupOrder, Target } from '@/types/probe'
 
 /**
@@ -55,13 +55,15 @@ function plural(count: number): string {
 
 // ─── Share ──────────────────────────────────────────────────────────────────
 
-function SharePanel({ targets, groupOrders, probeName }: { targets: Target[]; groupOrders: GroupOrder[]; probeName: (id: string) => string }) {
+function SharePanel({ targets, groupOrders, probeName, preselected }: { targets: Target[]; groupOrders: GroupOrder[]; probeName: (id: string) => string; preselected?: string[] }) {
   const { reportError } = useToast()
-  const [selected, setSelected] = useState(() => new Set(targets.map(target => target.id)))
+  const [selected, setSelected] = useState(
+    () => new Set(targets.map(target => target.id).filter(id => !preselected || preselected.includes(id)))
+  )
   const [link, setLink] = useState<string | null>(null)
 
   if (targets.length === 0) {
-    return <p className={HINT}>There are no monitors to share yet. Add one from the sidebar first.</p>
+    return <p className={HINT}>There are no monitors to share yet. Add one from the Monitors page first.</p>
   }
 
   const tooMany = selected.size > MAX_SHARED_TARGETS
@@ -306,9 +308,11 @@ interface ShareDialogProps extends ImportProps {
   /** The probe agents here, and what the local probe is called, for naming each monitor's probes in a file. */
   probeAgents?: ProbeAgentSummary[]
   localProbeName?: string
+  /** The monitors to start with ticked, instead of all of them: the ones picked on the Monitors page. */
+  preselected?: string[]
 }
 
-function ShareDialogBody({ existing, groupOrders, incomingCode, onImport, canImport = true, probeAgents = [], localProbeName }: Omit<ShareDialogProps, 'open' | 'onOpenChange'>) {
+function ShareDialogBody({ existing, groupOrders, incomingCode, onImport, canImport = true, probeAgents = [], localProbeName, preselected }: Omit<ShareDialogProps, 'open' | 'onOpenChange'>) {
   const names = useMemo(() => new Map(probeSummaries(probeAgents, localProbeName).map(probe => [probe.id, probe.name])), [probeAgents, localProbeName])
   const probeName = (id: string) => names.get(id) ?? id
   // Someone who followed a link came to import it, and with no targets yet
@@ -333,7 +337,7 @@ function ShareDialogBody({ existing, groupOrders, incomingCode, onImport, canImp
       )}
       <TabsContent value="share" forceMount>
         <div hidden={tab !== 'share'} className="text-foreground">
-          <SharePanel targets={existing} groupOrders={groupOrders} probeName={probeName} />
+          <SharePanel targets={existing} groupOrders={groupOrders} probeName={probeName} preselected={preselected} />
         </div>
       </TabsContent>
       {canImport && (
