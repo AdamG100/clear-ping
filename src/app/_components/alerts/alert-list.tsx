@@ -155,7 +155,10 @@ function AlertRow({
     const at = entry.lastFiredAt ? new Date(entry.lastFiredAt).getTime() : null
     return at !== null && (latest === null || at > latest) ? at : latest
   }, null)
-  const pill = PILL[standing]
+  // How serious it is sets the colour of Firing: Info is blue, Warning amber, and Critical (or nothing said) red.
+  const pill = standing === 'firing' && alert.severity && alert.severity !== 'critical'
+    ? { label: 'Firing', tone: alert.severity === 'info' ? ('info' as const) : ('warning' as const) }
+    : PILL[standing]
   const muted = standing === 'muted'
 
   const items: DropdownItem[] = [

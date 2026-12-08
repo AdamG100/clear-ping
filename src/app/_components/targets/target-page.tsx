@@ -28,20 +28,22 @@ type NewTarget = Omit<Target, 'id' | 'isOnline' | 'lastCheck' | 'avgLatency' | '
  * with the alert editor. `wide` takes the full width of the pane, for a form
  * that lays itself out in columns when there is room.
  */
-export function PageFrame({ title, description, onBack, wide = false, children }: { title: string; description?: string; onBack: () => void; wide?: boolean; children: React.ReactNode }) {
+export function PageFrame({ title, description, onBack, wide = false, bare = false, children }: { title: string; description?: string; onBack?: () => void; wide?: boolean; bare?: boolean; children: React.ReactNode }) {
   return (
     <div className={cn(PANE, !wide && 'max-w-3xl')}>
       <header className={PANE_HEADER}>
         <div className="min-w-0">
-          <Button type="button" variant="ghost" size="sm" onClick={onBack}>
-            <ArrowLeft size={16} strokeWidth={1.75} aria-hidden="true" />
-            Back
-          </Button>
-          <h1 className={`${PANE_TITLE} mt-2`}>{title}</h1>
+          {onBack && (
+            <Button type="button" variant="ghost" size="sm" onClick={onBack}>
+              <ArrowLeft size={16} strokeWidth={1.75} aria-hidden="true" />
+              Back
+            </Button>
+          )}
+          <h1 className={cn(PANE_TITLE, onBack && 'mt-2')}>{title}</h1>
           {description && <p className="mt-1 max-w-3xl text-sm text-muted-foreground">{description}</p>}
         </div>
       </header>
-      <div className={PAGE_CARD}>{children}</div>
+      {bare ? children : <div className={PAGE_CARD}>{children}</div>}
     </div>
   )
 }
