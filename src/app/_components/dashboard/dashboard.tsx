@@ -63,6 +63,7 @@ import { ADMIN_ONLY_SETTINGS, DEFAULT_SETTINGS_SECTION, isSettingsSection, pathO
 import { ProbeDetailsPanel } from '../targets/probe-details'
 import { CronJobPanel } from '../targets/cron-job-panel'
 import { DomainNotice } from '../targets/domain-notice'
+import { DomainPanel } from '../targets/domain-panel'
 import { agentDown, holdReason, type ProbeFromFilter } from '../targets/probed-from'
 import { TraceroutePanel } from '../targets/traceroute-panel'
 import { CopyAddress } from './copy-address'
@@ -2109,6 +2110,21 @@ export function Dashboard() {
                     )
                   })}
                 </>
+              ) : selectedTarget.probeType === 'domainExpiry' ? (
+                // A registration has no timings or loss: when it runs out, and whether the lookups are answered.
+                <>
+                  <DomainNotice key={selectedTarget.id} target={selectedTarget} />
+                  {showSpinner ? (
+                    <ReadoutSkeleton />
+                  ) : (
+                    <DomainPanel
+                      latest={latestReading}
+                      statistics={statistics}
+                      points={points}
+                      period={zoom ? 'in the zoomed period' : `over the last ${TIME_RANGE_CONFIG[timeRange].label.toLowerCase().replace(/^1 /, '')}`}
+                    />
+                  )}
+                </>
               ) : (
               <>
               {/* No fade of its own. The placeholder and the cards are the
@@ -2156,8 +2172,8 @@ export function Dashboard() {
                 />
               )}
 
-              {/* Only when there is loss to find the cause of: a missed call or a registration is not packets lost on a path. */}
-              {!showSpinner && statistics && statistics.lossyProbes + statistics.failedProbes > 0 && !selectedTarget.neverAnswered && selectedTarget.probeType !== 'heartbeat' && selectedTarget.probeType !== 'domainExpiry' && (
+              {/* Only when there is loss to find the cause of: a missed call is not packets lost on a path. */}
+              {!showSpinner && statistics && statistics.lossyProbes + statistics.failedProbes > 0 && !selectedTarget.neverAnswered && selectedTarget.probeType !== 'heartbeat' && (
                 <LossBreakdown
                   targetId={selectedTarget.id}
                   zoom={zoom}
@@ -2168,8 +2184,6 @@ export function Dashboard() {
                   vocabulary={vocabulary}
                 />
               )}
-
-              {selectedTarget.probeType === 'domainExpiry' && <DomainNotice key={selectedTarget.id} target={selectedTarget} />}
 
               <ProbeDetailsPanel
                 probeType={selectedTarget.probeType}
