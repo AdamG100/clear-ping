@@ -15,6 +15,7 @@ const {
   saveMaintenanceSettings,
   parseMaintenanceSettings,
   nextRunAfter,
+  describeSchedule,
   nextScheduledRun,
 } = await import('./maintenance')
 
@@ -202,5 +203,19 @@ describe('when it is next due', () => {
   it('is the first of the day chosen in the next month for a monthly one', () => {
     const next = new Date(nextRunAfter(at('2026-03-10T09:00:00'), { frequency: 'monthly', hour: 3, weekday: 0 }))
     expect([next.getMonth(), next.getDate()]).toEqual([3, 5])
+  })
+})
+
+describe('describing the schedule for the Activity record', () => {
+  const base = { enabled: true, frequency: 'weekly' as const, hour: 3, weekday: 0, alertId: null, notify: 'problems' as const, reclaimSpace: false }
+
+  it('says the day and time, and whether space is reclaimed', () => {
+    expect(describeSchedule(base)).toBe('weekly on Sunday at 03:00')
+    expect(describeSchedule({ ...base, frequency: 'daily', hour: 14 })).toBe('daily at 14:00')
+    expect(describeSchedule({ ...base, frequency: 'monthly', weekday: 2, reclaimSpace: true })).toBe('monthly on the first Tuesday at 03:00, reclaiming disk space')
+  })
+
+  it('says when the schedule is off', () => {
+    expect(describeSchedule({ ...base, enabled: false })).toBe('schedule off')
   })
 })

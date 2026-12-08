@@ -15,6 +15,9 @@ import { useDashboardPage } from '../dashboard/use-dashboard-page'
  * other service keeps its own.
  */
 
+/** Discord's limit on a webhook's username (the server checks it too). */
+const NAME_LIMIT = 80
+
 const HINT = 'text-xs leading-relaxed text-muted-foreground'
 
 export function NotificationsTab() {
@@ -99,7 +102,8 @@ export function NotificationsTab() {
         label="Name"
         placeholder="The webhook's own name"
         value={name}
-        maxLength={80}
+        maxLength={NAME_LIMIT}
+        description={`${name.length} of ${NAME_LIMIT} characters, the most Discord allows for a webhook's name.`}
         onChange={event => setName(event.target.value)}
       />
       <Input

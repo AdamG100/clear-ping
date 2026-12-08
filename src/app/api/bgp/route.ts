@@ -65,7 +65,7 @@ async function handlePUT(request: NextRequest) {
       }
       const saved = await getBgpMonitor().setHomeAsns(asns)
       const { actor, via } = await actorFor(request)
-      await recordActivity(actor, via, 'bgp.network', saved.length > 0 ? `Your network: ${saved.map(asn => `AS${asn}`).join(', ')}` : 'Your network: none')
+      await recordActivity(actor, via, 'bgp.network', saved.length > 0 ? saved.map(asn => `AS${asn}`).join(', ') : 'none')
       return NextResponse.json(await getBgpMonitor().overview())
     }
     if (Array.isArray(body?.excludedAgents)) {
@@ -75,7 +75,7 @@ async function handlePUT(request: NextRequest) {
       }
       await getBgpMonitor().setExcludedAgents(ids as string[])
       const { actor, via } = await actorFor(request)
-      await recordActivity(actor, via, 'bgp.agents', ids.length > 0 ? `${ids.length} probe agent${ids.length === 1 ? '' : 's'} left out of Routing` : 'All probe agents in Routing')
+      await recordActivity(actor, via, 'bgp.agents', ids.length > 0 ? `${ids.length} probe agent${ids.length === 1 ? '' : 's'} left out` : 'all probe agents')
       return NextResponse.json(await getBgpMonitor().overview())
     }
     if (typeof body?.enabled !== 'boolean') {

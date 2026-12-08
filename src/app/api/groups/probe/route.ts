@@ -8,6 +8,9 @@ import { actorFor } from '@/lib/security/access';
 import { recordActivity } from '@/lib/security/store';
 import { eitherNames } from '@/lib/targets/monitor-names';
 
+/** "1 monitor", "5 monitors": a count in an Activity line needs its noun. */
+const monitors = (count: number) => `${count} monitor${count === 1 ? '' : 's'}`;
+
 /**
  * PUT /api/groups/probe - Probe every target in a group from one place
  * Body: { group: string, probes: string[] } (or the older probeAgentId, one place)
@@ -37,7 +40,7 @@ async function handlePUT(request: NextRequest) {
     const names = await probeNames(from.probes);
     const place = from.probes.map(probe => names.get(probe)).join(', ');
     const { actor, via } = await actorFor(request);
-    await recordActivity(actor, via, 'group.probe', `${group}: ${updated} measured from ${place}`);
+    await recordActivity(actor, via, 'group.probe', `${group}: ${monitors(updated)} measured from ${place}`);
 
     return NextResponse.json({ updated });
   } catch (error) {
@@ -86,7 +89,7 @@ async function handlePATCH(request: NextRequest) {
       remove.probes.length > 0 && `took off ${remove.probes.map(probe => names.get(probe)).join(', ')}`,
     ].filter(Boolean).join(', ');
     const { actor, via } = await actorFor(request);
-    await recordActivity(actor, via, 'group.probe', `${group}: ${said} (${changed.updated} changed)`);
+    await recordActivity(actor, via, 'group.probe', `${group}: ${said} (${monitors(changed.updated)} changed)`);
     return NextResponse.json({ updated: changed.updated });
   } catch (error) {
     console.error('Error changing a group’s probes:', error);
@@ -118,7 +121,7 @@ async function handlePOST(request: NextRequest) {
     await getScheduler().reloadTargets();
 
     const { actor, via } = await actorFor(request);
-    await recordActivity(actor, via, 'group.probe', `${group || 'every monitor'}: ${names.get(probe)} added to ${updated}`);
+    await recordActivity(actor, via, 'group.probe', `${group || 'every monitor'}: ${names.get(probe)} added to ${monitors(updated)}`);
     return NextResponse.json({ updated });
   } catch (error) {
     console.error('Error adding a probe to monitors:', error);

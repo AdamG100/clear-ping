@@ -50,3 +50,18 @@ export async function savePrivacySettings(settings: PrivacySettings): Promise<Pr
   holdPrivacy(settings)
   return settings
 }
+
+const HIDE_ADDRESSES: Record<PrivacySettings['hideAddresses'], string> = { off: 'off', viewers: 'for viewers', everyone: 'for everyone' }
+
+/** What changed between two sets of settings, for the Activity record: "hide addresses: for viewers, update check: off". Empty when nothing did. */
+export function describePrivacyChange(before: PrivacySettings, after: PrivacySettings): string {
+  const onOff = (on: boolean) => (on ? 'on' : 'off')
+  const changes: string[] = []
+  if (before.hideAddresses !== after.hideAddresses) changes.push(`hide addresses: ${HIDE_ADDRESSES[after.hideAddresses]}`)
+  if (before.hideFromAssistants !== after.hideFromAssistants) changes.push(`hide from assistants: ${onOff(after.hideFromAssistants)}`)
+  if (before.recordSignInAddresses !== after.recordSignInAddresses) changes.push(`record sign-in addresses: ${onOff(after.recordSignInAddresses)}`)
+  if (before.keepActivityDays !== after.keepActivityDays) changes.push(`keep activity: ${after.keepActivityDays} days`)
+  if (before.checkForUpdates !== after.checkForUpdates) changes.push(`check for updates: ${onOff(after.checkForUpdates)}`)
+  if (before.lookUpNetworks !== after.lookUpNetworks) changes.push(`look up networks: ${onOff(after.lookUpNetworks)}`)
+  return changes.join(', ')
+}
