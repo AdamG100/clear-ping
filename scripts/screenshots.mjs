@@ -124,6 +124,12 @@ const range = label => async page => {
   await page.waitForTimeout(1500)
 }
 
+/** One probe's full readings, for a monitor that opens on Compare. */
+const probe = name => async page => {
+  await page.getByRole('group', { name: 'Measured from' }).getByRole('button', { name, exact: true }).click()
+  await page.waitForTimeout(1500)
+}
+
 /** Scrolled so a heading is at the top of what is shown. */
 const scrolledTo = text => async page => {
   await page.getByText(text, { exact: true }).first().evaluate(element => element.scrollIntoView({ block: 'start' }))
@@ -138,18 +144,24 @@ const SHOTS = {
   overview: { go: open('/', 'Last 24 hours') },
   monitors: { go: open('/monitors', 'Search monitors') },
   'add-target': { go: open('/monitors/new', 'What do you want to monitor?') },
-  target: { go: then(monitor('Web server'), range('24h')) },
-  spikes: { go: then(monitor('Web server'), range('24h'), scrolledTo('Response time & failed requests')) },
+  target: { go: then(monitor('Web server'), probe('Local probe'), range('24h')) },
+  spikes: { go: then(monitor('Web server'), probe('Local probe'), range('24h'), scrolledTo('Response time & failed requests')) },
   'group-comparison': {
     go: then(monitor('Router'), async page => { await page.getByText('Network', { exact: true }).first().click() }, range('24h')),
   },
   'game-server': { go: then(monitor('CS2 server'), range('24h')) },
-  'cron-job': { go: then(monitor('Nightly backup'), range('2d')) },
+  'cron-job': { go: then(monitor('Nightly backup'), range('7d')) },
   alerts: { go: open('/alerts', 'Anything down') },
   'alert-editor': {
-    go: then(open('/alerts', 'Anything down'), async page => {
-      await page.getByRole('button', { name: /edit/i }).or(page.getByRole('link', { name: /edit/i })).first().click()
-      await page.waitForURL(/\/edit$/, { timeout: 20_000 })
+    go: then(open('/alerts', 'Anything down'), async (page, base) => {
+      // Opened by its own address: Edit is in each row's menu.
+      const id = await page.evaluate(async () => {
+        const answer = await (await fetch('/api/alerts')).json()
+        return (Array.isArray(answer) ? answer : answer.alerts).find(alert => alert.name === 'Anything down').id
+      })
+      await page.goto(`${base}/alerts/${id}/edit`)
+      await page.getByRole('button', { name: /^(Save|Save changes|Create alert)$/ }).first().waitFor({ timeout: 20_000 }).catch(() => {})
+      await page.waitForTimeout(1500)
     }),
   },
   share: {
