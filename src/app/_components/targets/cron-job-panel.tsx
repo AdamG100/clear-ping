@@ -84,7 +84,7 @@ export function CronJobPanel({ target }: { target: Pick<Target, 'id' | 'name' | 
       {url && (
         <>
           <div className="flex flex-wrap items-center gap-2">
-            <code className="min-w-0 flex-1 break-all rounded-lg border border-border bg-background px-3 py-2 font-mono text-xs text-foreground" data-testid="cron-url">{url}</code>
+            <code className="min-w-0 basis-full break-all @xl/main:flex-1 @xl/main:basis-0 rounded-lg border border-border bg-background px-3 py-2 font-mono text-xs text-foreground" data-testid="cron-url">{url}</code>
             <CopyButton value={url} label="Copy URL" />
             <CopyButton value={`curl -fsS -m 10 --retry 3 ${url}`} label="Copy curl" />
           </div>

@@ -277,6 +277,7 @@ export function LossBreakdown({
   probe,
   refreshKey,
   vocabulary,
+  hasRoute = true,
 }: {
   targetId: string
   /** The period on screen: a zoomed window, or the last `hours`. */
@@ -288,6 +289,8 @@ export function LossBreakdown({
   /** Changes when a new reading arrives, which is when the analysis is read again. */
   refreshKey?: number
   vocabulary: ProbeVocabulary
+  /** Whether the monitor has a route to trace: not a device on the same network, found by ARP. */
+  hasRoute?: boolean
 }) {
   const [loaded, setLoaded] = useState<{ key: string; analysis: LossAnalysis } | null>(null)
   const [failed, setFailed] = useState(false)
@@ -345,6 +348,7 @@ export function LossBreakdown({
             <CorrelationTile analysis={analysis} unit={vocabulary.unit} />
           </div>
 
+          {hasRoute && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs text-muted-foreground">
               A traceroute shows which hop the loss starts at, if it is happening while the trace runs.
@@ -358,6 +362,7 @@ export function LossBreakdown({
               Go to traceroute
             </Button>
           </div>
+          )}
         </div>
       ) : (
         <p className="text-sm text-muted-foreground">{failed ? "Could not analyse the loss." : "Analysing…"}</p>

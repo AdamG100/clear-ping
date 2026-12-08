@@ -590,7 +590,7 @@ export function ComparePanel({
               />
               <p className="mt-3 text-xs text-muted-foreground">
                 {note && <>{note} </>}
-                Latency columns are in milliseconds, over the period shown.{' '}
+                Time columns are in milliseconds, over the period shown.{' '}
                 <span className="touch:hidden">
                   {rows.length > 2 && 'Point at a line or its loss strip to pick it out. '}
                   {zoom ? 'Drag to zoom further · double-click the chart to reset.' : 'Drag across the chart to zoom in.'}
