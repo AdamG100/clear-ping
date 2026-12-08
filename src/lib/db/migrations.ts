@@ -849,6 +849,23 @@ async function alertActions(database: Database): Promise<void> {
   }
 }
 
+/**
+ * Two alert columns some databases never got. `probe_agent_offline` was added
+ * to "alert rules" after that had shipped, and "alert spread" was put in the
+ * list ahead of entries that had already run, so a database past that point
+ * skipped it. Without them an alert cannot be saved. Added here, where every
+ * database runs it, and only where missing.
+ */
+export async function missedAlertColumns(database: Database): Promise<void> {
+  const columns = await all<{ name: string }>(database, 'PRAGMA table_info(alerts)');
+  for (const [name, definition] of [
+    ['probe_agent_offline', 'INTEGER NOT NULL DEFAULT 0'],
+    ['probe_spread', 'TEXT'],
+  ] as const) {
+    if (!columns.some(column => column.name === name)) await run(database, `ALTER TABLE alerts ADD COLUMN ${name} ${definition}`);
+  }
+}
+
 const MIGRATIONS: Migration[] = [
   { name: 'nested groups', up: nestedGroups },
   { name: 'shared alerts', up: sharedAlerts },
@@ -871,6 +888,7 @@ const MIGRATIONS: Migration[] = [
   { name: 'monitor secrets', up: monitorSecrets },
   { name: 'cron jobs', up: heartbeats },
   { name: 'alert actions', up: alertActions },
+  { name: 'missed alert columns', up: missedAlertColumns },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
