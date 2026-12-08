@@ -12,6 +12,25 @@ import { DEFAULT_PING_PACKETS, dnsQueryNameFor, GAME_QUERY_INFO, httpUrlFor, isA
  * requests. Calling a slow web server's reading "RTT" or its failed requests
  * "packet loss" describes a network path the probe never tested.
  */
+/**
+ * For a kind whose reading either came or did not (a cron job's call, a
+ * certificate check): the loss card says it in those words, not in packets.
+ */
+export interface Outcomes {
+  /** The two ends of the bar: what a reading with no loss was, and one with any. */
+  good: string
+  bad: string
+  /** What the readings are, plural: "expected calls". */
+  things: string
+  allGood: (count: number) => string
+  someBad: (bad: number, count: number) => string
+  /** Under the bar, with something to count and with nothing. */
+  barNote: string
+  barEmpty: string
+  /** The card's figure for readings that did not come back right. */
+  badFigure: string
+}
+
 export interface ProbeVocabulary {
   /** Short badge text for the method. */
   method: string
@@ -22,6 +41,8 @@ export interface ProbeVocabulary {
   jitterLabel: string
   /** True where there is no variation to speak of (a domain is not timed, a job is not run by ClearPing), so the Jitter card is left out. */
   noJitter?: boolean
+  /** Set where the loss card is not about packets. */
+  outcomes?: Outcomes
   chartTitle: string
   /** Shown in the loss lane when nothing was lost. */
   noLoss: string
@@ -29,6 +50,30 @@ export interface ProbeVocabulary {
   unit: string
   /** One-line result for the "Probe now" toast. */
   summarize: (latencyMs: number, lossPercent: number) => string
+}
+
+const plural = (count: number, one: string, many: string) => (count === 1 ? one : many)
+
+const callOutcomes: Outcomes = {
+  good: 'On time',
+  bad: 'Missed or failed',
+  things: 'expected calls',
+  allGood: count => plural(count, 'The one expected call came in', `All ${count.toLocaleString()} expected calls came in`),
+  someBad: (bad, count) => `${bad.toLocaleString()} of ${count.toLocaleString()} expected ${plural(count, 'call', 'calls')} did not come`,
+  barNote: 'Expected calls, on time and missed',
+  barEmpty: 'No calls expected yet',
+  badFigure: 'Missed or failed',
+}
+
+const checkOutcomes: Outcomes = {
+  good: 'Passed',
+  bad: 'Failed',
+  things: 'checks',
+  allGood: count => plural(count, 'The one check passed', `All ${count.toLocaleString()} checks passed`),
+  someBad: (bad, count) => `${bad.toLocaleString()} of ${count.toLocaleString()} ${plural(count, 'check', 'checks')} failed`,
+  barNote: 'Checks, passed and failed',
+  barEmpty: 'No checks yet',
+  badFigure: 'Failed checks',
 }
 
 const VOCABULARY: Record<ProbeType, ProbeVocabulary> = {
@@ -100,6 +145,7 @@ const VOCABULARY: Record<ProbeType, ProbeVocabulary> = {
     lossLabel: 'Average share of checks where the domain was not registered, or had run out',
     jitterLabel: 'Domains are not timed',
     noJitter: true,
+    outcomes: checkOutcomes,
     chartTitle: 'Registration checks',
     noLoss: 'No failed checks in this window',
     unit: 'checks',
@@ -112,6 +158,7 @@ const VOCABULARY: Record<ProbeType, ProbeVocabulary> = {
     lossTitle: 'Failed Checks',
     lossLabel: 'Average share of checks where the certificate was bad or could not be read',
     jitterLabel: 'Variation between consecutive handshakes',
+    outcomes: checkOutcomes,
     chartTitle: 'Handshake time & failed checks',
     noLoss: 'No failed checks in this window',
     unit: 'checks',
@@ -125,6 +172,7 @@ const VOCABULARY: Record<ProbeType, ProbeVocabulary> = {
     lossLabel: 'Average share of expected runs that never reported in, or reported a failure',
     jitterLabel: 'Variation between runs',
     noJitter: true,
+    outcomes: callOutcomes,
     chartTitle: 'Runs',
     noLoss: 'No missed runs in this window',
     unit: 'runs',

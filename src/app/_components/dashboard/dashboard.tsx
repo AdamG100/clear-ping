@@ -2149,8 +2149,8 @@ export function Dashboard() {
                 />
               )}
 
-              {/* Only when there is loss to find the cause of. */}
-              {!showSpinner && statistics && statistics.lossyProbes + statistics.failedProbes > 0 && !selectedTarget.neverAnswered && (
+              {/* Only when there is loss to find the cause of: a missed call or a registration is not packets lost on a path. */}
+              {!showSpinner && statistics && statistics.lossyProbes + statistics.failedProbes > 0 && !selectedTarget.neverAnswered && selectedTarget.probeType !== 'heartbeat' && selectedTarget.probeType !== 'domainExpiry' && (
                 <LossBreakdown
                   targetId={selectedTarget.id}
                   zoom={zoom}
