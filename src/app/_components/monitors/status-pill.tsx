@@ -4,13 +4,18 @@ import type { Target } from '@/types/probe'
 import { monitorState, type MonitorState } from '@/lib/targets/monitor-state'
 import { describeMinorityLoss } from '@/lib/targets/sustained-loss'
 
-const PILL: Record<MonitorState, { label: string; tone: BadgeTone }> = {
+export const STATE_PILL: Record<MonitorState, { label: string; tone: BadgeTone }> = {
   up: { label: 'Up', tone: 'success' },
   down: { label: 'Down', tone: 'danger' },
   degraded: { label: 'Degraded', tone: 'warning' },
   paused: { label: 'Paused', tone: 'neutral' },
   hold: { label: 'On hold', tone: 'warning' },
   pending: { label: 'Pending', tone: 'neutral' },
+}
+
+/** A status as a pill: the one look every status has, on the Monitors page and the Overview. */
+export function Pill({ label, tone }: { label: string; tone: BadgeTone }) {
+  return <Badge size="sm" tone={tone} icon={<span className="size-1.5 rounded-full bg-current" />}>{label}</Badge>
 }
 
 /** What a closed-port check that has never had an answer says in place of a status. */
@@ -20,7 +25,7 @@ export const NEVER_ANSWERED =
 /** A monitor's state as a pill, with the reason for it where the word alone does not give one. */
 export function StatusPill({ target }: { target: Target }) {
   const state = monitorState(target)
-  const pill = target.deleting ? { label: 'Deleting', tone: 'neutral' as const } : PILL[state]
+  const pill = target.deleting ? { label: 'Deleting', tone: 'neutral' as const } : STATE_PILL[state]
   const why =
     state === 'hold'
       ? target.onHold
@@ -29,6 +34,6 @@ export function StatusPill({ target }: { target: Target }) {
         : state === 'pending'
           ? 'Waiting for the first reading'
           : (state === 'up' ? describeMinorityLoss(target.sustainedLoss) : null) ?? target.statusNote
-  const badge = <Badge size="sm" tone={pill.tone} icon={<span className="size-1.5 rounded-full bg-current" />}>{pill.label}</Badge>
+  const badge = <Pill label={pill.label} tone={pill.tone} />
   return why ? <Tooltip content={why}><span className="flex">{badge}</span></Tooltip> : badge
 }

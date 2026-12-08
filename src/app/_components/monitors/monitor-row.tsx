@@ -12,6 +12,7 @@ import { addressFamilyFor, isDualStack } from '@/lib/probes/host'
 import { kindOfProbe } from '@/lib/targets/kinds'
 import { formatInterval } from '@/lib/targets/monitor-state'
 import { probeIdsOf } from '@/lib/targets/probes'
+import { uptimeText, uptimeTone } from '@/lib/targets/uptime'
 import { cn } from '@/lib/utils'
 import type { OverviewTarget } from '@/types/overview'
 import type { ProbeType, SparklinePoint, Target } from '@/types/probe'
@@ -52,18 +53,7 @@ export interface MonitorRowProps {
   onHandlePointerDown?: (id: string, event: ReactPointerEvent<HTMLElement>) => void
 }
 
-function uptimeText(day?: OverviewTarget): string {
-  if (!day || day.probes === 0) return '—'
-  // Rounded down: 99.996 is not 100, and a day with an outage must not read as a perfect one.
-  return `${Math.floor(day.uptimePercent * 100) / 100}%`
-}
-
-function uptimeTone(day?: OverviewTarget): string {
-  if (!day || day.probes === 0) return 'text-muted-foreground'
-  if (day.uptimePercent >= 99.5) return 'text-success'
-  if (day.uptimePercent >= 95) return 'text-warning'
-  return 'text-destructive'
-}
+const measured = (day?: OverviewTarget) => (day && day.probes > 0 ? day.uptimePercent : null)
 
 function responseText(day?: OverviewTarget): string {
   const ms = day?.medianLatencyMs
@@ -198,8 +188,8 @@ export const MonitorRow = memo(function MonitorRow({
         <StatusPill target={target} />
       </div>
 
-      <div role="cell" className={cn(SHOW_FROM_2XL, 'text-sm tabular-nums', paused ? 'text-muted-foreground' : uptimeTone(day))}>
-        {uptimeText(day)}
+      <div role="cell" className={cn(SHOW_FROM_2XL, 'text-sm tabular-nums', paused ? 'text-muted-foreground' : uptimeTone(measured(day)))}>
+        {uptimeText(measured(day))}
       </div>
 
       <div role="cell" className={cn(SHOW_FROM_4XL, 'min-w-0')}>
