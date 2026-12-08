@@ -10,6 +10,7 @@ import { CodeBlock } from '@/components/arc/code-block/code-block'
 import { ConfirmMorph } from '@/components/arc/confirm-morph/confirm-morph'
 import { Dialog, DialogContent } from '@/components/arc/dialog/dialog'
 import { EmptyState } from '@/components/arc/empty-state/empty-state'
+import { SearchField } from '@/components/arc/search-field/search-field'
 import { Input } from '@/components/arc/input/input'
 import { PasswordField } from '@/components/arc/password-field/password-field'
 import { SegmentedField } from '@/components/segmented-field'
@@ -21,6 +22,9 @@ import { TagInput } from '@/components/arc/tag-input/tag-input'
 import { Timeline } from '@/components/arc/timeline/timeline'
 import { useToast } from '@/components/notifications'
 import { ADMIN_ONLY_SETTINGS, SETTINGS_SECTION_LABELS, type SettingsSection } from '@/lib/dashboard-pages'
+import { corsOriginProblem } from '@/lib/security/cors'
+import { MIN_PASSWORD_LENGTH, passwordProblem } from '@/lib/security/credentials'
+import { issuerProblem } from '@/lib/security/issuer'
 import { describeTimeLeft, KEY_LIFETIMES } from '@/lib/security/key-lifetime'
 import { canAdminister, maxKeyAccess, ROLE_DETAIL, ROLE_LABEL, ROLES, type Role } from '@/lib/security/roles'
 import type { FactorPolicy } from '@/lib/security/factors'
@@ -34,7 +38,7 @@ import { RoutingTab } from './routing-tab'
 import { AddAccount } from './add-account'
 import { PasswordDialog } from './password-dialog'
 import { AssistantSettings, CopyField, PAGE_CARD } from './mcp-setup'
-import { notifySecurityChanged } from '../dashboard/security-changed'
+import { notifySecurityChanged, SECURITY_CHANGED } from '../dashboard/security-changed'
 import { PANE, PANE_ACTIONS, PANE_HEADER, PANE_TITLE } from '../dashboard/pane-layout'
 import { displayLocale, displayTimeZone, inDisplayZone } from '@/lib/time-zone'
 
@@ -138,6 +142,20 @@ function keyQuiet(key: ApiKey): boolean {
   return key.revokedAt !== null || keyExpired(key)
 }
 
+/**
+ * A value in a table cell, named on a phone: there the table folds each row
+ * into a card and the column headings are gone, so "Dec 8, 2026" would not say
+ * which date it is.
+ */
+function Labelled({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <span className="min-[621px]:contents">
+      <span className="mr-1 text-muted-foreground min-[621px]:hidden">{label}:</span>
+      {children}
+    </span>
+  )
+}
+
 async function send(url: string, method: string, body?: unknown): Promise<{ ok: boolean; body: Record<string, unknown> }> {
   const response = await fetch(url, {
     method,
@@ -186,7 +204,7 @@ function SettingSwitch({
  */
 function RowRoleSelect({ label, value, onChange, disabled }: { label: string; value: Role; onChange: (role: Role) => void; disabled?: boolean }) {
   return (
-    <div className="relative w-36 [&_label]:sr-only">
+    <div className="relative w-32 [&_label]:sr-only">
       <Select label={label} value={value} disabled={disabled} onValueChange={next => onChange(next as Role)} options={ROLE_OPTIONS} />
     </div>
   )
@@ -199,8 +217,17 @@ function RowRoleSelect({ label, value, onChange, disabled }: { label: string; va
 function CorsOrigins({ saved, reload }: { saved: string[]; reload: () => void }) {
   const { notify, reportError } = useToast()
   const [origins, setOrigins] = useState(saved)
+  const [problem, setProblem] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const unchanged = origins.length === saved.length && origins.every((origin, index) => origin === saved[index])
+
+  // Each address is checked as it is added, with the rule the server uses, and one that will not do is not kept.
+  const change = (next: string[]) => {
+    const added = next.filter(entry => !origins.includes(entry))
+    const bad = added.map(entry => corsOriginProblem(entry)).find(Boolean) ?? null
+    setProblem(bad)
+    setOrigins(bad ? next.filter(entry => !added.some(each => each === entry && corsOriginProblem(each))) : next)
+  }
 
   const save = async () => {
     setBusy(true)
@@ -208,7 +235,7 @@ function CorsOrigins({ saved, reload }: { saved: string[]; reload: () => void })
     setBusy(false)
     if (!ok) return reportError('Could not save the websites', body.error)
     setOrigins(Array.isArray(body.corsOrigins) ? (body.corsOrigins as string[]) : origins)
-    notify({ tone: 'success', title: 'Saved' })
+    notify({ id: 'access-websites', tone: 'success', title: 'Allowed websites saved' })
     reload()
   }
 
@@ -226,10 +253,15 @@ function CorsOrigins({ saved, reload }: { saved: string[]; reload: () => void })
       <TagInput
         label="Allowed websites"
         value={origins}
-        onValueChange={setOrigins}
+        onValueChange={change}
         placeholder="https://home.example.com"
         description="Press Enter after each address. The site alone, with no path. No wildcards."
       />
+      {problem && (
+        <p role="alert" className="text-xs leading-relaxed text-destructive">
+          {problem}
+        </p>
+      )}
       <div>
         <Button type="button" loading={busy} disabled={unchanged} onClick={save}>
           Save websites
@@ -505,7 +537,7 @@ function KeysTab({ data, reload }: { data: Security; reload: () => void }) {
             label: 'Name',
             render: (_, { key }) => (
               <span className={cn('flex flex-col gap-1', keyQuiet(key) && 'opacity-60')}>
-                <span className="font-medium">{key.name}</span>
+                <span className="block max-w-[16rem] truncate font-medium" title={key.name}>{key.name}</span>
                 <span className="font-mono text-xs text-muted-foreground">{key.prefix}…</span>
               </span>
             ),
@@ -539,30 +571,40 @@ function KeysTab({ data, reload }: { data: Security; reload: () => void }) {
             label: 'Created',
             numeric: false,
             render: (_, { key }) => (
-              <span className="text-muted-foreground">
-                {when(key.createdAt)}
-                {key.createdBy ? ` by ${key.createdBy}` : ''}
-              </span>
+              <Labelled label="Created">
+                <span className="text-muted-foreground">
+                  {when(key.createdAt)}
+                  {key.createdBy ? ` by ${key.createdBy}` : ''}
+                </span>
+              </Labelled>
             ),
           },
           {
             key: 'lastUsedAt',
             label: 'Last used',
             numeric: false,
-            render: (_, { key }) => <span className="text-muted-foreground">{when(key.lastUsedAt)}</span>,
+            render: (_, { key }) => (
+              <Labelled label="Last used">
+                <span className="text-muted-foreground">{when(key.lastUsedAt)}</span>
+              </Labelled>
+            ),
           },
           {
             key: 'expiresAt',
             label: 'Expires',
             numeric: false,
             render: (_, { key }) => {
-              if (!key.expiresAt) return <span className="text-muted-foreground">{key.revokedAt ? '—' : 'No expiry'}</span>
+              // A revoked key has stopped, whatever date it was made to last until.
+              if (key.revokedAt) return <Labelled label="Expires"><span className="text-muted-foreground">Revoked</span></Labelled>
+              if (!key.expiresAt) return <Labelled label="Expires"><span className="text-muted-foreground">No expiry</span></Labelled>
               const over = key.expiresAt <= Date.now()
               return (
-                <span className="flex flex-col gap-0.5">
-                  <span className={over && !key.revokedAt ? 'text-destructive' : 'text-muted-foreground'}>{when(key.expiresAt)}</span>
-                  {!key.revokedAt && <span className="text-xs text-muted-foreground">{describeTimeLeft(key.expiresAt)}</span>}
-                </span>
+                <Labelled label="Expires">
+                  <span className="inline-flex flex-col gap-0.5 align-top">
+                    <span className={over ? 'text-destructive' : 'text-muted-foreground'}>{when(key.expiresAt)}</span>
+                    <span className="text-xs text-muted-foreground">{describeTimeLeft(key.expiresAt)}</span>
+                  </span>
+                </Labelled>
               )
             },
           },
@@ -620,10 +662,17 @@ function KeysTab({ data, reload }: { data: Security; reload: () => void }) {
 }
 
 function AccountsTab({ data, reload }: { data: Security; reload: () => void }) {
-  const { reportError } = useToast()
+  const { notify, reportError } = useToast()
   const [busy, setBusy] = useState<'password' | 'role' | null>(null)
   // The account whose password an admin is seeing to, while the dialog is open.
   const [passwordFor, setPasswordFor] = useState<Account | null>(null)
+  // The account being asked about removing. The question is a dialog, not a
+  // row that grows: a confirmation does not fit in the cell of a table.
+  const [removeFor, setRemoveFor] = useState<Account | null>(null)
+  const [heldRemove, setHeldRemove] = useState(removeFor)
+  if (removeFor && removeFor !== heldRemove) setHeldRemove(removeFor)
+  const removing = removeFor ?? heldRemove
+  const [removeBusy, setRemoveBusy] = useState(false)
   const admin = canAdminister(data.me.role)
 
   const changeRole = async (account: Account, next: Role) => {
@@ -631,17 +680,19 @@ function AccountsTab({ data, reload }: { data: Security; reload: () => void }) {
     const { ok, body } = await send(`/api/security/users/${account.id}`, 'PATCH', { role: next })
     setBusy(null)
     if (!ok) return reportError(`Could not make ${account.username} a${next === 'admin' ? 'n' : ''} ${ROLE_LABEL[next]}`, body.error)
+    notify({ id: 'account-role', tone: 'success', title: `${account.username} is now ${next === 'admin' ? 'an' : 'a'} ${ROLE_LABEL[next]}` })
     // Your own role, changed: what this page may show you has changed with it.
     if (account.id === data.me.id && next !== 'admin') window.location.reload()
     else reload()
   }
 
   const remove = async (account: Account) => {
+    setRemoveBusy(true)
     const { ok, body } = await send(`/api/security/users/${account.id}`, 'DELETE')
-    if (!ok) {
-      reportError('Could not remove the account', body.error)
-      throw new Error(String(body.error ?? 'Could not remove the account'))
-    }
+    setRemoveBusy(false)
+    if (!ok) return reportError('Could not remove the account', body.error)
+    notify({ id: 'account-removed', tone: 'success', title: `Removed ${account.username}` })
+    setRemoveFor(null)
     reload()
   }
 
@@ -696,6 +747,7 @@ function AccountsTab({ data, reload }: { data: Security; reload: () => void }) {
             key: 'factors',
             label: 'Second factors',
             sortable: false,
+            width: 110,
             render: (_, { account }) =>
               account.twoFactor || account.passkeys > 0 ? (
                 <span className="flex flex-wrap gap-1">
@@ -712,11 +764,18 @@ function AccountsTab({ data, reload }: { data: Security; reload: () => void }) {
             key: 'lastLoginAt',
             label: 'Last signed in',
             numeric: false,
-            render: (_, { account }) => <span className="text-muted-foreground">{when(account.lastLoginAt)}</span>,
+            width: 120,
+            render: (_, { account }) => (
+              <Labelled label="Last signed in">
+                <span className="text-muted-foreground">{when(account.lastLoginAt)}</span>
+              </Labelled>
+            ),
           },
           {
             key: 'role',
             label: 'Role',
+            // Held: the widths are measured once, on the first row, before there is a role select or buttons in the table to make room for.
+            width: 150,
             render: (_, { account }) =>
               // The primary account is always an admin: there is nothing to choose.
               account.primary ? (
@@ -734,6 +793,7 @@ function AccountsTab({ data, reload }: { data: Security; reload: () => void }) {
             key: 'actions',
             label: 'Actions',
             sortable: false,
+            width: 264,
             // Not your own account, and never the primary one: its owner looks after it.
             render: (_, { account }) =>
               account.id === data.me.id || account.primary ? null : (
@@ -742,14 +802,10 @@ function AccountsTab({ data, reload }: { data: Security; reload: () => void }) {
                     <KeyRound {...ICON} />
                     Password
                   </Button>
-                  <ConfirmMorph
-                    label="Remove"
-                    icon={<Trash2 {...ICON} />}
-                    prompt={`Remove ${account.username}?`}
-                    confirmLabel="Remove"
-                    doneLabel="Removed"
-                    onConfirm={() => remove(account)}
-                  />
+                  <Button type="button" variant="secondary" size="sm" onClick={() => setRemoveFor(account)}>
+                    <Trash2 {...ICON} />
+                    Remove
+                  </Button>
                 </span>
               ),
           },
@@ -762,6 +818,24 @@ function AccountsTab({ data, reload }: { data: Security; reload: () => void }) {
         apply while sign-in is on under Access.
       </p>
       <PasswordDialog account={passwordFor} onClose={() => setPasswordFor(null)} onDone={reload} />
+      <Dialog open={removeFor !== null} onOpenChange={open => { if (!open && !removeBusy) setRemoveFor(null) }}>
+        {removing && (
+          <DialogContent
+            title={`Remove ${removing.username}?`}
+            description="They are signed out at once, and their keys stop working. It cannot be undone; Activity still names them."
+          >
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button type="button" variant="secondary" disabled={removeBusy} onClick={() => setRemoveFor(null)}>
+                Cancel
+              </Button>
+              <Button type="button" variant="danger" loading={removeBusy} onClick={() => void remove(removing)}>
+                <Trash2 {...ICON} />
+                Remove
+              </Button>
+            </div>
+          </DialogContent>
+        )}
+      </Dialog>
 
       {data.me.hasPassword && <PasswordForm busy={busy} setBusy={setBusy} />}
     </div>
@@ -773,6 +847,8 @@ function PasswordForm<Busy extends string>({ busy, setBusy }: { busy: Busy | nul
   const { notify, reportError } = useToast()
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
+  // Said once something is typed: the same rule the server (Better Auth) applies.
+  const tooShort = next !== '' && passwordProblem(next) !== null
 
   const changePassword = async (event: FormEvent) => {
     event.preventDefault()
@@ -790,9 +866,18 @@ function PasswordForm<Busy extends string>({ busy, setBusy }: { busy: Busy | nul
       <p className={SECTION_TITLE}>Change your password</p>
       <div className="grid items-start gap-3 sm:grid-cols-2">
         <PasswordField label="Current password" required autoComplete="current-password" value={current} onChange={event => setCurrent(event.target.value)} />
-        <PasswordField label="New password" required autoComplete="new-password" value={next} onChange={event => setNext(event.target.value)} />
+        <PasswordField
+          label="New password"
+          required
+          autoComplete="new-password"
+          description={`${MIN_PASSWORD_LENGTH} characters or more.`}
+          aria-invalid={tooShort || undefined}
+          value={next}
+          onChange={event => setNext(event.target.value)}
+        />
+        {tooShort && <p role="alert" className="text-xs text-destructive sm:col-start-2">{passwordProblem(next)}</p>}
       </div>
-      <Button type="submit" variant="secondary" loading={busy === 'password'} disabled={(busy !== null && busy !== 'password') || !current || !next}>
+      <Button type="submit" variant="secondary" loading={busy === 'password'} disabled={(busy !== null && busy !== 'password') || !current || !next || tooShort}>
         Change password
       </Button>
     </form>
@@ -800,7 +885,7 @@ function PasswordForm<Busy extends string>({ busy, setBusy }: { busy: Busy | nul
 }
 
 /** Linking your own account to the provider: all of single sign-on that is anyone's but an admin's. */
-function SsoLink({ data, reload }: { data: Security; reload: () => void }) {
+function SsoLink({ data, reload, unavailable }: { data: Security; reload: () => void; unavailable?: string }) {
   const { reportError } = useToast()
   const unlink = async () => {
     const { ok, body } = await send('/api/security/sso/link', 'DELETE')
@@ -814,7 +899,9 @@ function SsoLink({ data, reload }: { data: Security; reload: () => void }) {
   return (
     <div className="flex flex-wrap items-center gap-3">
       <p className="min-w-0 flex-1 text-sm text-card-foreground">
-        {data.me.sso ? `Your account signs in with ${data.sso.label}.` : `Your account is not linked to ${data.sso.label} yet.`}
+        {data.me.sso
+          ? `Your account signs in with ${data.sso.label}.`
+          : `Your account is not linked to ${data.sso.label} yet.${data.sso.enabled ? '' : ` ${unavailable ?? 'An admin has to turn single sign-on on first.'}`}`}
       </p>
       {data.me.sso
         ? data.me.hasPassword && (
@@ -864,6 +951,8 @@ function SsoSettingsForm({ data, reload }: { data: Security; reload: () => void 
     newAccountRole: saved.newAccountRole,
   })
   const [busy, setBusy] = useState<'save' | 'test' | 'toggle' | null>(null)
+  // What is wrong with the connection fields, once a save was tried or the issuer was typed.
+  const [problems, setProblems] = useState<{ issuer?: string; clientId?: string; clientSecret?: string }>({})
   const [tested, setTested] = useState<{ ok: boolean; text: string } | null>(null)
   const set = (field: keyof typeof form) => (value: string | boolean) => setForm(previous => ({ ...previous, [field]: value }))
 
@@ -881,16 +970,35 @@ function SsoSettingsForm({ data, reload }: { data: Security; reload: () => void 
     const { ok, body } = await send('/api/security/sso', 'PUT', changes)
     setBusy(null)
     if (!ok) return reportError('Could not save single sign-on', body.error)
-    if (what === 'save') notify({ tone: 'success', title: 'Single sign-on saved' })
+    notify({
+      id: 'sso-saved',
+      tone: 'success',
+      title: what === 'save' ? 'Single sign-on saved' : changes.enabled ? `"Sign in with ${saved.label}" is on` : `"Sign in with ${saved.label}" is off`,
+    })
     setForm(previous => ({ ...previous, clientSecret: '' }))
     reload()
   }
 
+  const check = () => {
+    const found = {
+      issuer: issuerProblem(form.issuer) ?? undefined,
+      clientId: form.clientId.trim() ? undefined : 'Give the client ID: the long value on the provider',
+      clientSecret: form.clientSecret.trim() || saved.clientSecretSet ? undefined : 'Give the client secret',
+    }
+    setProblems(found)
+    return !found.issuer && !found.clientId && !found.clientSecret
+  }
+
   const test = async () => {
+    const problem = issuerProblem(form.issuer)
+    if (problem) {
+      setProblems(previous => ({ ...previous, issuer: problem }))
+      return
+    }
     setBusy('test')
     const { body } = await send('/api/security/sso/test', 'POST', { issuer: form.issuer })
     setBusy(null)
-    setTested(body.ok ? { ok: true, text: `Found ${body.issuer}` } : { ok: false, text: String(body.error ?? 'Could not reach it') })
+    setTested(body.ok ? { ok: true, text: `Found ${body.issuer}` } : { ok: false, text: String(body.error ?? `Could not reach ${form.issuer}: check the address and that ClearPing can reach it`) })
   }
 
   const changePasswordLogin = async (on: boolean) => {
@@ -1073,7 +1181,7 @@ function SsoSettingsForm({ data, reload }: { data: Security; reload: () => void 
       noValidate
       onSubmit={event => {
         event.preventDefault()
-        void save(form, 'save')
+        if (check()) void save(form, 'save')
       }}
     >
       <Accordion items={guides} defaultOpen={configured ? -1 : 0} />
@@ -1095,17 +1203,36 @@ function SsoSettingsForm({ data, reload }: { data: Security; reload: () => void 
               required
               placeholder="https://auth.example.com/application/o/clear-ping/"
               value={form.issuer}
-              onChange={event => set('issuer')(event.target.value)}
+              error={problems.issuer}
+              onChange={event => {
+                set('issuer')(event.target.value)
+                setProblems(previous => ({ ...previous, issuer: undefined }))
+                setTested(null)
+              }}
             />
           </div>
-          <Input label="Client ID" required autoComplete="off" value={form.clientId} onChange={event => set('clientId')(event.target.value)} />
+          <Input
+            label="Client ID"
+            required
+            autoComplete="off"
+            value={form.clientId}
+            error={problems.clientId}
+            onChange={event => {
+              set('clientId')(event.target.value)
+              setProblems(previous => ({ ...previous, clientId: undefined }))
+            }}
+          />
           <PasswordField
             label="Client secret"
             required={!saved.clientSecretSet}
             autoComplete="new-password"
-            description={saved.clientSecretSet ? 'Saved. Leave it empty to keep it.' : undefined}
+            description={problems.clientSecret ?? (saved.clientSecretSet ? 'Saved. Leave it empty to keep it.' : undefined)}
+            aria-invalid={problems.clientSecret ? true : undefined}
             value={form.clientSecret}
-            onChange={event => set('clientSecret')(event.target.value)}
+            onChange={event => {
+              set('clientSecret')(event.target.value)
+              setProblems(previous => ({ ...previous, clientSecret: undefined }))
+            }}
           />
           <Input
             label="Button name"
@@ -1140,7 +1267,11 @@ function SsoSettingsForm({ data, reload }: { data: Security; reload: () => void 
           label={`Show "Sign in with ${saved.label}"`}
           detail={configured ? 'Adds the button to the sign-in page.' : 'Save the issuer, client ID and client secret first.'}
         />
-        <SsoLink data={{ ...data, sso: { ...data.sso, enabled: usable } }} reload={reload} />
+        <SsoLink
+          data={{ ...data, sso: { ...data.sso, enabled: usable } }}
+          reload={reload}
+          unavailable={configured ? `Turn on "Show Sign in with ${saved.label}" above, then link it here.` : 'Save the issuer, client ID and client secret, and turn on the switch above, then link it here.'}
+        />
         <SettingSwitch
           checked={data.settings.passwordLogin}
           disabled={passwordLocked}
@@ -1255,7 +1386,7 @@ const ACTIONS: Record<string, string> = {
   'probe.rename': 'renamed the local probe',
   'probe.place': 'changed where a probe is',
   'probe.heartbeat': 'changed how long a probe agent may go quiet',
-  'bgp.agents': 'changed the probe agents Routing looks from',
+  'bgp.agents': 'changed where Routing looks from',
   'account.role': 'changed a role',
   'alert.purge-traces': 'deleted the routes an alert saved',
   'security.cors': 'changed the websites that may call the API',
@@ -1285,6 +1416,7 @@ function ActivityTab() {
   const [error, setError] = useState<string | null>(null)
   // What "today" and "2 hours ago" are counted from: when the record was read.
   const [now, setNow] = useState(0)
+  const [filter, setFilter] = useState('')
 
   const load = useCallback(async (before?: number) => {
     const { ok, body } = await send(`/api/security/activity?limit=50${before ? `&before=${before}` : ''}`, 'GET')
@@ -1309,16 +1441,30 @@ function ActivityTab() {
 
   const timeZone = displayTimeZone() ?? Intl.DateTimeFormat().resolvedOptions().timeZone
 
+  const needle = filter.trim().toLowerCase()
+  const shown = needle
+    ? entries.filter(entry =>
+        [ACTIONS[entry.action] ?? entry.action, entry.detail, entry.actor.name, VIA[entry.via] ?? entry.via].some(text => text?.toLowerCase().includes(needle))
+      )
+    : entries
+
   return (
     <div className="space-y-3">
+      <div className="max-w-sm">
+        <SearchField label="Filter activity" placeholder="Who, what or where" value={filter} onValueChange={setFilter} />
+      </div>
+      {needle && shown.length === 0 && (
+        <p className="text-sm text-muted-foreground">
+          Nothing loaded matches &ldquo;{filter.trim()}&rdquo;.{more ? ' Show older activity to look further back.' : ''}
+        </p>
+      )}
       <Timeline
         label="Activity"
         now={now}
         timeZone={timeZone}
         locale={displayLocale()}
-        maxHeight={560}
         scrollToNew={false}
-        events={entries.map(entry => ({
+        events={shown.map(entry => ({
           id: String(entry.id),
           at: entry.at,
           actor: entry.actor.kind === 'key' ? `Key ${entry.actor.name}` : entry.actor.name,
@@ -1384,7 +1530,7 @@ interface SettingsPageProps {
  * assistant, each a tab of its own.
  */
 export function SettingsPage({ section, onSection, onShowTargetsFrom, onOpenRouting, onProbesChanged }: SettingsPageProps) {
-  const { reportError } = useToast()
+  const { notify, reportError } = useToast()
   const [loaded, setLoaded] = useState<Loaded>({ state: 'loading' })
 
   const reload = useCallback(async () => {
@@ -1401,9 +1547,26 @@ export function SettingsPage({ section, onSection, onShowTargetsFrom, onOpenRout
     void reload()
   }, [reload])
 
+  // A switch changed from somewhere else (the first-run banner turns sign-in on): show it as it is now.
+  useEffect(() => {
+    const onChange = () => {
+      void reload()
+    }
+    window.addEventListener(SECURITY_CHANGED, onChange)
+    return () => window.removeEventListener(SECURITY_CHANGED, onChange)
+  }, [reload])
+
   const change = async (changes: Partial<Security['settings']>) => {
     const { ok, body } = await send('/api/security', 'PUT', changes)
     if (!ok) return reportError('Could not change the setting', body.error)
+    const [name, on] = Object.entries(changes)[0] ?? []
+    const said: Record<string, [string, string]> = {
+      loginRequired: ['Sign-in is on', 'Sign-in is off'],
+      changesNeedSignIn: ['Changes need a sign-in or a key', 'Anyone can change things again'],
+      mcpKeyRequired: ['AI assistants need a key', 'AI assistants no longer need a key'],
+    }
+    const title = name ? said[name]?.[on ? 0 : 1] : undefined
+    if (title) notify({ id: 'access-setting', tone: 'success', title })
     notifySecurityChanged()
     await reload()
   }

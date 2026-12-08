@@ -102,6 +102,7 @@ export function AlertEditor({
   // An empty notify action is a placeholder, not something to keep.
   const actions = built.actions.filter(action => !(action.type === 'notify' && action.urls.length === 0 && !action.repeatMinutes))
   const fields = ruleStateFields(rule)
+  const sendsAnywhere = allUrlsOf(actions.filter(action => action.type === 'notify')).length > 0
   const covered = options.groups.length + options.probeScope.length
 
   const problems = [
@@ -159,6 +160,11 @@ export function AlertEditor({
         <p className="text-sm font-medium text-foreground">{name.trim() || alertTitle({ metric: fields.metric, threshold: fields.threshold, name: '' })}</p>
         <p className="mt-2 text-sm leading-relaxed text-muted-foreground" aria-live="polite">{sentence}</p>
       </div>
+      {!sendsAnywhere && (
+        <Notice tone="warning" title="Nothing will be sent">
+          This alert will only be shown on the dashboard. Paste a notification URL into Notify to have it sent.
+        </Notice>
+      )}
       {attempted && problems.length > 0 && <Notice tone="danger" title="Not saved yet">{problems[0]}</Notice>}
       <div className="flex gap-2">
         <Button type="button" variant="secondary" className="flex-1" onClick={onCancel}>Cancel</Button>
@@ -183,7 +189,7 @@ export function AlertEditor({
         </FormSection>
 
         <FormSection number={3} tone="series-4" title="When it fires" hint="What happens, in order. Add as many as you like.">
-          <ActionList drafts={drafts} onChange={changeDrafts} traceable={traceable} onPurgeTraces={onPurgeTraces} saving={saving} />
+          <ActionList testContext={{ alertId: alert?.id, metric: fields.metric, threshold: fields.threshold }} drafts={drafts} onChange={changeDrafts} traceable={traceable} onPurgeTraces={onPurgeTraces} saving={saving} />
           <div className="grid items-start gap-6 border-t border-border pt-4 @2xl/main:grid-cols-2">
             <SeverityField value={severity} onChange={setSeverity} />
             <QuietHoursField draft={quiet} onChange={setQuiet} />

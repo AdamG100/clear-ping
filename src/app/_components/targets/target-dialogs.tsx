@@ -194,7 +194,7 @@ function ProbeMethodPicker({
   )
 }
 
-/** The kind chosen on the Create monitor page, in a line: its icon and name, and a way back to the cards. */
+/** The kind chosen on the Add monitor page, in a line: its icon and name, and a way back to the cards. */
 function ChosenKind({ kind, onChange }: { kind: MonitorKind; onChange?: () => void }) {
   const Icon = KIND_ICON[kind]
   return (
@@ -266,7 +266,7 @@ function ProbeConfigFields({
   idPrefix: string
   probeType: ProbeType
   host: string
-  /** The Create monitor page already asked whether this is a website or an API. */
+  /** The Add monitor page already asked whether this is a website or an API. */
   madeAsFixed?: boolean
   /** Which of a name's two kinds of address a DNS lookup asks for. */
   ipVersion: IpVersion
@@ -584,20 +584,34 @@ function ProbeConfigFields({
     )
   }
 
+  // The name to look up is asked for beside the server (see DnsQueryNameField),
+  // so what is left here is the kind of record and the answer expected.
   return (
     <div className="space-y-4">
-      <div className="grid items-start gap-3 sm:grid-cols-[1fr_8rem]">
-        <Input
-          id={`${idPrefix}-query`}
-          label="Name to look up"
-          placeholder={dnsQueryNameFor(host)}
-          value={draft.queryName}
-          onChange={e => onChange({ queryName: e.target.value })}
-        />
+      <div className="grid items-start gap-3 sm:grid-cols-[8rem_1fr]">
         {recordType}
+        {expectedAnswer}
       </div>
-      {expectedAnswer}
     </div>
+  )
+}
+
+/** The name a DNS server is asked about, shown right under the server's address. */
+function DnsQueryNameField({ idPrefix, host, value, onChange }: {
+  idPrefix: string
+  host: string
+  value: string
+  onChange: (value: string) => void
+}) {
+  return (
+    <Input
+      id={`${idPrefix}-query`}
+      label="Name to look up"
+      placeholder={dnsQueryNameFor(host)}
+      value={value}
+      onChange={e => onChange(e.target.value)}
+      style={{ fontFamily: 'var(--font-plex-mono), ui-monospace, monospace' }}
+    />
   )
 }
 
@@ -661,12 +675,15 @@ function IpVersionPicker({
 
   return (
     <div className="space-y-2">
-      <SegmentedField
-        label="IP version"
-        value={value}
-        onValueChange={next => onChange(next as IpVersion)}
-        options={IP_VERSION_CHOICES.map(option => ({ value: option.value, label: option.label }))}
-      />
+      {/* Four labels are wider than a phone: the control scrolls within its own box, not the page. */}
+      <div className="max-w-full overflow-x-auto">
+        <SegmentedField
+          label="IP version"
+          value={value}
+          onValueChange={next => onChange(next as IpVersion)}
+          options={IP_VERSION_CHOICES.map(option => ({ value: option.value, label: option.label }))}
+        />
+      </div>
       <FieldHint>{selected.hint}</FieldHint>
     </div>
   )
@@ -746,7 +763,7 @@ export interface TargetFormProps {
   localProbeName?: string
   /** The kind was picked before the form opened, so pasting an address must not change it. */
   kindChosen?: boolean
-  /** The kind picked on the Create monitor page: shown as one line with a way back, in place of every method. */
+  /** The kind picked on the Add monitor page: shown as one line with a way back, in place of every method. */
   kind?: MonitorKind
   onChangeKind?: () => void
 }
@@ -892,6 +909,11 @@ export function TargetForm({ idPrefix, initial, availableGroups, submitLabel, on
   const hasIpVersion = isDomain && !asksNoAddress && probeType !== 'arp'
   const effectiveIpVersion = hasIpVersion ? ipVersion : 'auto'
 
+  // A DNS monitor's address is the DNS server asked when it is an IP address,
+  // and the name looked up when it is a hostname, so the label follows what was typed.
+  const isDns = probeType === 'dns'
+  const dnsServerAsked = isDns && !!host && classifyHost(host) !== 'hostname'
+
   // What each required field still needs, if anything.
   const needsPort = probeType === 'tcp' || probeType === 'game'
   const problems: Record<RequiredField, string | null> = {
@@ -903,7 +925,7 @@ export function TargetForm({ idPrefix, initial, availableGroups, submitLabel, on
   const shown = (field: RequiredField) => (attempted || touched[field] ? problems[field] : null)
 
   const missing = [
-    problems.address && (host ? 'a valid address' : 'an address'),
+    problems.address && (host ? (isDns ? 'a valid name or DNS server' : 'a valid address') : isDns ? 'a DNS server or a name to look up' : 'an address'),
     problems.port && 'a port',
   ].filter((item): item is string => !!item)
 
@@ -953,11 +975,12 @@ export function TargetForm({ idPrefix, initial, availableGroups, submitLabel, on
     return () => cancelAnimationFrame(frame)
   }, [group, idPrefix])
 
+  const addressLabel = !isDns ? 'Address' : !host ? 'DNS server or name to look up' : dnsServerAsked ? 'DNS server' : 'Name to look up'
   const addressField = (
     <Input
       id={`${idPrefix}-address`}
-      label="Address"
-      placeholder="example.com"
+      label={addressLabel}
+      placeholder={isDns ? 'e.g. 192.0.2.53 or example.com' : 'example.com'}
       value={address}
       onChange={e => handleAddressChange(e.target.value)}
       onBlur={handleAddressBlur}
@@ -1017,10 +1040,20 @@ export function TargetForm({ idPrefix, initial, availableGroups, submitLabel, on
           <FormSection
             number={1}
             tone="neutral"
-            title="Address"
-            hint="A hostname, an IP address, host:port or a whole URL. A port or path moves into the check's settings."
+            title={isDns ? 'DNS server or name' : 'Address'}
+            hint={isDns
+              ? 'A name such as example.com is looked up with the system resolver, or the resolvers you pick below. A DNS server such as 192.0.2.53 or dns.example.net is asked directly.'
+              : "A hostname, an IP address, host:port or a whole URL. A port or path moves into the check's settings."}
           >
             {addressField}
+            {dnsServerAsked && (
+              <DnsQueryNameField
+                idPrefix={idPrefix}
+                host={host}
+                value={draft.queryName}
+                onChange={queryName => setDraft(current => ({ ...current, queryName }))}
+              />
+            )}
           </FormSection>
         )}
 

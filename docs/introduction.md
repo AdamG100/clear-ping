@@ -83,7 +83,7 @@ Everything in these is made-up demo data.
 
 **A game server** and what it says about itself.
 
-![The Create monitor page, with a card for each kind of monitor](screenshots/add-target.jpg)
+![The Add monitor page, with a card for each kind of monitor](screenshots/add-target.jpg)
 
 **Adding a monitor**: the address is all it needs.
 

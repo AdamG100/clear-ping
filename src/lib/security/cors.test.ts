@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { corsHeaders, corsOrigin, corsPath, parseCorsOrigins } from './cors'
+import { corsHeaders, corsOrigin, corsOriginProblem, corsPath, parseCorsOrigins } from './cors'
 
 describe('parseCorsOrigins', () => {
   it('turns addresses into origins, once each', () => {
@@ -75,5 +75,20 @@ describe('corsHeaders', () => {
     })
     expect(corsHeaders('https://home.example.com', { privateNetwork: false })).not.toHaveProperty('Access-Control-Allow-Private-Network')
     expect(corsHeaders('https://home.example.com', { privateNetwork: true })['Access-Control-Allow-Private-Network']).toBe('true')
+  })
+})
+
+describe('corsOriginProblem', () => {
+  it('takes an address the server would take', () => {
+    expect(corsOriginProblem('https://home.example.com')).toBeNull()
+    expect(corsOriginProblem(' http://192.0.2.20:8080 ')).toBeNull()
+  })
+
+  it('names what is wrong with an entry as it is added', () => {
+    expect(corsOriginProblem('not a url')).toMatch(/not a web address/)
+    expect(corsOriginProblem('ftp://home.example.com')).toMatch(/must start with http/)
+    expect(corsOriginProblem('https://home.example.com/path')).toMatch(/no path/)
+    expect(corsOriginProblem('https://*.example.com')).toMatch(/wildcard/)
+    expect(corsOriginProblem('/path')).toMatch(/not a web address/)
   })
 })

@@ -211,8 +211,13 @@ export function MaintenanceTab() {
     void _updatedAt
     const { ok, body } = await call('PUT', { ...current, ...changes })
     if (!ok) return reportError('Could not save the schedule', body.error)
-    setData(body as unknown as Overview)
-    notify({ tone: 'success', title: 'Saved' })
+    const next = body as unknown as Overview
+    setData(next)
+    notify({
+      tone: 'success',
+      title: 'Maintenance schedule saved',
+      detail: next.settings.enabled && next.nextRunAt ? `Next run ${when(next.nextRunAt)}.` : 'The schedule is off: maintenance only runs when you press Run now.',
+    })
   }
 
   if (error) return <Alert tone="danger" title="Could not load maintenance">{error}</Alert>

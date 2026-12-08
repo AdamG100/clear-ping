@@ -286,7 +286,7 @@ function CustomBuilder({ state, onChange }: { state: RuleState; onChange: (state
         ) : (
           <ValueSlider label="Readings in a row" scale={{ min: 1, max: 20, step: 1 }} min={1} max={100} value={state.readings} onValueChange={value => set({ readings: value })} decimals={0} />
         )}
-        <ValueSlider label="Clear after" hint="0 clears after as long as it took to fire." suffix={unit} min={0} max={10080} value={state.clearAfter} onValueChange={value => set({ clearAfter: value })} decimals={0} />
+        <ValueSlider label="Clear after" hint="Left at 0, it clears once it has been fine for as long as it took to fire." suffix={unit} min={0} max={10080} value={state.clearAfter} onValueChange={value => set({ clearAfter: value })} decimals={0} />
       </div>
     </div>
   )

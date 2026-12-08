@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { initializeServer } from '@/lib/init';
-import { getPrivacySettings, parsePrivacySettings, savePrivacySettings, type PrivacySettings } from '@/lib/privacy/settings';
+import { describePrivacyChange, getPrivacySettings, parsePrivacySettings, savePrivacySettings, type PrivacySettings } from '@/lib/privacy/settings';
 import { actorFor, identify } from '@/lib/security/access';
 import { requireAdmin } from '@/lib/security/http';
 import { canChange } from '@/lib/security/roles';
@@ -54,9 +54,14 @@ export async function PUT(request: NextRequest) {
     const parsed = parsePrivacySettings(await request.json().catch(() => null));
     if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
 
+    const before = await getPrivacySettings();
     const saved = await savePrivacySettings(parsed.settings);
-    const { actor, via } = await actorFor(request);
-    await recordActivity(actor, via, 'privacy.settings');
+    const changes = describePrivacyChange(before, saved);
+    // Saving what is already saved changes nothing, so it is not recorded.
+    if (changes) {
+      const { actor, via } = await actorFor(request);
+      await recordActivity(actor, via, 'privacy.settings', changes);
+    }
     return answer(request, saved);
   } catch (error) {
     console.error('Error saving the privacy settings:', error);

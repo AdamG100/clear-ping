@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAlerts } from '@/lib/alerts/store';
 import { initializeServer } from '@/lib/init';
 import {
+  describeSchedule,
   getMaintenanceHistory,
   getMaintenanceSettings,
   MAINTENANCE_STEPS,
@@ -77,14 +78,15 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: 'That alert does not exist' }, { status: 400 });
     }
 
+    // Saving what is already saved changes nothing: not saved again (that would
+    // restart the schedule's count) and not recorded.
+    const { updatedAt: _updatedAt, ...before } = await getMaintenanceSettings();
+    void _updatedAt;
+    if ((Object.keys(before) as (keyof typeof before)[]).every(key => before[key] === parsed.settings[key])) return NextResponse.json(await overview());
+
     await saveMaintenanceSettings(parsed.settings);
     const { actor, via } = await actorFor(request);
-    await recordActivity(
-      actor,
-      via,
-      'maintenance.settings',
-      parsed.settings.enabled ? `${parsed.settings.frequency} at ${String(parsed.settings.hour).padStart(2, '0')}:00` : 'schedule off'
-    );
+    await recordActivity(actor, via, 'maintenance.settings', describeSchedule(parsed.settings));
     return NextResponse.json(await overview());
   } catch (error) {
     console.error('Error saving maintenance settings:', error);

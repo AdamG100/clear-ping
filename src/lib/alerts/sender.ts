@@ -14,7 +14,7 @@ export interface NotificationSender {
 }
 
 const KEY = 'notifications.sender';
-const NAME_MAX = 80;
+export const NAME_MAX = 80;
 const URL_MAX = 2048;
 
 export const NO_SENDER: NotificationSender = { name: null, avatarUrl: null };
@@ -30,7 +30,7 @@ export function readSender(input: unknown): NotificationSender | { error: string
   const name = typeof body.name === 'string' ? body.name.trim() : '';
   const avatarUrl = typeof body.avatarUrl === 'string' ? body.avatarUrl.trim() : '';
 
-  if (name.length > NAME_MAX) return { error: `Keep the name to ${NAME_MAX} characters` };
+  if (name.length > NAME_MAX) return { error: `The name can be up to ${NAME_MAX} characters, which is Discord's limit; this one is ${name.length}` };
   if (/discord|clyde/i.test(name)) return { error: 'Discord does not allow "discord" or "clyde" in the name' };
   if (/[@#:]|```/.test(name)) return { error: 'Leave @, #, : and ``` out of the name: Discord refuses them' };
 

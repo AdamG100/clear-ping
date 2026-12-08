@@ -37,22 +37,30 @@ async function loadStatus(): Promise<AdviceStatus | null> {
   return readStatus(await response.json().catch(() => null))
 }
 
-function copyFor(status: AdviceStatus, confirming: boolean): string {
-  const open =
-    'Anyone who can reach this address can use the dashboard, the API and assistants. On your own network that is fine. On a server the internet can reach, turn sign-in on.'
-  if (confirming) {
-    return 'Leave sign-in off only when this address is not reachable from the internet. Anyone who can open it can still use the dashboard, the API and assistants.'
+/**
+ * What the banner says, in two parts: the lead is enough on a phone, and the
+ * rest (what to do about it) joins it where there is room.
+ */
+function copyFor(status: AdviceStatus, asking: 'signin' | 'leave' | null): { lead: string; rest: string } {
+  const lead = 'Anyone who can reach this address can use the dashboard, the API and assistants.'
+  if (asking === 'leave') {
+    return { lead: 'Leave sign-in off only when this address is not reachable from the internet.', rest: 'Anyone who can open it can still use the dashboard, the API and assistants.' }
   }
+  if (asking === 'signin') {
+    return {
+      lead: 'Turn sign-in on? Everyone then has to sign in to see ClearPing.',
+      rest: 'Scripts and assistants need a key. You stay signed in, and you can turn it off again under Settings, Access.',
+    }
+  }
+  const open = 'On your own network that is fine. On a server the internet can reach, turn sign-in on.'
   if (!status.accountExists) {
-    return `${open} Create the first account. It can turn sign-in on, and set up single sign-on with Authentik or any OpenID Connect provider.`
+    return { lead, rest: `${open} Create the first account. It can turn sign-in on, and set up single sign-on with Authentik or any OpenID Connect provider.` }
   }
-  if (!status.signedIn) {
-    return `${open} Sign in to turn sign-in on, or to set up single sign-on.`
-  }
+  if (!status.signedIn) return { lead, rest: `${open} Sign in to turn sign-in on, or to set up single sign-on.` }
   if (canAdminister(status.signedIn.role)) {
-    return `${open} Single sign-on with Authentik, or any OpenID Connect provider, is another way in once sign-in is on.`
+    return { lead, rest: `${open} Single sign-on with Authentik, or any OpenID Connect provider, is another way in once sign-in is on.` }
   }
-  return `${open} An admin has to turn sign-in on.`
+  return { lead, rest: `${open} An admin has to turn sign-in on.` }
 }
 
 /**
@@ -61,10 +69,11 @@ function copyFor(status: AdviceStatus, confirming: boolean): string {
  * says this stays on the network. A visitor cannot put it away.
  */
 export function SetupAdvice({ pageKey, onSetupSso }: { pageKey: string; onSetupSso: () => void }) {
-  const { reportError } = useToast()
+  const { notify, reportError } = useToast()
   const [status, setStatus] = useState<AdviceStatus | null>(null)
   const [busy, setBusy] = useState<'signin' | 'dismiss' | null>(null)
-  const [confirming, setConfirming] = useState(false)
+  // What an admin is being asked before it happens: turning sign-in on, or leaving it off for good.
+  const [asking, setAsking] = useState<'signin' | 'leave' | null>(null)
 
   const refresh = useCallback(async () => {
     const next = await loadStatus()
@@ -113,9 +122,12 @@ export function SetupAdvice({ pageKey, onSetupSso }: { pageKey: string; onSetupS
         return
       }
       setStatus(current => (current ? { ...current, adviseSignIn: false } : current))
+      notify({ id: 'sign-in-on', tone: 'success', title: 'Sign-in is on', detail: 'Everyone has to sign in to see ClearPing now.' })
+      // Settings → Access listens, and shows the switches as they are now.
       notifySecurityChanged()
     } finally {
       setBusy(null)
+      setAsking(null)
     }
   }
 
@@ -139,44 +151,56 @@ export function SetupAdvice({ pageKey, onSetupSso }: { pageKey: string; onSetupS
     }
   }
 
+  const { lead, rest } = copyFor(status, admin ? asking : null)
+  const actions = admin ? (
+    asking === 'signin' ? (
+      <>
+        <Button type="button" size="sm" loading={busy === 'signin'} disabled={busy !== null} onClick={() => { void turnOn() }}>
+          Yes, turn on sign-in
+        </Button>
+        <Button type="button" size="sm" variant="secondary" disabled={busy !== null} onClick={() => setAsking(null)}>
+          Back
+        </Button>
+      </>
+    ) : asking === 'leave' ? (
+      <>
+        <Button type="button" size="sm" variant="danger" loading={busy === 'dismiss'} disabled={busy !== null} onClick={() => { void dismiss() }}>
+          Leave sign-in off
+        </Button>
+        <Button type="button" size="sm" variant="secondary" disabled={busy !== null} onClick={() => setAsking(null)}>
+          Back
+        </Button>
+      </>
+    ) : (
+      <>
+        <Button type="button" size="sm" disabled={busy !== null} onClick={() => setAsking('signin')}>
+          Turn on sign-in
+        </Button>
+        <Button type="button" size="sm" variant="secondary" disabled={busy !== null} onClick={onSetupSso}>
+          Set up single sign-on
+        </Button>
+        <Button type="button" size="sm" variant="ghost" disabled={busy !== null} onClick={() => setAsking('leave')}>
+          This stays on my network
+        </Button>
+      </>
+    )
+  ) : status.signedIn === null ? (
+    <Button type="button" size="sm" onClick={goToSignIn}>
+      {status.accountExists ? 'Sign in' : 'Create an account'}
+    </Button>
+  ) : null
+
   return (
-    <div className="px-4 pt-4 @2xl/main:px-6 @2xl/main:pt-6">
-      <div className="max-w-3xl space-y-3">
+    <div className="px-4 pt-3 @2xl/main:px-6 @2xl/main:pt-6">
+      <div className="max-w-3xl">
+        {/* The buttons are inside the card, so on a phone the banner is one compact block. */}
         <Alert tone="warning" title="Sign-in is off">
-          {copyFor(status, admin && confirming)}
+          <span>
+            {lead}
+            <span className="hidden @2xl/main:inline"> {rest}</span>
+          </span>
+          {actions && <span className="mt-2.5 flex flex-wrap items-center gap-2">{actions}</span>}
         </Alert>
-        {admin ? (
-          <div className="flex flex-wrap items-center gap-2">
-            {confirming ? (
-              <>
-                <Button type="button" variant="danger" loading={busy === 'dismiss'} disabled={busy !== null} onClick={() => { void dismiss() }}>
-                  Leave sign-in off
-                </Button>
-                <Button type="button" variant="secondary" disabled={busy !== null} onClick={() => setConfirming(false)}>
-                  Back
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button type="button" loading={busy === 'signin'} disabled={busy !== null} onClick={() => { void turnOn() }}>
-                  Turn on sign-in
-                </Button>
-                <Button type="button" variant="secondary" disabled={busy !== null} onClick={onSetupSso}>
-                  Set up single sign-on
-                </Button>
-                <Button type="button" variant="ghost" disabled={busy !== null} onClick={() => setConfirming(true)}>
-                  This stays on my network
-                </Button>
-              </>
-            )}
-          </div>
-        ) : status.signedIn === null ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" onClick={goToSignIn}>
-              {status.accountExists ? 'Sign in' : 'Create an account'}
-            </Button>
-          </div>
-        ) : null}
       </div>
     </div>
   )

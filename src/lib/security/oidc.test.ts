@@ -130,6 +130,15 @@ describe('discover', () => {
     const fetchFn = vi.fn(async () => new Response(JSON.stringify({ ...discovery, issuer: 'https://other.example/' })))
     await expect(discover('https://auth.example/application/o/elsewhere/', fetchFn as unknown as typeof fetch)).rejects.toThrow('says its issuer')
   })
+
+  it('says plainly when the provider cannot be reached, not what the network said', async () => {
+    const fetchFn = vi.fn(async () => {
+      throw new TypeError('fetch failed')
+    })
+    await expect(discover('https://down.example/application/o/x/', fetchFn as unknown as typeof fetch, true)).rejects.toThrow(
+      'Could not reach down.example: check the address and that ClearPing can reach it'
+    )
+  })
 })
 
 describe('who it is', () => {

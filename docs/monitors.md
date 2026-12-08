@@ -8,7 +8,7 @@ kind of check measures is in [Automatic probing](automatic-probing.md).
 
 ## Adding one
 
-**Create monitor** (top right of **Monitors** in the sidebar, or in the quick switcher) first asks what you
+**Add monitor** (top right of **Monitors** in the sidebar, or in the quick switcher) first asks what you
 want to monitor, with a card for each kind: **Website**, **API**, **Cron job**,
 **SSL certificate**, **Domain expiry**, **Port**, **Ping**, **DNS**, **ARP** and
 **Game server**. Each card has the same icon in the Monitors list and the quick
@@ -34,9 +34,12 @@ the same check, whether it is added here, by import, through the API or by an
 assistant, and a monitor that is already measured the same way from the same
 probe is not added twice.
 
-**Duplicate**, in a monitor's menu on the Monitors page, opens the same page filled
-in from that one, for a monitor that differs only in its address or its
-settings.
+Once it is added you are back where you started from (the Monitors page, a
+group's chart or a monitor's page), ready to add the next, and **Open** on the
+notification that says it was added goes to the new monitor.
+
+**Duplicate**, in a monitor's menu, opens the same page filled in from that
+one, for a monitor that differs only in its address or its settings.
 
 ## API monitors
 
@@ -266,7 +269,7 @@ it in the sidebar is how many are failing: down, or answering and losing packets
   **Paused** narrow the table by how monitors stand, each with its count. A
   filter for one probe's monitors, opened from the Overview or from Settings, is
   shown above the table and removed with its ×.
-- **Create monitor** and **Create group** are at the top right.
+- **Add monitor** and **Create group** are at the top right.
 - **Ticking** monitors (tick a group's box to tick all it holds) brings up a bar
   at the foot of the page that stays in view however far down you scroll. It
   says how many are selected and offers **Move to group**, **Pause**,
@@ -274,7 +277,7 @@ it in the sidebar is how many are failing: down, or answering and losing packets
   ticked it also offers **Edit**, which is how a monitor is renamed. On a narrow
   screen the buttons are icons. **Share or import**, above the table, opens the
   share dialog for all of them, and is where a share link is pasted.
-- A group's ⋯ menu: **Compare on one chart**, **Add monitor here**, **New group
+- A group's ⋯ menu (or a right-click on its row): **Compare on one chart**, **Add monitor here**, **New group
   inside**, **Share**, **Move up** and **Move down** among the groups beside it,
   and **Rename, move or delete**.
 
@@ -286,8 +289,12 @@ other ways of getting around are in [Getting around](getting-around.md).
 
 ## Changing, pausing and deleting
 
-Each monitor on the Monitors page has a ⋯ menu: **Open**, **Copy address**,
-**Pause** (or **Resume**), **Edit**, **Duplicate**, **Share** and **Delete**.
+Each monitor on the Monitors page has a ⋯ menu, which a right-click on its row
+opens too: **Open**, **Edit**, **Duplicate**, **Copy address**, **Pause** (or
+**Resume**), **Share** and **Delete**. The same is on a monitor's own page
+(**Edit** beside **Measure now**, the rest under its ⋯), and a right-click on
+a monitor's line under a group's chart, where **Add monitor** adds one to that
+group.
 
 - **Pause** stops it being measured and keeps everything it has recorded.
   This is the way to stop watching something for a while.

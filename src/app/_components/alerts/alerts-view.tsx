@@ -264,7 +264,7 @@ export function AlertsView({
         <EmptyState
           icon={<Bell size={24} strokeWidth={1.75} />}
           title="No alerts yet"
-          description="An alert watches the monitors you tick for a condition you set, such as not answering or latency above a limit, and tells you wherever you choose when it fires and when it clears."
+          description="An alert watches the monitors you tick for a condition you set, such as not answering or latency above a limit, and tells you when it fires and when it clears. It is shown here; to be sent it as well, paste a notification URL (Discord, Slack, email, ntfy and many more) into its Notify action."
           action={
             readOnly ? undefined : (
               <Button onClick={() => onOpenEditor('new')}>

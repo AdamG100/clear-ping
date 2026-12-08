@@ -7,6 +7,7 @@ import { Input } from '@/components/arc/input/input'
 import { Skeleton } from '@/components/arc/skeleton/skeleton'
 import { useToast } from '@/components/notifications'
 import type { NotificationSender } from '@/lib/alerts/sender'
+import { useDashboardPage } from '../dashboard/use-dashboard-page'
 
 /**
  * Settings → Notifications: the name and picture alerts are posted with. A
@@ -14,10 +15,14 @@ import type { NotificationSender } from '@/lib/alerts/sender'
  * other service keeps its own.
  */
 
+/** Discord's limit on a webhook's username (the server checks it too). */
+const NAME_LIMIT = 80
+
 const HINT = 'text-xs leading-relaxed text-muted-foreground'
 
 export function NotificationsTab() {
   const { notify, reportError } = useToast()
+  const { goTo } = useDashboardPage()
   const [saved, setSaved] = useState<NotificationSender | null>(null)
   const [name, setName] = useState('')
   const [avatarUrl, setAvatarUrl] = useState('')
@@ -75,6 +80,15 @@ export function NotificationsTab() {
 
   return (
     <form className="max-w-xl space-y-5" onSubmit={save} noValidate>
+      <div className="space-y-2">
+        <p className={HINT}>
+          Where alerts are sent is set on each alert, in its Notify action. This page only changes how they are posted.
+        </p>
+        <Button type="button" size="sm" variant="secondary" onClick={() => goTo({ kind: 'alerts' })}>
+          Go to Alerts
+        </Button>
+      </div>
+
       <div className="space-y-1">
         <p className="text-sm font-medium text-card-foreground">Posted as</p>
         <p className={HINT}>
@@ -88,7 +102,8 @@ export function NotificationsTab() {
         label="Name"
         placeholder="The webhook's own name"
         value={name}
-        maxLength={80}
+        maxLength={NAME_LIMIT}
+        description={`${name.length} of ${NAME_LIMIT} characters, the most Discord allows for a webhook's name.`}
         onChange={event => setName(event.target.value)}
       />
       <Input

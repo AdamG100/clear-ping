@@ -1,6 +1,7 @@
 'use client'
 
 import { motion } from 'motion/react'
+import { Select } from '@/components/arc/select/select'
 import SegmentedControl from '@/components/arc/segmented-control/segmented-control'
 import type { TimeRange } from '@/types/probe'
 import { TIME_RANGE_CONFIG } from '@/types/probe'
@@ -26,14 +27,26 @@ const RANGES = Object.keys(TIME_RANGE_CONFIG) as TimeRange[]
  * scrolls sideways and keeps the chosen one in view.
  */
 export function TimeRangeSelector({ value, onChange, busy = false, shortest }: TimeRangeSelectorProps) {
+  const ranges = RANGES.slice(shortest ? RANGES.indexOf(shortest) : 0)
   return (
     <div className="relative flex min-w-0 max-w-full">
-      <SegmentedControl
-        label="Time range"
-        value={value}
-        onValueChange={range => onChange(range as TimeRange)}
-        options={RANGES.slice(shortest ? RANGES.indexOf(shortest) : 0).map(range => ({ value: range, label: range }))}
-      />
+      {/* On a phone the nine do not fit and a scrolling row hides some of them, so it is a list there. */}
+      <div className="w-full @md/main:hidden">
+        <Select
+          label="Time range"
+          value={value}
+          onValueChange={range => onChange(range as TimeRange)}
+          options={ranges.map(range => ({ value: range, label: TIME_RANGE_CONFIG[range].label }))}
+        />
+      </div>
+      <div className="hidden min-w-0 max-w-full @md/main:flex">
+        <SegmentedControl
+          label="Time range"
+          value={value}
+          onValueChange={range => onChange(range as TimeRange)}
+          options={ranges.map(range => ({ value: range, label: range }))}
+        />
+      </div>
 
       {/* A hairline running along the bottom of the control for as long as the
           range is loading, so the thing that was clicked shows it is working.

@@ -7,6 +7,7 @@ import { Dialog, DialogContent } from '@/components/arc/dialog/dialog'
 import { PasswordField } from '@/components/arc/password-field/password-field'
 import { useToast } from '@/components/notifications'
 import { SegmentedField } from '@/components/segmented-field'
+import { MIN_PASSWORD_LENGTH, passwordProblem } from '@/lib/security/credentials'
 import { inDisplayZone } from '@/lib/time-zone'
 import { CopyField } from './mcp-setup'
 
@@ -82,6 +83,7 @@ export function PasswordDialog({
   const [link, setLink] = useState<PasswordLink | null>(null)
   const [busy, setBusy] = useState(false)
   const mismatch = confirm !== '' && password !== confirm
+  const tooShort = password !== '' && passwordProblem(password) !== null
 
   const close = () => {
     setWay('link')
@@ -102,7 +104,7 @@ export function PasswordDialog({
 
   const setNow = async (event: FormEvent) => {
     event.preventDefault()
-    if (!account || password !== confirm) return
+    if (!account || password !== confirm || passwordProblem(password)) return
     setBusy(true)
     const { ok, body } = await send(`/api/security/users/${account.id}/password`, 'PUT', { password })
     setBusy(false)
@@ -148,7 +150,8 @@ export function PasswordDialog({
                   <PasswordField
                     label="New password"
                     required
-                    description="10 characters or more. They are signed out everywhere, and sign in with this one."
+                    description={tooShort ? (passwordProblem(password) ?? undefined) : `${MIN_PASSWORD_LENGTH} characters or more. They are signed out everywhere, and sign in with this one.`}
+                    aria-invalid={tooShort || undefined}
                     autoComplete="new-password"
                     value={password}
                     onChange={event => setPassword(event.target.value)}
@@ -163,7 +166,7 @@ export function PasswordDialog({
                   {mismatch && <p className="text-xs text-destructive">The two passwords are not the same.</p>}
                   <div className="flex flex-wrap justify-end gap-2">
                     <Button type="button" variant="ghost" onClick={close}>Cancel</Button>
-                    <Button type="submit" loading={busy} disabled={busy || !password || password !== confirm}>
+                    <Button type="submit" loading={busy} disabled={busy || !password || tooShort || password !== confirm}>
                       <KeyRound {...ICON} />
                       Set password
                     </Button>

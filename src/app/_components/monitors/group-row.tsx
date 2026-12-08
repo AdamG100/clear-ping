@@ -9,6 +9,7 @@ import { motionTokens } from '@/components/arc/lib/motion-tokens'
 import { describeTrouble, type StateCounts } from '@/lib/targets/monitor-state'
 import { cn } from '@/lib/utils'
 import { ROW_GRID } from './columns'
+import { RightClickMenu } from './menu'
 import { RowMenu } from './row-menu'
 
 const ICON = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const
@@ -67,14 +68,17 @@ export function GroupRow({ group, label, depth, members, counts, collapsed, tick
   // Several monitors open as one chart; a group of one has nothing to compare, so its name only folds it.
   const opensChart = !!actions?.compare && members > 1
   const nameClass = 'min-w-0 truncate text-left text-sm font-medium text-foreground'
+  const items = actions ? groupMenuItems(group, members, actions) : []
 
-  return (
+  const row = (
     <div
       role="row"
       data-group-header={group}
       className={cn(
         ROW_GRID,
         'min-h-11 border-t border-border bg-muted/40 py-1.5 transition-colors',
+        // A top-level group is told from the last row of the one above it by a stronger line.
+        depth === 0 && 'border-t-2',
         dropDestination && 'bg-primary/10 ring-1 ring-inset ring-primary/40'
       )}
     >
@@ -111,6 +115,7 @@ export function GroupRow({ group, label, depth, members, counts, collapsed, tick
           </button>
         )}
         <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">{members}</span>
+        {members === 0 && <span className="hidden shrink-0 text-xs text-muted-foreground @md/main:inline">No monitors yet</span>}
         {trouble && (
           <span className="shrink-0">
             <Badge size="sm" tone={counts.down > 0 ? 'danger' : 'warning'}>{trouble}</Badge>
@@ -123,7 +128,10 @@ export function GroupRow({ group, label, depth, members, counts, collapsed, tick
       <div role="cell" className="hidden @4xl/main:block" />
       <div role="cell" className="hidden @4xl/main:block" />
       <div role="cell" className="hidden @4xl/main:block" />
-      <div role="cell">{actions && <RowMenu label={`Actions for the group ${label}`} items={groupMenuItems(group, members, actions)} />}</div>
+      <div role="cell">{actions && <RowMenu label={`Actions for the group ${label}`} items={items} />}</div>
     </div>
   )
+
+  // A right-click on the row opens the same menu as its "…".
+  return <RightClickMenu label={`Actions for the group ${label}`} items={items}>{row}</RightClickMenu>
 }

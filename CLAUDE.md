@@ -144,12 +144,12 @@ Things that bite:
   a stacked form, or they sit side by side.
 - Notifications are `useToast()` from `@/components/notifications` (Arc's toast stack).
 - Some installed Arc files are edited, and `shadcn add --overwrite` would undo
-  them: dialog (a plain dim overlay, no backdrop blur, which cost a whole page of painting), tooltip (dark colours), breadcrumb (a `title` on a crumb, for the full name of a shortened one), code-block (no `//` comments in shell),
+  them: dialog (a plain dim overlay, no backdrop blur, which cost a whole page of painting), drawer (the same plain dim overlay), tabs (a panel's height is animated by hand, so it does not stay at the height it opened at when its content grows), tooltip (dark colours), breadcrumb (a `title` on a crumb, for the full name of a shortened one), code-block (no `//` comments in shell),
   confirm-morph (a face reports the width it wants, not the width the room
   clamps it to, so the pill does not flicker between the two),
   expandable-card (a `leading` slot for a status dot), slider (a `hideLabel`, for a slider beside a field that shows the label), dropdown-menu (a
   `trigger` of the caller's own, an `align`, and a `trailing` slot and
-  `ariaLabel` on an item, for a menu that lists pages, with a count), timeline (a `unit` for
+  `ariaLabel` on an item, for a menu that lists pages, with a count), context-menu (a `trigger` of `contextmenu`, for a right-click on a row that opens on a click), timeline (a `unit` for
   what its day count counts), alert (its body can hold paragraphs and lists, and a circled tick
   for success, like the circled icons of the other tones), lib/use-copy-feedback
   (copies through `src/lib/clipboard.ts`, which works over plain HTTP), and the fields (input,

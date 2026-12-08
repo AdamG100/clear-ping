@@ -93,7 +93,8 @@ export function PrivacyTab({ canChange, onOpenRouting }: { canChange: boolean; o
     if (!response.ok) return reportError('Could not save the privacy settings', body.error)
     setData(body as Overview)
     announcePrivacyChanged()
-    notify({ tone: 'success', title: 'Saved' })
+    // A fixed id: another change soon after replaces this one instead of piling up beside it.
+    notify({ id: 'privacy-saved', tone: 'success', title: 'Saved' })
   }
 
   const hereSwitch = (
@@ -133,7 +134,7 @@ export function PrivacyTab({ canChange, onOpenRouting }: { canChange: boolean; o
           </p>
         </div>
         <SegmentedField
-          label="Hide addresses for everyone"
+          label="Hide addresses"
           value={settings.hideAddresses}
           onValueChange={value => void change({ hideAddresses: value as HideAddresses })}
           options={HIDE}

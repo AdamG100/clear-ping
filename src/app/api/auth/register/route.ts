@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { recoveryMode } from '@/lib/security/access';
 import { getAuth } from '@/lib/security/auth';
 import { passCookies } from '@/lib/security/http';
-import { passwordProblem } from '@/lib/security/secrets';
+import { passwordProblem } from '@/lib/security/credentials';
 import { setupCodeMatches } from '@/lib/security/setup-code';
 import { actorOf, countUsers, createUser, makePrimary, recordActivity } from '@/lib/security/store';
 

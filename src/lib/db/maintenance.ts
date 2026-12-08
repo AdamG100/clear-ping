@@ -139,6 +139,20 @@ export async function saveMaintenanceSettings(settings: Omit<MaintenanceSettings
   return saved;
 }
 
+const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+/** The schedule in a few words, for the Activity record: "weekly on Sunday at 03:00, reclaiming disk space". */
+export function describeSchedule(settings: Omit<MaintenanceSettings, 'updatedAt'>): string {
+  const time = `${String(settings.hour).padStart(2, '0')}:00`;
+  const when =
+    settings.frequency === 'daily'
+      ? `daily at ${time}`
+      : settings.frequency === 'weekly'
+        ? `weekly on ${DAY_NAMES[settings.weekday]} at ${time}`
+        : `monthly on the first ${DAY_NAMES[settings.weekday]} at ${time}`;
+  return `${settings.enabled ? when : 'schedule off'}${settings.reclaimSpace ? ', reclaiming disk space' : ''}`;
+}
+
 export async function getMaintenanceHistory(): Promise<MaintenanceReport[]> {
   const stored = await getJsonSetting<MaintenanceReport[]>(HISTORY_KEY);
   return Array.isArray(stored) ? stored : [];

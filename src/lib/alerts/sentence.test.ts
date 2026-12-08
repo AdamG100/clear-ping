@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeAlertSentence, serviceName, serviceNames } from './sentence';
+import { describeAlertSentence, serviceName, serviceNames, serviceTitles } from './sentence';
 
 const base = { metric: 'unreachable', threshold: 0, consecutiveProbes: 3 } as const;
 
@@ -59,5 +59,12 @@ describe('describeAlertSentence', () => {
     expect(text).toContain('repeats every 30 minutes');
     expect(text).toContain('escalates after 60 minutes');
     expect(text).toContain('Quiet 22:00 to 07:00 every day.');
+  });
+});
+
+describe('serviceTitles', () => {
+  it('capitalises each service for showing on its own, leaving serviceNames lowercase for sentences', () => {
+    expect(serviceTitles(['mailto://user:pass@example.net', 'json://hooks.example.net/x', 'discord://1/a'])).toEqual(['Email', 'Webhook', 'Discord']);
+    expect(serviceNames(['mailto://user:pass@example.net'])).toEqual(['email']);
   });
 });

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuth } from '@/lib/security/auth';
 import { passCookies, refusal, requireUser } from '@/lib/security/http';
-import { passwordProblem } from '@/lib/security/secrets';
+import { passwordProblem } from '@/lib/security/credentials';
 import { recordActivity } from '@/lib/security/store';
 
 /**
@@ -28,8 +28,14 @@ export async function PUT(request: NextRequest) {
     asResponse: true,
   });
   if (!changed.ok) {
-    const reason = await refusal(changed, 'Could not change the password');
-    return NextResponse.json({ error: /invalid password/i.test(reason) ? 'Your current password is not right' : reason }, { status: 400 });
+    // Better Auth names why in `code`: only INVALID_PASSWORD is the current
+    // password being wrong. Its other refusals (too short, too long) are said as they are.
+    const code = ((await changed.clone().json().catch(() => null)) as { code?: string } | null)?.code;
+    if (code === 'INVALID_PASSWORD') return NextResponse.json({ error: 'Your current password is not right' }, { status: 400 });
+    if (code === 'PASSWORD_TOO_SHORT' || code === 'PASSWORD_TOO_LONG') {
+      return NextResponse.json({ error: passwordProblem(body.password) ?? 'That password will not do' }, { status: 400 });
+    }
+    return NextResponse.json({ error: await refusal(changed, 'Could not change the password') }, { status: 400 });
   }
 
   await recordActivity(user, 'dashboard', 'account.password');

@@ -162,6 +162,27 @@ export function pathOf(page: DashboardPage | null): string {
   return `/${page.kind}`
 }
 
+/**
+ * What the dashboard has on screen when it is not one of its pages: a monitor
+ * (/monitors/<id>) or a group's chart (/groups/<the group's path>). They have
+ * addresses so that they can be bookmarked, shared and reloaded.
+ */
+export type DashboardSelection = { monitor: string } | { group: string }
+
+/** The monitor or group at an address, or null where the address names neither. */
+export function selectionFromPath(pathname: string): DashboardSelection | null {
+  const [first, ...rest] = pathname.split('/').filter(Boolean)
+  if ((first === 'monitors' || first === 'targets') && rest.length === 1 && rest[0] !== 'new') return { monitor: decodeSegment(rest[0]) }
+  if (first === 'groups' && rest.length > 0) return { group: rest.map(decodeSegment).join('/') }
+  return null
+}
+
+/** The address of a monitor or a group's chart. */
+export function pathOfSelection(selection: DashboardSelection): string {
+  if ('monitor' in selection) return `/monitors/${encodeURIComponent(selection.monitor)}`
+  return `/groups/${selection.group.split('/').map(encodeURIComponent).join('/')}`
+}
+
 const SAFE_NEXT_BASE = 'http://clearping.invalid'
 
 /**

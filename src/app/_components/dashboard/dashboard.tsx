@@ -92,6 +92,10 @@ import { useShortcuts } from '../navigation/use-shortcuts'
 import { useGameName } from '../game-ping/use-game-name'
 import { useTheme } from '../shell/use-theme'
 import { requestCreateGroup } from '../monitors/page-memory'
+import { monitorMenuItems, type MonitorActions } from '../monitors/menu'
+import { RowMenu } from '../monitors/row-menu'
+import { DeleteTargetDialog } from '../targets/target-dialogs'
+import { copyText } from '@/lib/clipboard'
 import { MONITORS_SEARCH_ID } from '../monitors/toolbar'
 import { crumbsFor, type Place } from '@/lib/navigation/crumbs'
 import { monitorOrder, neighbours } from '@/lib/navigation/monitor-order'
@@ -720,8 +724,11 @@ function useRemembered(key: string): string | null {
   )
 }
 
+/** The notification that a monitor was added: closed once the next is begun. */
+const MONITOR_ADDED = 'monitor-added'
+
 export function Dashboard() {
-  const { notify, reportError } = useToast()
+  const { notify, reportError, dismiss } = useToast()
   const { targets, latest, series, groups, groupOrders, probeAgents, localProbeName, createGroup, deleteGroup, setGroupProbe, setGroupResolvers, addTarget, importTargets, updateTarget, deleteTargets, reorderGroups, reorderTargets, moveGroup, isLoaded, reloadTargets } = useTargets(reportError)
   // The other pages are fetched once this one has what it shows.
   usePreloadPages(isLoaded)
@@ -733,11 +740,29 @@ export function Dashboard() {
   const [deleteJob, setDeleteJob] = useState<{ title: string; ids: Set<string>; done: number; total: number } | null>(null)
   // A page (alerts, settings) takes the place of a target or a group in the
   // main pane. Which one is part of the address.
-  const { page, goTo } = useDashboardPage()
+  const { page, selection: addressed, goTo, goToSelection, goToPath } = useDashboardPage()
+  // A monitor or group named by the address (/monitors/<id>, /groups/<path>) is the one on screen.
+  const addressedMonitor = addressed && 'monitor' in addressed ? addressed.monitor : null
+  const addressedGroup = addressed && 'group' in addressed ? addressed.group : null
   // The list of alerts, or the form for one in its place.
   const showingAlerts = page?.kind === 'alerts' || page?.kind === 'alert-new' || page?.kind === 'alert-edit'
   const alertEditor = page?.kind === 'alert-new' ? 'new' : page?.kind === 'alert-edit' ? page.id : null
   const targetPage = page?.kind === 'target-new' || page?.kind === 'target-edit' ? page : null
+  // Where the form for adding or editing a monitor was opened from: the
+  // Monitors page, a group, a monitor. Saving or leaving the form goes back
+  // there, so adding several in a row is Add, save, Add, not a trip back
+  // from the new monitor's page each time. Opened at its own address, there
+  // is nowhere to go back to, and the list of monitors is where it goes.
+  const formOpenedFrom = useRef<string | null>(null)
+  useEffect(() => {
+    if (page?.kind !== 'target-new' && page?.kind !== 'target-edit') formOpenedFrom.current = window.location.pathname
+  }, [page, addressed])
+  // Saying the last monitor was added is done with once the next is begun,
+  // and would otherwise sit over the form's buttons.
+  const addingMonitor = page?.kind === 'target-new'
+  useEffect(() => {
+    if (addingMonitor) dismiss(MONITOR_ADDED)
+  }, [addingMonitor, dismiss])
   // A viewer is shown everything and offered nothing to change.
   const signedIn = useSignedIn()
   const readOnly = signedIn?.role === 'viewer'
@@ -812,20 +837,21 @@ export function Dashboard() {
   const rememberedTargetId = useRemembered('selectedTargetId')
   const rememberedGroup = useRemembered('selectedGroup')
   const [chosenTargetId, setSelectedTargetIdState] = useState<string | null | undefined>(undefined)
-  const selectedTargetId = chosenTargetId === undefined ? rememberedTargetId : chosenTargetId
+  const keptTargetId = chosenTargetId === undefined ? rememberedTargetId : chosenTargetId
+  const selectedTargetId = addressedMonitor ?? keptTargetId
 
   // A group can be on screen instead of a target: every target in it on one
   // chart. The target selection is kept underneath, so leaving the group view
   // (or the group disappearing) lands back on something.
   const [chosenGroup, setSelectedGroupState] = useState<string | null | undefined>(undefined)
-  const selectedGroup = chosenGroup === undefined ? rememberedGroup : chosenGroup
+  const selectedGroup = addressedMonitor ? null : addressedGroup ?? (chosenGroup === undefined ? rememberedGroup : chosenGroup)
 
   // Persisting belongs with the act of choosing, not in an effect watching the
   // value afterwards.
   const setSelectedTargetId = useCallback((id: string | null) => {
     setSelectedTargetIdState(id)
     setSelectedGroupState(null)
-    goTo(null)
+    goToSelection(id ? { monitor: id } : null)
     setZoom(null)
     setFamilyView('both')
     hideSidebar()
@@ -833,15 +859,15 @@ export function Dashboard() {
     sessionStorage.removeItem('selectedGroup')
     if (id) sessionStorage.setItem('selectedTargetId', id)
     else sessionStorage.removeItem('selectedTargetId')
-  }, [hideSidebar, goTo])
+  }, [hideSidebar, goToSelection])
 
   const selectGroup = useCallback((groupName: string) => {
     setSelectedGroupState(groupName)
-    goTo(null)
+    goToSelection({ group: groupName })
     setZoom(null)
     hideSidebar()
     if (typeof window !== 'undefined') sessionStorage.setItem('selectedGroup', groupName)
-  }, [hideSidebar, goTo])
+  }, [hideSidebar, goToSelection])
 
   const openPage = useCallback((next: DashboardPage) => {
     setMonitorPreset(null)
@@ -872,7 +898,8 @@ export function Dashboard() {
     (which: 'new' | string) => goTo(which === 'new' ? { kind: 'alert-new' } : { kind: 'alert-edit', id: which }),
     [goTo]
   )
-  const closeAlertEditor = useCallback(() => goTo({ kind: 'alerts' }), [goTo])
+  // In place of the form, so going back afterwards does not open it again.
+  const closeAlertEditor = useCallback(() => goTo({ kind: 'alerts' }, 'replace'), [goTo])
 
   // Adding and editing a target are pages of their own (see target-page.tsx).
   const savedLayout = useMemo(() => buildSidebarLayout(targets, groupOrders, groups), [targets, groupOrders, groups])
@@ -884,11 +911,16 @@ export function Dashboard() {
     [openPage]
   )
   const openEditTarget = useCallback((id: string) => openPage({ kind: 'target-edit', id }), [openPage])
-  const closeTargetPage = useCallback(() => goTo(null), [goTo])
+  // In place of the form, so going back afterwards does not open it again.
+  const closeTargetPage = useCallback(
+    () => goToPath(formOpenedFrom.current ?? '/monitors', 'replace'),
+    [goToPath]
+  )
 
   // A copy goes directly under what it was copied from, as long as it was left
   // in the same group: at the far end of a long group it would look as though
-  // nothing had happened. Whatever was added is then the target on screen.
+  // nothing had happened. The form then goes back to where it was opened
+  // from, ready for the next one, with a way to open what was added.
   const handleAddTarget = useCallback(
     async (source: Target | null, copy: Parameters<typeof addTarget>[0]) => {
       const created = await addTarget(copy)
@@ -903,16 +935,24 @@ export function Dashboard() {
           void reorderTargets(ordered.map((id, sortOrder) => ({ id, sortOrder })))
         }
       }
-      setSelectedTargetId(created.id)
+      closeTargetPage()
+      const group = normalizeGroupPath(created.group)
+      notify({
+        id: MONITOR_ADDED,
+        tone: 'success',
+        title: `Added ${created.name}`,
+        detail: group ? `In ${groupLabel(group)}. Its first readings will be in shortly.` : 'Its first readings will be in shortly.',
+        action: { label: 'Open', onClick: () => setSelectedTargetId(created.id) },
+      })
     },
-    [addTarget, savedLayout, reorderTargets, setSelectedTargetId]
+    [addTarget, savedLayout, reorderTargets, setSelectedTargetId, closeTargetPage, notify]
   )
 
   const handleSaveTarget = useCallback(
     async (id: string, updates: Partial<Target>) => {
-      if (await updateTarget(id, updates)) goTo(null)
+      if (await updateTarget(id, updates)) closeTargetPage()
     },
-    [updateTarget, goTo]
+    [updateTarget, closeTargetPage]
   )
   // Takes anything, because it is handed straight to buttons as their click
   // handler, and an event is not a section: only a real one is taken.
@@ -928,15 +968,22 @@ export function Dashboard() {
     if (selectedGroup && isWithinGroup(selectedGroup, from)) {
       const moved = rebaseGroupPath(selectedGroup, from, to)
       setSelectedGroupState(moved)
+      if (addressedGroup) goToSelection({ group: moved }, 'replace')
       if (typeof window !== 'undefined') sessionStorage.setItem('selectedGroup', moved)
     }
-  }, [moveGroup, selectedGroup])
+  }, [moveGroup, selectedGroup, addressedGroup, goToSelection])
 
   // Let go of a remembered target that has since been deleted, once the list
   // has arrived to say so. Nothing selected is the overview.
-  if (isLoaded && selectedTargetId && !targets.some(t => t.id === selectedTargetId)) {
+  if (isLoaded && keptTargetId && !targets.some(t => t.id === keptTargetId)) {
     setSelectedTargetIdState(null)
   }
+  // An address naming a monitor that is not there (deleted, or never was)
+  // gives way to the dashboard's own, so the address says what is on screen.
+  const addressedMissing = isLoaded && !!addressedMonitor && !targets.some(t => t.id === addressedMonitor)
+  useEffect(() => {
+    if (addressedMissing) goToSelection(null, 'replace')
+  }, [addressedMissing, goToSelection])
 
   const selectedTarget = useMemo(() => {
     return targets.find(t => t.id === selectedTargetId) || null
@@ -1183,6 +1230,26 @@ export function Dashboard() {
     (id: string) => void handleDeleteTargets([id]),
     [handleDeleteTargets]
   )
+
+  // What can be done to a monitor from its own page and from a group's chart,
+  // as from its row on the Monitors page. A delete asks first.
+  const [askingToDelete, setAskingToDelete] = useState<string | null>(null)
+  const monitorActions = useMemo<MonitorActions>(
+    () => ({
+      open: setSelectedTargetId,
+      copyAddress: target =>
+        copyText(target.host).then(
+          () => notify({ tone: 'success', title: 'Copied', detail: target.host }),
+          error => reportError('Could not copy the address', error)
+        ),
+      edit: readOnly ? undefined : target => openEditTarget(target.id),
+      duplicate: readOnly ? undefined : target => openAddTarget({ from: target.id }),
+      togglePaused: readOnly ? undefined : target => void handleTogglePaused(target),
+      remove: readOnly ? undefined : setAskingToDelete,
+    }),
+    [setSelectedTargetId, notify, reportError, readOnly, openEditTarget, openAddTarget, handleTogglePaused]
+  )
+  const monitorMenuFor = useCallback((target: Target) => monitorMenuItems(target, monitorActions), [monitorActions])
 
   const current = useMemo(() => currentReadings(points), [points])
 
@@ -1441,7 +1508,7 @@ export function Dashboard() {
     }
     if (!readOnly) {
       items.push(
-        { key: 'action:create-monitor', kind: 'action', label: 'Create monitor', keywords: ['add', 'new'] },
+        { key: 'action:create-monitor', kind: 'action', label: 'Add monitor', keywords: ['add', 'new'] },
         { key: 'action:create-group', kind: 'action', label: 'Create group', keywords: ['add', 'new', 'folder'] },
         { key: 'action:new-alert', kind: 'action', label: 'New alert', keywords: ['create', 'add'] }
       )
@@ -1510,6 +1577,13 @@ export function Dashboard() {
     <div className="flex h-dvh bg-background">
       {deleteJob && <DeleteProgress title={deleteJob.title} done={deleteJob.done} total={deleteJob.total} />}
       <MaintenanceToast />
+      {/* Deleting a monitor from its own page or a group's chart: the Monitors page asks its own. */}
+      <DeleteTargetDialog
+        target={askingToDelete ? targets.find(target => target.id === askingToDelete) ?? null : null}
+        onCancel={() => setAskingToDelete(null)}
+        onConfirm={id => { setAskingToDelete(null); handleDeleteTarget(id) }}
+        onPause={target => void handleTogglePaused(target)}
+      />
       <QuickSwitcher open={switcherOpen} onOpenChange={setSwitcherOpen} items={switcherItems} onChoose={chooseFromSwitcher} />
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
       <Sidebar
@@ -1736,13 +1810,14 @@ export function Dashboard() {
             transition={{ duration: 0.22, ease: [0.2, 0, 0, 1] }}
           >
             <ErrorBoundary label="Settings">
-              {/* The section is part of the address but not of the history:
-                  going back leaves Settings rather than stepping through it. */}
+              {/* Each section is a page of its own, in the history too: Back
+                  returns to the section before, as from a link in one section
+                  to another (the AI assistant's "Create a key"). */}
               <SettingsPage
                 section={page.section}
                 onOpenRouting={openRouting}
                 onProbesChanged={() => void reloadTargets()}
-                onSection={section => goTo({ kind: 'settings', section }, 'replace')}
+                onSection={section => goTo({ kind: 'settings', section })}
                 onShowTargetsFrom={agentId => {
                   // The list of that agent's monitors is the Monitors page.
                   setProbeFrom(agentId)
@@ -1769,7 +1844,7 @@ export function Dashboard() {
               ) : targetPage.kind === 'target-new' ? (
                 !targetPage.monitorKind && !targetPage.from && !monitorPreset ? (
                 <KindPicker
-                  onChoose={monitorKind => goTo({ kind: 'target-new', monitorKind, group: targetPage.group })}
+                  onChoose={monitorKind => goTo({ kind: 'target-new', monitorKind, group: targetPage.group }, 'replace')}
                   onClose={closeTargetPage}
                 />
                 ) : (
@@ -1821,6 +1896,13 @@ export function Dashboard() {
               </div>
               <div className={PANE_ACTIONS}>
                 <TimeRangeSelector value={timeRange} onChange={handleTimeRangeChange} />
+                {!readOnly && (
+                  <span className={PANE_ACTION}>
+                    <Button variant="secondary" size="sm" className="w-full" onClick={() => openAddTarget({ group: selectedGroup ?? undefined })}>
+                      Add monitor
+                    </Button>
+                  </span>
+                )}
               </div>
             </header>
 
@@ -1866,6 +1948,7 @@ export function Dashboard() {
                 (groupVocabulary ? `had ${groupVocabulary.lossTitle.toLowerCase()}.` : 'lost packets or failed.')
               }
               onSelectTarget={setSelectedTargetId}
+              menuFor={monitorMenuFor}
               reportError={reportError}
             />
           </motion.div>
@@ -1942,6 +2025,17 @@ export function Dashboard() {
                     </Button>
                   </span>
                 )}
+                {!readOnly && (
+                  <span className={PANE_ACTION}>
+                    <Button variant="secondary" size="sm" className="w-full" onClick={() => openEditTarget(selectedTarget.id)}>
+                      Edit
+                    </Button>
+                  </span>
+                )}
+                <RowMenu
+                  label={`More for ${selectedTarget.name}`}
+                  items={monitorMenuItems(selectedTarget, { ...monitorActions, open: undefined, edit: undefined })}
+                />
               </div>
             </header>
 

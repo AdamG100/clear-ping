@@ -198,9 +198,19 @@ Leave the box empty and nothing is sent. The alert still fires and clears, and
 shows on the Alerts screen and in the count on the Alerts button.
 
 > [!TIP]
-> Use **Send test** on an alert to send a sample message, marked as a test, and
-> find a mistyped URL now rather than during an outage. It changes nothing about
-> the alert's state, and if a service refuses the message it says why.
+> Use **Send test** to send a sample message, marked as a test, and find a
+> mistyped URL now rather than during an outage. The button beside the
+> Notification URLs box tests the URLs as typed, before the alert is saved; the
+> alert's menu in the list tests a saved one. Neither changes the alert's state,
+> and if a service refuses the message it says why.
+
+**Also send when it clears** and **Repeat while it is still firing** apply only
+once the box holds a URL, and are greyed out until then. An alert with no
+notification URL is only shown on the dashboard, and the form says so beside
+its summary.
+
+Where alerts are sent is set here, on each alert. **Settings → Notifications**
+only changes the name and picture Discord and Guilded post them with.
 
 Delivery failures are logged and swallowed: a service that is down must never
 stop the prober from measuring.
@@ -417,6 +427,7 @@ they did. A firing one is still firing and does not announce itself again.
 | `GET /api/alerts/:id/events` | Its history: each fire and clear, with the conditions and probes behind it (`?limit=`) |
 | `DELETE /api/alerts/:id` | Delete one |
 | `POST /api/alerts/:id/test` | Send its notification URLs a test message |
+| `POST /api/alerts/test` | Send a test message to `notifyUrls` as typed, before the alert is saved; `alertId` restores URLs shown redacted |
 | `GET /api/notifications` | The name and picture notifications are posted with: `{ sender: { name, avatarUrl } }` |
 | `PUT /api/notifications` | Change them (an admin); `null` or empty for the service's own |
 

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/security/http';
-import { passwordProblem } from '@/lib/security/secrets';
+import { passwordProblem } from '@/lib/security/credentials';
 import { recordActivity, setPasswordFor } from '@/lib/security/store';
 
 /**

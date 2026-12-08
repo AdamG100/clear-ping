@@ -38,7 +38,8 @@ import { RowDragOverlay } from './drag-overlay'
 import { GroupDialog, type GroupDialogTask } from './group-dialog'
 import { GroupRow, type GroupActions } from './group-row'
 import { DeferredRow } from './deferred-row'
-import { MonitorRow, type MonitorActions } from './monitor-row'
+import { type MonitorActions } from './menu'
+import { MonitorRow } from './monitor-row'
 import { MoveToGroupDialog } from './move-to-group-dialog'
 import { ShareDialog } from './share-dialog'
 import { NEVER_ANSWERED } from './status-pill'
@@ -503,7 +504,7 @@ export function MonitorsPage({
             <span className={PANE_ACTION}>
               <Button type="button" size="sm" className="w-full" onClick={() => onOpenAddTarget()}>
                 <Plus {...ICON} />
-                Create monitor
+                Add monitor
               </Button>
             </span>
           </div>
@@ -538,7 +539,7 @@ export function MonitorsPage({
                 readOnly ? undefined : (
                   <Button type="button" onClick={() => onOpenAddTarget()}>
                     <Plus {...ICON} />
-                    Create monitor
+                    Add monitor
                   </Button>
                 )
               }
@@ -666,7 +667,10 @@ export function MonitorsPage({
                             the air, and otherwise how the group gets filled. */}
                         {/* Not for a group whose monitors are all in the groups inside it: it is not empty, and its header says so. */}
                         {!collapsed && ids.length === 0 && !filtering && (!!drag.active || subgroups(layout, group).length === 0) && (
-                          <div className="flex min-h-12 flex-wrap items-center justify-center gap-x-1 border-t border-border px-3 py-2 text-center text-xs text-muted-foreground">
+                          <div
+                            className="flex min-h-12 flex-wrap items-center gap-x-1 border-t border-border py-2 pr-3 text-xs text-muted-foreground"
+                            style={{ paddingLeft: 48 + (filtering || onlyUngrouped ? 0 : depth * 20 + 20) }}
+                          >
                             {readOnly ? (
                               'Empty'
                             ) : group === UNGROUPED ? (

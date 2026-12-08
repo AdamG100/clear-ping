@@ -12,7 +12,7 @@ import { Tooltip } from '@/components/arc/tooltip/tooltip'
 import { SearchResults } from '@/components/search-results'
 import { alertTitle } from '@/lib/alerts/delivery'
 import { describeRule } from '@/lib/alerts/describe'
-import { serviceNames } from '@/lib/alerts/sentence'
+import { serviceNames, serviceTitles } from '@/lib/alerts/sentence'
 import { formatInZone } from '@/lib/time-zone'
 import { cn } from '@/lib/utils'
 import type { Target } from '@/types/probe'
@@ -56,8 +56,8 @@ const PILL = {
  */
 const ROW_GRID =
   'grid items-center gap-x-3 px-3 @3xl/main:px-4 grid-cols-[minmax(0,1fr)_4.75rem_2.75rem_2rem] ' +
-  '@2xl/main:grid-cols-[5.5rem_minmax(0,1fr)_6rem_minmax(0,9rem)_2.75rem_2rem] ' +
-  '@4xl/main:grid-cols-[5.5rem_minmax(0,1fr)_6rem_minmax(0,11rem)_7rem_2.75rem_2rem]'
+  '@2xl/main:grid-cols-[5.5rem_minmax(0,1fr)_minmax(0,8rem)_minmax(0,9rem)_2.75rem_2rem] ' +
+  '@4xl/main:grid-cols-[5.5rem_minmax(0,1fr)_minmax(0,8rem)_minmax(0,11rem)_7rem_2.75rem_2rem]'
 
 const FROM_2XL = 'hidden @2xl/main:block'
 const FROM_4XL = 'hidden @4xl/main:block'
@@ -134,12 +134,14 @@ export interface AlertActions {
 
 function AlertRow({
   alert,
+  targets,
   busy,
   readOnly,
   actions,
   onAskDelete,
 }: {
   alert: AlertResponse
+  targets: Map<string, Target>
   busy: boolean
   readOnly: boolean
   actions: AlertActions
@@ -148,9 +150,14 @@ function AlertRow({
   const title = alertTitle(alert)
   const standing = standingOf(alert)
   const firing = firingOn(alert).length
-  const services = serviceNames(alert.notifyUrls)
+  const services = serviceTitles(alert.notifyUrls)
   const sentTo = services.length > 0 ? services.join(', ') : 'Shown here only'
   const monitors = plural(alert.targets.length, 'monitor')
+  // One monitor, or one group and nothing else, is named: unnamed alerts on the same condition then tell apart.
+  const groups = (alert.scope ?? []).filter(entry => entry.kind === 'group')
+  const onlyMonitor = alert.targets.length === 1 && groups.length === 0 ? targets.get(alert.targets[0].targetId) : undefined
+  const onlyGroup = alert.targets.length === 0 && groups.length === 1 && (alert.scope ?? []).length === 1 ? groups[0].ref : undefined
+  const coversName = onlyMonitor?.name ?? onlyGroup
   const lastFired = alert.targets.reduce<number | null>((latest, entry) => {
     const at = entry.lastFiredAt ? new Date(entry.lastFiredAt).getTime() : null
     return at !== null && (latest === null || at > latest) ? at : latest
@@ -207,7 +214,9 @@ function AlertRow({
         <p className="truncate text-xs text-muted-foreground @2xl/main:hidden">{monitors}, {sentTo}</p>
       </div>
 
-      <div role="cell" className={cn(FROM_2XL, 'text-sm tabular-nums text-foreground', muted && 'opacity-60')}>{monitors}</div>
+      <div role="cell" className={cn(FROM_2XL, 'truncate text-sm tabular-nums text-foreground', muted && 'opacity-60')} title={coversName ?? undefined}>
+        {coversName ? <Masked text value={coversName} /> : monitors}
+      </div>
       <div role="cell" className={cn(FROM_2XL, 'truncate text-sm text-muted-foreground', muted && 'opacity-60')} title={sentTo}>{sentTo}</div>
       <div role="cell" className={cn(FROM_4XL, 'truncate text-sm tabular-nums text-muted-foreground', muted && 'opacity-60')}>
         {lastFired === null ? 'Never' : <LastCheck at={lastFired} />}
@@ -326,6 +335,7 @@ export function AlertList({
               <AlertRow
                 key={alert.id}
                 alert={alert}
+                targets={targetsById}
                 busy={busyId === alert.id}
                 readOnly={readOnly}
                 actions={actions}

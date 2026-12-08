@@ -22,12 +22,16 @@ interface Notification {
   tone: Tone
   title: string
   detail?: string
+  /** A button on it, such as Open for something just added: pressing it closes the notification. */
+  action?: { label: string; onClick: () => void }
 }
 
 interface Notifier {
   notify: (notification: Notification) => void
   /** Convenience for the common case: report a caught error. */
   reportError: (title: string, error?: unknown) => void
+  /** Close the notification given this id, when what it says is no longer needed. */
+  dismiss: (id: string) => void
 }
 
 export function NotificationsProvider({ children }: { children: ReactNode }) {
@@ -40,11 +44,18 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
 }
 
 export function useToast(): Notifier {
-  const { toast } = useToastStack()
+  const { toast, dismiss } = useToastStack()
 
   const notify = useCallback(
-    ({ id, tone, title, detail }: Notification) => {
-      toast({ id, type: tone, title, description: detail, duration: tone === 'error' ? Infinity : undefined })
+    ({ id, tone, title, detail, action }: Notification) => {
+      toast({
+        id,
+        type: tone,
+        title,
+        description: detail,
+        duration: tone === 'error' ? Infinity : undefined,
+        action: action ? { label: action.label, onClick: () => action.onClick() } : undefined,
+      })
     },
     [toast]
   )
@@ -58,5 +69,5 @@ export function useToast(): Notifier {
     [notify]
   )
 
-  return useMemo(() => ({ notify, reportError }), [notify, reportError])
+  return useMemo(() => ({ notify, reportError, dismiss: (id: string) => dismiss(id) }), [notify, reportError, dismiss])
 }

@@ -123,7 +123,10 @@ export function TabsContent({ className, value, forceMount, children, ...props }
     const release = () => { node.style.height = ""; node.style.overflow = ""; };
     if (from !== null && Math.abs(from - to) > 1 && !reduced) {
       if (to > from) node.style.overflow = "clip";
-      controls = animate(node, { height: [from, to] }, { ...motionTokens.spring.smooth, onComplete: release });
+      // A number animated and written by hand, not `animate(node, { height })`: that leaves a height value on the
+      // element, which motion puts back on every later render, so a panel whose content grows afterwards stays short.
+      node.style.height = `${from}px`;
+      controls = animate(from, to, { ...motionTokens.spring.smooth, onUpdate: height => { node.style.height = `${height}px`; }, onComplete: release });
     }
     panelHeightRef.current = controls && from !== null ? from : to;
     const observer = new ResizeObserver(() => { panelHeightRef.current = node.offsetHeight; });

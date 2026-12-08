@@ -18,6 +18,11 @@ Monitors › a group › a monitor, Settings › a section, Alerts › New alert
 one but the last takes you back there. On a phone they are a way back to the
 parent and the page.
 
+Every page has an address of its own, so any of them can be bookmarked,
+shared or reloaded: a monitor is at `/monitors/` and its id, a group's chart at
+`/groups/` and the group's name, and the browser's Back and Forward buttons
+move between them.
+
 ## The quick switcher
 
 ![The quick switcher, offering the places opened last](screenshots/quick-switcher.jpg)
