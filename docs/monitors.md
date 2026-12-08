@@ -8,15 +8,13 @@ kind of check measures is in [automatic-probing.md](automatic-probing.md).
 
 ## Adding one
 
-![The add monitor page, in numbered sections](screenshots/add-target.jpg)
-
 **Create monitor** (top right of **Monitors** in the sidebar, or in the quick switcher) first asks what you
 want to monitor, with a card for each kind: **Website**, **API**, **Cron job**,
 **SSL certificate**, **Domain expiry**, **Port**, **Ping**, **DNS**, **ARP** and
 **Game server**. Each card has the same icon in the Monitors list and the quick
-switcher. Choosing one opens the add monitor page with that kind already set, so
-pasting an address does not change it; the kind can still be changed in the
-**Check** section. Duplicating a monitor goes straight to the form. The page's
+switcher. Choosing one opens the add monitor page with that kind already set and
+shown as one line with a **Change** link back to the cards, so pasting an address
+does not change it. A cron job has no address: the page gives it a URL to call. Duplicating a monitor goes straight to the form. The page's
 sections are numbered in the order the questions come up:
 
 1. **Address.** A hostname, an IP address, `host:port` or a whole URL. The
@@ -176,7 +174,8 @@ Click a monitor on the Monitors page to open it.
   7, 30 or 90 days. Drag across a chart to zoom in on part of it.
 - **Measure now** takes a reading straight away, from the probe in view (or
   from every probe while they are being compared), without waiting for the
-  interval.
+  interval. A cron job has no button, as it is heard and not measured, and a
+  domain is looked up at most once a minute.
 - **The cards**: median latency, packet loss and jitter over the period, and
   how long ago the last reading was.
 - **The chart**: each reading's median as a line, with the spread of its

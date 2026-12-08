@@ -10,6 +10,8 @@ import { probeIdsOf, sameProbes } from '@/lib/targets/probes'
 import { Alert } from '@/components/arc/alert/alert'
 import { Badge } from '@/components/arc/badge/badge'
 import { Button } from '@/components/arc/button/button'
+import { MONITOR_KIND_INFO, type MonitorKind } from '@/lib/targets/kinds'
+import { KIND_ICON } from '../monitors/kind-icon'
 import { Dialog, DialogContent } from '@/components/arc/dialog/dialog'
 import { Input } from '@/components/arc/input/input'
 import { RadioCards } from '@/components/arc/radio-cards/radio-cards'
@@ -192,6 +194,24 @@ function ProbeMethodPicker({
   )
 }
 
+/** The kind chosen on the Create monitor page, in a line: its icon and name, and a way back to the cards. */
+function ChosenKind({ kind, onChange }: { kind: MonitorKind; onChange?: () => void }) {
+  const Icon = KIND_ICON[kind]
+  return (
+    <div className="flex items-center gap-3 rounded-2xl border border-border bg-background px-4 py-3">
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-surface text-foreground">
+        <Icon size={16} strokeWidth={1.75} aria-hidden />
+      </span>
+      <span className="min-w-0 flex-1 font-medium text-foreground">{MONITOR_KIND_INFO[kind].title}</span>
+      {onChange && (
+        <Button type="button" variant="ghost" size="sm" onClick={onChange}>
+          Change
+        </Button>
+      )}
+    </div>
+  )
+}
+
 /** What the current address, probe and settings add up to, in a sentence. */
 function ProbeSummary({
   host,
@@ -241,10 +261,13 @@ function ProbeConfigFields({
   attempted,
   onChange,
   onPortBlur,
+  madeAsFixed = false,
 }: {
   idPrefix: string
   probeType: ProbeType
   host: string
+  /** The Create monitor page already asked whether this is a website or an API. */
+  madeAsFixed?: boolean
   /** Which of a name's two kinds of address a DNS lookup asks for. */
   ipVersion: IpVersion
   draft: ConfigDraft
@@ -464,7 +487,7 @@ function ProbeConfigFields({
             onChange={e => onChange({ keyword: e.target.value })}
           />
         </div>
-        <SegmentedField
+        {!madeAsFixed && <SegmentedField
           label="Made as"
           value={draft.api ? 'api' : 'website'}
           onValueChange={value => onChange({ api: value === 'api' })}
@@ -472,7 +495,7 @@ function ProbeConfigFields({
             { value: 'website', label: 'Web page' },
             { value: 'api', label: 'API' },
           ]}
-        />
+        />}
         {draft.api && (
           <RequestFields
             idPrefix={idPrefix}
@@ -723,6 +746,9 @@ export interface TargetFormProps {
   localProbeName?: string
   /** The kind was picked before the form opened, so pasting an address must not change it. */
   kindChosen?: boolean
+  /** The kind picked on the Create monitor page: shown as one line with a way back, in place of every method. */
+  kind?: MonitorKind
+  onChangeKind?: () => void
 }
 
 type RequiredField = 'address' | 'port'
@@ -773,7 +799,7 @@ function FormSection({ number, tone, title, hint, children }: {
  * schedule, which already hold a sensible answer. Only the first has to be
  * answered, so an address and Enter is a whole target.
  */
-export function TargetForm({ idPrefix, initial, availableGroups, submitLabel, onSubmit, onCancel, probeAgents = [], localProbeName = DEFAULT_LOCAL_PROBE_NAME, kindChosen = false }: TargetFormProps) {
+export function TargetForm({ idPrefix, initial, availableGroups, submitLabel, onSubmit, onCancel, probeAgents = [], localProbeName = DEFAULT_LOCAL_PROBE_NAME, kindChosen = false, kind, onChangeKind }: TargetFormProps) {
   const initialGroupIsNew = !!initial.group && !availableGroups.includes(initial.group)
   const [probes, setProbes] = useState<ProbeId[]>(initial.probes)
   const summaries = probeSummaries(probeAgents, localProbeName)
@@ -948,11 +974,15 @@ export function TargetForm({ idPrefix, initial, availableGroups, submitLabel, on
   const methodSection = (
     <fieldset className="space-y-3">
       <legend className="sr-only">How should it be checked?</legend>
-      <ProbeMethodPicker
-        value={probeType}
-        suggested={suggested}
-        onChange={value => { setProbeType(value); setProbeChosen(true); setSuggested(null) }}
-      />
+      {kind ? (
+        <ChosenKind kind={kind} onChange={onChangeKind} />
+      ) : (
+        <ProbeMethodPicker
+          value={probeType}
+          suggested={suggested}
+          onChange={value => { setProbeType(value); setProbeChosen(true); setSuggested(null) }}
+        />
+      )}
       {/* Every method has a setting of its own, ping its packet count. */}
       <div className="space-y-4 rounded-2xl border border-border bg-background p-4">
         <ProbeConfigFields
@@ -961,6 +991,7 @@ export function TargetForm({ idPrefix, initial, availableGroups, submitLabel, on
           host={host}
           ipVersion={isDomain ? ipVersion : 'auto'}
           draft={draft}
+          madeAsFixed={!!kind}
           portError={shown('port') ?? undefined}
           attempted={attempted}
           onChange={changes => setDraft(current => ({ ...current, ...changes }))}

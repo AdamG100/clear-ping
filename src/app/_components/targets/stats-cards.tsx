@@ -353,6 +353,8 @@ function StatCard({ title, icon, main, mainLabel, visual, figures, trend, trendV
  * shape or the page jumps when the figures arrive.
  */
 export const STAT_GRID = "grid gap-4 @2xl/main:grid-cols-2 @2xl/main:gap-6 @5xl/main:grid-cols-3"
+/** Two cards, where there is no jitter to show. */
+export const STAT_GRID_PAIR = "grid gap-4 @2xl/main:grid-cols-2 @2xl/main:gap-6"
 /** The first of the three, which spans both columns while there are only two. */
 export const STAT_GRID_LEAD = "@2xl/main:col-span-2 @5xl/main:col-span-1"
 
@@ -509,10 +511,10 @@ export default function StatsCards({
     // One card to a row on a phone, three abreast where each still has room
     // for its figures. Between the two, the latency card takes a row to itself
     // and the other two share the next: three in two columns leaves a hole.
-    <div className={cn(STAT_GRID, quiet && "grayscale")}>
+    <div className={cn(vocabulary.noJitter ? STAT_GRID_PAIR : STAT_GRID, quiet && "grayscale")}>
       {/* The headline is a true median: one slow reply must not move it. */}
       <StatCard
-        className={STAT_GRID_LEAD}
+        className={vocabulary.noJitter ? undefined : STAT_GRID_LEAD}
         title={vocabulary.latencyTitle}
         icon={<Gauge size={20} strokeWidth={1.75} />}
         main={{ value: hasData ? medianLatency : null, suffix: " ms", decimals: 1 }}
@@ -568,7 +570,7 @@ export default function StatsCards({
         ]}
       />
 
-      <StatCard
+      {!vocabulary.noJitter && <StatCard
         title="Jitter"
         icon={<Zap size={20} strokeWidth={1.75} />}
         main={{ value: hasData ? jitter : null, suffix: " ms", decimals: 1 }}
@@ -598,7 +600,7 @@ export default function StatsCards({
           { label: "Usually", value: usual(statistics?.jitterP10, statistics?.jitterP90), spin: spinUsual(statistics?.jitterP10, statistics?.jitterP90) },
           { label: "Latest", value: ms(current.jitter), spin: spinMs(current.jitter), variant: current.jitter === null || current.jitter <= 50 ? "default" : current.jitter <= 100 ? "warning" : "danger" },
         ]}
-      />
+      />}
     </div>
   )
 }

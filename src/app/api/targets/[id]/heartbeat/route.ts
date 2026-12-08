@@ -27,7 +27,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     if (!(await editor(request))) return NextResponse.json({ error: 'Only someone who may change the monitor can see its URL' }, { status: 403 });
 
     const heartbeat = await getHeartbeat(id);
-    return NextResponse.json({ token: heartbeat.token }, { headers: NO_STORE });
+    return NextResponse.json({ token: heartbeat.token, lastPingAt: heartbeat.lastPingAt }, { headers: NO_STORE });
   } catch (error) {
     console.error('Error reading a cron job URL:', error);
     return NextResponse.json({ error: 'Failed to read the cron job URL' }, { status: 500 });

@@ -166,7 +166,7 @@ export function RequestFields({
             style={{ fontFamily: 'var(--font-plex-mono), ui-monospace, monospace' }}
           />
           <p className="text-xs leading-relaxed text-muted-foreground">
-            The body is shown and shared with the monitor. Put credentials in a header, not here.
+            The body is stored and shown as written, and goes into exports and shares with the monitor. Put credentials in a header, which is kept apart and hidden, not here.
           </p>
         </fieldset>
       )}

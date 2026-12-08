@@ -7,6 +7,7 @@ import { CodeBlock } from '@/components/arc/code-block/code-block'
 import { ConfirmMorph } from '@/components/arc/confirm-morph/confirm-morph'
 import { CopyButton } from '@/components/arc/copy-button/copy-button'
 import { formatDuration } from '@/lib/heartbeat/timing'
+import { relativeTime } from '@/lib/targets/monitor-state'
 import type { Target } from '@/types/probe'
 
 /**
@@ -24,8 +25,10 @@ function cronSchedule(period: number): string {
   return '0 3 * * 0'
 }
 
-export function CronJobPanel({ target }: { target: Pick<Target, 'id' | 'name' | 'probeConfig'> }) {
+export function CronJobPanel({ target }: { target: Pick<Target, 'id' | 'name' | 'probeConfig' | 'lastCheck'> }) {
   const [token, setToken] = useState<string | null>(null)
+  // When the job last called, or null while it never has.
+  const [lastPingAt, setLastPingAt] = useState<number | null | undefined>(undefined)
   const [problem, setProblem] = useState<string | null>(null)
   const [origin, setOrigin] = useState('')
 
@@ -36,10 +39,11 @@ export function CronJobPanel({ target }: { target: Pick<Target, 'id' | 'name' | 
       try {
         const response = await fetch(`/api/targets/${target.id}/heartbeat`, { cache: 'no-store' })
         if (!response.ok) throw new Error(((await response.json().catch(() => null)) as { error?: string } | null)?.error ?? 'The URL could not be loaded')
-        const found = (await response.json()) as { token: string }
+        const found = (await response.json()) as { token: string; lastPingAt: number | null }
         if (!current) return
         setOrigin(window.location.origin)
         setToken(found.token)
+        setLastPingAt(found.lastPingAt)
         setProblem(null)
       } catch (error) {
         if (!current) return
@@ -48,7 +52,8 @@ export function CronJobPanel({ target }: { target: Pick<Target, 'id' | 'name' | 
       }
     })()
     return () => { current = false }
-  }, [target.id])
+    // Again when a reading arrives, so "waiting" gives way to the first call.
+  }, [target.id, target.lastCheck])
 
   const renew = async () => {
     const response = await fetch(`/api/targets/${target.id}/heartbeat`, { method: 'POST' })
@@ -63,7 +68,11 @@ export function CronJobPanel({ target }: { target: Pick<Target, 'id' | 'name' | 
   return (
     <section className="space-y-4 rounded-xl border border-border bg-card p-4 @2xl/main:p-5" aria-label="The cron job's URL">
       <div>
-        <h2 className="text-sm font-medium text-foreground">The cron job&apos;s URL</h2>
+        <h2 className="text-sm font-medium text-foreground">
+          The cron job&apos;s URL
+          {lastPingAt === null && <span className="ml-2 font-normal text-muted-foreground">Waiting for the first call</span>}
+          {typeof lastPingAt === 'number' && <span className="ml-2 font-normal text-muted-foreground">Last called {relativeTime(lastPingAt)}</span>}
+        </h2>
         <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
           Have the job call this each time it runs. It expects a call every {formatDuration(period)}; one that does not come is a down reading.
           Anyone with the URL can report in for this monitor, so keep it out of anything public.

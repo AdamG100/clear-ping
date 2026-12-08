@@ -20,6 +20,8 @@ export interface ProbeVocabulary {
   lossTitle: string
   lossLabel: string
   jitterLabel: string
+  /** True where there is no variation to speak of (a domain is not timed, a job is not run by ClearPing), so the Jitter card is left out. */
+  noJitter?: boolean
   chartTitle: string
   /** Shown in the loss lane when nothing was lost. */
   noLoss: string
@@ -97,6 +99,7 @@ const VOCABULARY: Record<ProbeType, ProbeVocabulary> = {
     lossTitle: 'Failed Checks',
     lossLabel: 'Average share of checks where the domain was not registered, or had run out',
     jitterLabel: 'Domains are not timed',
+    noJitter: true,
     chartTitle: 'Registration checks',
     noLoss: 'No failed checks in this window',
     unit: 'checks',
@@ -121,6 +124,7 @@ const VOCABULARY: Record<ProbeType, ProbeVocabulary> = {
     lossTitle: 'Missed runs',
     lossLabel: 'Average share of expected runs that never reported in, or reported a failure',
     jitterLabel: 'Variation between runs',
+    noJitter: true,
     chartTitle: 'Runs',
     noLoss: 'No missed runs in this window',
     unit: 'runs',
