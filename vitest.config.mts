@@ -7,7 +7,7 @@ const root = path.dirname(fileURLToPath(import.meta.url))
 export default defineConfig({
   test: {
     environment: 'node',
-    include: ['src/**/*.test.ts', 'probe-agent/**/*.test.ts', 'scripts/**/*.test.ts'],
+    include: ['src/**/*.test.{ts,tsx}', 'probe-agent/**/*.test.ts', 'scripts/**/*.test.ts'],
   },
   resolve: {
     // Mirrors tsconfig paths.

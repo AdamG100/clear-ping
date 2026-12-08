@@ -20,6 +20,8 @@ parent and the page.
 
 ## The quick switcher
 
+![The quick switcher, offering the places opened last](screenshots/quick-switcher.jpg)
+
 Press Ctrl K (⌘ K on a Mac), or the search button at the top of the sidebar or
 the phone's top bar, and type a few letters of a page, a Settings section, a
 monitor (by name or address), a group, or an action: create a monitor, a group

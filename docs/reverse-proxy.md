@@ -12,8 +12,9 @@ does; this page has the ones people use most:
 - [Cloudflare Tunnel](#cloudflare-tunnel): no port opened on your router.
 - [Tailscale](#tailscale): only your own devices can reach it.
 
-Whichever you use, turn sign-in on first (Settings → Access → **Require
-sign-in**), unless the proxy itself only lets you in.
+> [!IMPORTANT]
+> Whichever you use, turn sign-in on first (Settings → Access → **Require
+> sign-in**), unless the proxy itself only lets you in.
 
 ## What ClearPing needs from any proxy
 
@@ -98,8 +99,11 @@ server {
 }
 ```
 
-`proxy_set_header X-Forwarded-Proto $scheme` is the line most often missing:
-without it ClearPing thinks every request came over plain HTTP. Set
+> [!NOTE]
+> `proxy_set_header X-Forwarded-Proto $scheme` is the line most often missing:
+> without it ClearPing thinks every request came over plain HTTP.
+
+Set
 `CLEARPING_ALLOWED_HOSTS=ping.example.com` and `CLEARPING_TRUST_PROXY=1` on the
 container.
 
@@ -171,8 +175,9 @@ services:
       TUNNEL_TOKEN: paste-the-tunnel-token-here
 ```
 
-To keep the dashboard to yourself, add a Cloudflare Access application for the
-hostname as well; ClearPing's own sign-in still applies behind it.
+> [!TIP]
+> To keep the dashboard to yourself, add a Cloudflare Access application for the
+> hostname as well; ClearPing's own sign-in still applies behind it.
 
 ## Tailscale
 

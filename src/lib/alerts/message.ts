@@ -3,7 +3,9 @@ import { ALERT_METRIC_LABELS, type AlertEvent, type AlertMetric } from '@/types/
 import { groupLabel } from '@/lib/targets/group-path';
 import { displayTimeZone, formatMoment } from '@/lib/time-zone';
 import { alertTitle, describeCondition } from './delivery';
-import { describePolicy, policyOf } from './rules';
+import { customMessage } from './actions';
+import { conditionsOf, describePolicy, policyOf } from './rules';
+import { renderTemplate, type TemplateValues } from './template';
 
 /**
  * What a notification says, worded once for every service there is.
@@ -45,6 +47,11 @@ export interface NotificationOptions {
   /** The zone to say when it happened in; the one ClearPing shows times in if left out. */
   zone?: string;
 }
+
+const SEVERITY_WORDS = { info: 'Info', warning: 'Warning', critical: 'Critical' } as const;
+
+/** What a repeat or an escalation says before the headline. */
+const FOLLOW_UP_PREFIX = { repeat: 'Still firing: ', escalation: 'Escalated: ' } as const;
 
 // Apprise's own limit for a title, on a service that sets none of its own.
 const TITLE_MAX = 250;
@@ -148,6 +155,8 @@ function formatObserved(metric: AlertMetric, observed: number | null): string {
 
 /** What the reading says now, where that is worth a line: a number, or a monitor answering again. */
 function now(event: AlertEvent): string | null {
+  // A reminder is sent without a fresh reading.
+  if (event.followUp && event.observed === null) return null;
   // "No reply" says less than the likely cause, which a monitor that is down always has a line for.
   if (event.metric === 'unreachable' && event.transition === 'firing') return null;
   return formatObserved(event.metric, event.observed);
@@ -158,6 +167,12 @@ function headline(event: AlertEvent): string {
   switch (event.metric) {
     case 'unreachable':
       return `${event.targetName} is not responding`;
+    case 'cronMissed':
+      return `${event.targetName} missed a run`;
+    case 'httpStatus':
+      return `${event.targetName}: ${describeCondition({ metric: event.metric, threshold: event.threshold, operator: conditionsOf(event.rule)[0]?.operator }).toLowerCase()}`;
+    case 'players':
+      return `${event.targetName}: ${describeCondition({ metric: event.metric, threshold: event.threshold, operator: conditionsOf(event.rule)[0]?.operator }).toLowerCase()}`;
     case 'certExpiry':
       return `${event.targetName}: certificate is about to expire`;
     case 'domainExpiry':
@@ -173,6 +188,11 @@ function headlineForMany(event: AlertEvent, count: number): string {
   switch (event.metric) {
     case 'unreachable':
       return `${monitors} are not responding`;
+    case 'cronMissed':
+      return `${monitors} missed a run`;
+    case 'httpStatus':
+    case 'players':
+      return `${describeCondition({ metric: event.metric, threshold: event.threshold, operator: conditionsOf(event.rule)[0]?.operator })} on ${monitors}`;
     case 'certExpiry':
       return `Certificates are about to expire on ${monitors}`;
     case 'domainExpiry':
@@ -184,7 +204,7 @@ function headlineForMany(event: AlertEvent, count: number): string {
 
 /** The condition, and for how long it has held or been clear, as its two parts. */
 function explanation(event: AlertEvent): { condition: string; rest: string } {
-  const condition = describeCondition(event.rule);
+  const condition = describeCondition(conditionsOf(event.rule)[0]);
   const readings = event.rule.consecutiveProbes;
   if (event.transition === 'firing') {
     return { condition, rest: readings === 1 ? ' on the latest reading.' : ` for ${readings} readings in a row.` };
@@ -211,7 +231,7 @@ const listItems = (items: Array<[string, string | null | undefined]>) =>
 
 function single(event: AlertEvent, options: NotificationOptions): AlertNotification {
   const { condition, rest } = explanation(event);
-  const title = `${options.test ? 'Test: ' : ''}${headline(event)}`;
+  const title = `${options.test ? 'Test: ' : ''}${event.followUp ? FOLLOW_UP_PREFIX[event.followUp] : ''}${headline(event)}`;
   const zone = options.zone ?? displayTimeZone();
   const probes = probesOf(event);
   const conditions = conditionLines(event);
@@ -226,6 +246,7 @@ function single(event: AlertEvent, options: NotificationOptions): AlertNotificat
       ['Measured by', measuredBy(event)],
       ['Group', event.targetGroup ? groupLabel(event.targetGroup) : null],
       ['Alert', alertTitle(event.rule)],
+      ['Severity', event.rule.severity ? SEVERITY_WORDS[event.rule.severity] : null],
       ['Conditions', conditions.join('; ')],
       // A chat shows when a message arrived, not when the probe saw the
       // trouble; with its offset, as a message is read in whatever zone its
@@ -240,6 +261,7 @@ function single(event: AlertEvent, options: NotificationOptions): AlertNotificat
     { name: 'Measured by', value: md(measuredBy(event) ?? ''), inline: true },
     { name: 'Group', value: event.targetGroup ? md(groupLabel(event.targetGroup)) : '', inline: true },
     { name: 'Alert', value: md(alertTitle(event.rule)), inline: true },
+    { name: 'Severity', value: event.rule.severity ? SEVERITY_WORDS[event.rule.severity] : '', inline: true },
     { name: 'Conditions', value: conditions.map(md).join('\n') },
     { name: `Probes: ${probeSummary(event)}`, value: probes.length > 0 ? probeLines(event, md).join('\n') : '' },
   ];
@@ -255,7 +277,7 @@ function single(event: AlertEvent, options: NotificationOptions): AlertNotificat
 function many(events: AlertEvent[], options: NotificationOptions): AlertNotification {
   const [first] = events;
   const { condition, rest } = explanation(first);
-  const title = `${options.test ? 'Test: ' : ''}${headlineForMany(first, events.length)}`;
+  const title = `${options.test ? 'Test: ' : ''}${first.followUp ? FOLLOW_UP_PREFIX[first.followUp] : ''}${headlineForMany(first, events.length)}`;
   const at = new Date(Math.min(...events.map(event => event.at.getTime())));
   const shown = events.slice(0, MONITORS_SHOWN);
   const more = events.length - shown.length;
@@ -274,12 +296,13 @@ function many(events: AlertEvent[], options: NotificationOptions): AlertNotifica
     `<p><b>${html(condition)}</b>${rest}</p>` +
     shown.map(event => `<p><b>${html(event.targetName)}</b><br>${lines(event, html, html).join('<br>')}</p>`).join('') +
     (more > 0 ? `<p>And ${plural(more, 'more monitor')}.</p>` : '') +
-    `<ul>${listItems([['Alert', alertTitle(first.rule)], ['When', formatMoment(at, options.zone ?? displayTimeZone())]])}</ul>`;
+    `<ul>${listItems([['Alert', alertTitle(first.rule)], ['Severity', first.rule.severity ? SEVERITY_WORDS[first.rule.severity] : null], ['When', formatMoment(at, options.zone ?? displayTimeZone())]])}</ul>`;
 
   const fields: NotificationCard['fields'] = [
     ...shown.map(event => ({ name: defuse(event.targetName), value: lines(event, md, code).join('\n') })),
     ...(more > 0 ? [{ name: 'And more', value: `${plural(more, 'more monitor')}` }] : []),
     { name: 'Alert', value: md(alertTitle(first.rule)), inline: true },
+    { name: 'Severity', value: first.rule.severity ? SEVERITY_WORDS[first.rule.severity] : '', inline: true },
   ];
 
   return {
@@ -298,7 +321,40 @@ function many(events: AlertEvent[], options: NotificationOptions): AlertNotifica
 export function alertNotification(events: AlertEvent[], options: NotificationOptions = {}): AlertNotification {
   if (events.length === 0) throw new Error('A notification needs at least one event');
   const sorted = [...events].sort((a, b) => a.targetName.localeCompare(b.targetName));
-  return sorted.length === 1 ? single(sorted[0], options) : many(sorted, options);
+  const standard = sorted.length === 1 ? single(sorted[0], options) : many(sorted, options);
+  return withCustomMessage(standard, sorted, options);
+}
+
+/** What each placeholder of a custom message stands for, for these events. */
+export function templateValues(events: AlertEvent[], options: NotificationOptions = {}): TemplateValues {
+  const [first] = events;
+  const at = new Date(Math.min(...events.map(event => event.at.getTime())));
+  return {
+    monitor: events.map(event => event.targetName).join(', '),
+    group: first.targetGroup ? groupLabel(first.targetGroup) : '',
+    condition: explanation(first).condition,
+    value: formatObserved(first.metric, first.observed),
+    probes: probesOf(first).length > 0 ? probeSummary(first) : '',
+    since: formatMoment(at, options.zone ?? displayTimeZone()),
+    state: first.transition === 'firing' ? 'firing' : 'cleared',
+  };
+}
+
+/** The alert's own title and body in place of the standard ones, when it has them. */
+function withCustomMessage(standard: AlertNotification, events: AlertEvent[], options: NotificationOptions): AlertNotification {
+  const custom = customMessage(events[0].rule);
+  if (!custom) return standard;
+  const values = templateValues(events, options);
+  const test = options.test ? 'Test: ' : '';
+  const title = custom.title ? clip(defuse(`${test}${renderTemplate(custom.title, values)}`), TITLE_MAX) : standard.title;
+  if (!custom.body) return { ...standard, title, ...(standard.card ? { card: { ...standard.card, title: clip(title, CARD_TITLE_MAX) } } : {}) };
+  const text = renderTemplate(custom.body, values);
+  return {
+    ...standard,
+    title,
+    body: `<p>${html(text).replace(/\n/g, '<br>')}</p>`,
+    card: card(title, md(text), [], events[0].at),
+  };
 }
 
 /** What to send for an alert firing or clearing on one monitor. */

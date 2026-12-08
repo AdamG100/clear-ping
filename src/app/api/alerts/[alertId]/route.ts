@@ -3,7 +3,8 @@ import { deleteAlert, getAlert, parseAlertInput, updateAlert } from '@/lib/alert
 import { trimAlertTraces } from '@/lib/traceroute/store';
 import { checkNotifyUrls } from '@/lib/alerts/apprise';
 import { initializeServer } from '@/lib/init';
-import { alertAsShown, restoreRedacted } from '@/lib/alerts/delivery';
+import { allUrlsOf, legacyFieldsOf } from '@/lib/alerts/actions';
+import { alertAsShown, mapActionUrls, restoreRedacted } from '@/lib/alerts/delivery';
 import { actorFor, mayChange } from '@/lib/security/access';
 import { recordActivity } from '@/lib/security/store';
 import { eitherNames } from '@/lib/targets/monitor-names';
@@ -26,12 +27,20 @@ async function handlePATCH(request: NextRequest, { params }: { params: Promise<{
     }
 
     // The page may only have been shown them redacted (see GET /api/alerts).
-    if (parsed.input.notifyUrls) {
+    if (parsed.input.notifyUrls || parsed.input.actions) {
       const existing = await getAlert(alertId);
-      if (existing) parsed.input.notifyUrls = restoreRedacted(parsed.input.notifyUrls, existing.notifyUrls);
+      if (existing) {
+        const known = [...new Set([...existing.notifyUrls, ...allUrlsOf(existing.actions ?? [])])];
+        if (parsed.input.actions) {
+          parsed.input.actions = mapActionUrls(parsed.input.actions, url => restoreRedacted([url], known)[0]);
+          Object.assign(parsed.input, legacyFieldsOf(parsed.input.actions));
+        } else if (parsed.input.notifyUrls) {
+          parsed.input.notifyUrls = restoreRedacted(parsed.input.notifyUrls, known);
+        }
+      }
     }
 
-    const usable = await checkNotifyUrls(parsed.input.notifyUrls ?? []);
+    const usable = await checkNotifyUrls([...new Set([...(parsed.input.notifyUrls ?? []), ...allUrlsOf(parsed.input.actions ?? [])])]);
     if (!usable.ok) return NextResponse.json({ error: usable.detail }, { status: 400 });
 
     const alert = await updateAlert(alertId, parsed.input);

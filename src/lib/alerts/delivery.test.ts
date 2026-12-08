@@ -78,7 +78,7 @@ describe('describing an alert', () => {
   it('words each kind of condition', () => {
     expect(describeCondition({ metric: 'unreachable', threshold: 0 })).toBe('Stops responding')
     expect(describeCondition({ metric: 'packetLoss', threshold: 5 })).toBe('Packet loss above 5%')
-    expect(describeCondition({ metric: 'latency', threshold: 200 })).toBe('Latency above 200ms')
+    expect(describeCondition({ metric: 'latency', threshold: 200 })).toBe('Latency above 200 ms')
     expect(describeCondition({ metric: 'certExpiry', threshold: 14 })).toBe('Certificate expires within 14 days')
     expect(describeCondition({ metric: 'domainExpiry', threshold: 30 })).toBe('Domain expires within 30 days')
   })

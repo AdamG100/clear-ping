@@ -32,14 +32,18 @@ it too. Single sign-on on its own leaves the question up: the dashboard and
 the API stay open until sign-in is required. With `CLEARPING_AUTH=off` the
 question stays away, because that is how you get back in.
 
-Changing anything under Settings always takes being signed in, even while
-sign-in is off for the dashboard. Otherwise anyone who could open the page could
-make themselves a key. A key can never change these settings.
+> [!NOTE]
+> Changing anything under Settings always takes being signed in, even while
+> sign-in is off for the dashboard. Otherwise anyone who could open the page could
+> make themselves a key. A key can never change these settings.
 
 ## Before anyone can reach it
 
-Sign-in is off until it is turned on, so a new install is open to whoever
-reaches it. These close what that leaves:
+> [!WARNING]
+> Sign-in is off until it is turned on, so a new install is open to whoever
+> reaches it.
+
+These close what that leaves:
 
 - **The first account asks for a setup code.** Made at start-up and written to
   the server's log (`docker logs clearping`), or `CLEARPING_SETUP_CODE` if you
@@ -269,10 +273,13 @@ in with a password must have:
 and whose accounts: **editors and viewers**, or **everyone, admins too**.
 An account without what is required is sent to a page that asks for it the
 next time it opens ClearPing, and until it has added it, the dashboard and API
-answer it with nothing else. Nobody can remove a factor they are required to
-have, and an admin cannot require of everyone something their own account does
-not have yet: that is how an admin would lock themselves out. If it happens
-anyway, `CLEARPING_AUTH=off` (below) lifts the requirement while it is set.
+answer it with nothing else.
+
+> [!CAUTION]
+> Nobody can remove a factor they are required to
+> have, and an admin cannot require of everyone something their own account does
+> not have yet: that is how an admin would lock themselves out. If it happens
+> anyway, `CLEARPING_AUTH=off` (below) lifts the requirement while it is set.
 
 What is required is asked for at every sign-in, not only checked to exist:
 
@@ -469,8 +476,11 @@ with `CLEARPING_AUTH=off`:
 docker run … -e CLEARPING_AUTH=off ghcr.io/adamg100/clear-ping:latest
 ```
 
-While it is set, sign-in is not asked for, whatever the switch says, and the
-sign-in page offers to make a new account. Make one, sign in, change what needs
+> [!WARNING]
+> While it is set, sign-in is not asked for, whatever the switch says, and the
+> sign-in page offers to make a new account.
+
+Make one, sign in, change what needs
 changing (remove the old account, or change its password from that account),
 then remove the variable and restart. Nothing is deleted along the way.
 

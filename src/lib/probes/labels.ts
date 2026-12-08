@@ -158,6 +158,7 @@ const VOCABULARY: Record<ProbeType, ProbeVocabulary> = {
     lossTitle: 'Failed Checks',
     lossLabel: 'Average share of checks where the certificate was bad or could not be read',
     jitterLabel: 'Variation between consecutive handshakes',
+    noJitter: true,
     outcomes: checkOutcomes,
     chartTitle: 'Handshake time & failed checks',
     noLoss: 'No failed checks in this window',

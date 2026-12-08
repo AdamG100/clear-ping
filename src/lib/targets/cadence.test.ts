@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hasOwnCadence, readingEvery, runsHereOnly } from './cadence'
+import { hasOwnCadence, rangeFor, readingEvery, runsHereOnly } from './cadence'
 
 describe('readingEvery', () => {
   it('is what was chosen for a kind that is probed on a schedule', () => {
@@ -29,5 +29,24 @@ describe('kinds with their own pace and place', () => {
     expect(runsHereOnly('heartbeat')).toBe(true)
     expect(runsHereOnly('domainExpiry')).toBe(true)
     expect(runsHereOnly('ping')).toBe(false)
+  })
+})
+
+describe('rangeFor', () => {
+  it('keeps the range chosen when the monitor has readings enough for it', () => {
+    expect(rangeFor('ping', {}, 60, '1h')).toBe('1h')
+    expect(rangeFor('http', {}, 300, '6h')).toBe('6h')
+  })
+
+  it('widens it to hold a few readings of a slow monitor', () => {
+    expect(rangeFor('heartbeat', { period: 86_400 }, 3600, '1h')).toBe('7d')
+    expect(rangeFor('heartbeat', { period: 3600 }, 3600, '1h')).toBe('3h')
+    expect(rangeFor('heartbeat', { period: 3600 }, 3600, '24h')).toBe('24h')
+    expect(rangeFor('ssl', {}, 3600, '1h')).toBe('3h')
+  })
+
+  it('is always the last 30 days for a domain', () => {
+    expect(rangeFor('domainExpiry', {}, 43_200, '1h')).toBe('30d')
+    expect(rangeFor('domainExpiry', {}, 43_200, '90d')).toBe('30d')
   })
 })

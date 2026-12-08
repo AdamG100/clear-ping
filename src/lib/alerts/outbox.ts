@@ -1,4 +1,7 @@
 import type { AlertEvent } from '@/types/probe';
+import { displayTimeZone } from '@/lib/time-zone';
+import { urlsForTransition } from './actions';
+import { inQuietHours } from './quiet';
 import { deliverAlerts, withProbesNow } from './store';
 
 /**
@@ -17,6 +20,8 @@ import { deliverAlerts, withProbesNow } from './store';
 export const GROUP_WINDOW_MS = 20_000;
 
 interface Batch {
+  /** Where it goes: the URLs that want to hear of this, which quiet hours may narrow to those told of an escalation. */
+  urls: string[];
   /** By monitor: a later event for one replaces its earlier one. */
   events: Map<string, AlertEvent>;
   timer: NodeJS.Timeout;
@@ -26,15 +31,22 @@ const waiting = new Map<string, Batch>();
 
 /** Hold an alert's event for the message it goes out in. */
 export function queueAlert(event: AlertEvent, windowMs = GROUP_WINDOW_MS): void {
-  if (event.rule.notifyUrls.length === 0) return;
+  const escalated = event.transition === 'resolved' ? event.escalatedTo ?? [] : [];
+  // In quiet hours nothing is sent, except to those an escalation told, who may be told it is over.
+  const quiet = inQuietHours(event.rule.quietHours, event.at.getTime(), displayTimeZone());
+  const urls = quiet
+    ? (event.rule.quietHours?.allowEscalation ? escalated : [])
+    : [...new Set([...urlsForTransition(event.rule, event.transition), ...escalated])];
+  if (urls.length === 0) return;
   // An alert firing and the same alert clearing are two messages, each in its colour.
-  const key = `${event.rule.id}:${event.transition}`;
+  const key = `${event.rule.id}:${event.transition}:${quiet ? 'quiet' : ''}`;
   const batch = waiting.get(key);
   if (batch) {
     batch.events.set(event.rule.targetId, event);
     return;
   }
   waiting.set(key, {
+    urls,
     events: new Map([[event.rule.targetId, event]]),
     timer: setTimeout(() => void send(key), windowMs),
   });
@@ -52,7 +64,7 @@ async function send(key: string): Promise<void> {
 
   const events = await Promise.all([...batch.events.values()].map(event => withProbesNow(event).catch(() => event)));
   try {
-    const result = await deliverAlerts(events);
+    const result = await deliverAlerts(events, { urls: batch.urls });
     if (!result.ok) console.error(`[Alerts] Delivery failed for ${events.map(event => event.targetName).join(', ')}: ${result.detail}`);
   } catch (error) {
     console.error('[Alerts] Delivery failed:', error);

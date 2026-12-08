@@ -104,7 +104,9 @@ Give it the domain itself, such as `example.com`.
 - It asks over RDAP, the successor of WHOIS, at the server IANA lists for the
   domain's ending (IANA's list is kept for a day). A name below a domain
   (`www.example.com`) is looked up under the domain above it that is
-  registered, and the reading says which.
+  registered, and the reading says which. `.co.za`, `.org.za`,
+  `.net.za` and `.web.za` are missing from IANA's list, so ClearPing asks
+  their registry's RDAP server itself.
 - It is **up** while the domain is registered and has not run out, and **down**,
   with the reason, when no registration is found or it has expired. The days
   left and the registrar are kept in each reading and shown on the monitor's
@@ -126,6 +128,8 @@ Give it the domain itself, such as `example.com`.
   redirect they send.
 
 ## Cron jobs
+
+![A cron job's page: the URL for the job to call, a crontab line, and how long runs take and how many were missed](screenshots/cron-job.jpg)
 
 A **cron job** monitor turns the check round: it does not measure anything.
 The job calls a URL of its own each time it runs, and ClearPing watches for
@@ -186,7 +190,7 @@ Click a monitor on the Monitors page to open it.
   ![A day of response times with one spike to over a second in a band along the top](screenshots/spikes.jpg)
 
 - **Which probe**: a monitor measured from several probes has a switch for
-  them, and **Compare** draws every probe's line on one chart, which is how
+  them, and **Compare**, where its page opens, draws every probe's line on one chart, which is how
   you tell a problem near one probe from a problem at the monitor itself.
 - **IPv4 and IPv6**: a name measured over both has a line for each
   ([IPv4 and IPv6](automatic-probing.md#ipv4-and-ipv6)).
@@ -211,12 +215,34 @@ Click a monitor on the Monitors page to open it.
   lookup can be compared resolver by resolver
   ([DNS settings](automatic-probing.md#dns-settings)).
 
+Some kinds show less, or something else, because the rest does not apply to them:
+
+- **SSL certificate**: opens on the certificate, with the days left, when it
+  began and runs out, who issued it and the names it is valid for. The cards
+  and chart that follow are the handshake time and failed checks, with no
+  jitter.
+- **Domain expiry**: has no time range. It opens on the registration (days
+  left, registrar, status), with a strip of the last 30 days of lookups under
+  it. There is no route to trace.
+- **Cron job**: the time range starts at the shortest that holds a few of its
+  runs, so a job that runs daily is not shown the last hour. Under the
+  cards, each run is a mark, green for a call that came in and red for a
+  missed or failed one, in place of the chart. It has no route to trace.
+- **ARP**: a device on your own network has no route to trace, so there is no
+  traceroute.
+- Each kind names what it measures: response time for a website or API,
+  query time for DNS, reply time for a game server, and failed requests,
+  queries or checks rather than lost packets. Only ping and ARP talk of
+  packets.
+
 A closed-port check that has never had an answer is shown grey rather than
 down: some firewalls drop packets to closed ports without a word, so the check
 cannot measure that server. The page says so, and offers the last hop that did
 answer in a traceroute as a ping monitor to watch instead.
 
 ## The Monitors page
+
+![The Monitors page: every monitor in a table, in its groups, with its status, uptime and a response sparkline](screenshots/monitors.jpg)
 
 **Monitors**, in the sidebar, lists every monitor in one table. The count beside
 it in the sidebar is how many are failing: down, or answering and losing packets.
@@ -265,11 +291,13 @@ Each monitor on the Monitors page has a ⋯ menu: **Open**, **Copy address**,
 
 - **Pause** stops it being measured and keeps everything it has recorded.
   This is the way to stop watching something for a while.
-- **Delete** removes the monitor and every reading it ever had, and cannot be
-  undone. The delete dialog offers to pause it instead.
 - **Several at once**: tick them (the search finds them, and a group's box ticks
   all it holds) and choose **Delete** in the bar. The delete dialog lets you tick
   more, or whole groups, and the button has to be held down.
+
+> [!CAUTION]
+> **Delete** removes the monitor and every reading it ever had, and cannot be
+> undone. The delete dialog offers to pause it instead.
 
 Monitors are dragged by their handle to put them in order, or into another
 group. Groups are put in order with **Move up** and **Move down**, and moved
@@ -299,10 +327,13 @@ the ones another sent. Tick the monitors, then make:
 - **a file**, which can also be kept as a backup, or sent where a link cannot
   go. The same dialog on the other side reads it.
 
-Either one carries what the monitors are, never what they have recorded, and
-never an alert, since where an alert is sent is usually a URL with a password
-in it. Everything is checked before anything is added, and nothing is added if
-one is wrong. A monitor measured from a probe agent the other ClearPing does
+> [!NOTE]
+> Either one carries what the monitors are, never what they have recorded, and
+> never an alert, since where an alert is sent is usually a URL with a password
+> in it. Everything is checked before anything is added, and nothing is added if
+> one is wrong.
+
+A monitor measured from a probe agent the other ClearPing does
 not have is pointed out, by the probe's name, so it can be set up there.
 
 ## Several probes for one monitor

@@ -8,9 +8,21 @@ import type { ProbeId } from './probe-agent';
  * readings in a row, on every probe of the monitors ticked for it.
  */
 
+/** Above, at or above, below, at or below, equal to, and not equal to. */
+export type AlertOperator = 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'neq';
+
+export const ALERT_OPERATORS: readonly AlertOperator[] = ['gt', 'gte', 'lt', 'lte', 'eq', 'neq'];
+
 /** One thing an alert watches: a metric past a threshold. */
 export interface AlertCondition {
   metric: AlertMetric;
+  /**
+   * How the reading is compared with the threshold. Absent is the side of it
+   * the metric has always been a problem on (above, or below for the days a
+   * certificate or domain has left), so an alert saved before operators
+   * existed means what it did.
+   */
+  operator?: AlertOperator;
   /** The value that is a problem (ignored for `unreachable`). */
   threshold: number;
   /** Where the problem is over, when that is not the threshold itself: a rule that fires above 5% and clears below 2%. */
@@ -59,7 +71,48 @@ export interface AlertRuleSettings {
   probes?: ProbeId[] | null;
   /** Everywhere it applies besides the monitors ticked. */
   scope?: AlertScopeEntry[];
+  /** How serious it is. Shown on the list and in messages; Critical when absent. */
+  severity?: AlertSeverity;
+  /** When nothing is sent; it still shows as firing. */
+  quietHours?: QuietHours | null;
+  /**
+   * What happens when it fires, in the order the form lists it. Absent is what
+   * an alert has always done: notify its URLs, and trace if it is set to.
+   */
+  actions?: AlertAction[];
 }
+
+export type AlertSeverity = 'info' | 'warning' | 'critical';
+
+export const ALERT_SEVERITIES: readonly AlertSeverity[] = ['info', 'warning', 'critical'];
+
+/**
+ * A stretch of the day, in the time zone ClearPing shows times in, when no
+ * notification is sent. `from` and `to` are "HH:MM"; `to` before `from` runs
+ * past midnight. `days` are the days it starts on (0 is Sunday); every day when absent.
+ */
+export interface QuietHours {
+  from: string;
+  to: string;
+  days?: number[];
+  /** Still send the URLs of an escalation, which is for what has gone unanswered. */
+  allowEscalation?: boolean;
+}
+
+/** What an alert does when it fires: one of these, as a card in the form. */
+export type AlertAction =
+  | {
+      type: 'notify';
+      urls: string[];
+      /** Also send when it clears. True when absent. */
+      onClear?: boolean;
+      /** While it is still firing, send again every this many minutes. Never when absent. */
+      repeatMinutes?: number;
+    }
+  | { type: 'escalate'; afterMinutes: number; urls: string[] }
+  | { type: 'trace'; cooldownMinutes: number; keepCount: number; keepDays: number }
+  /** What a notification says, with {monitor}, {group}, {condition}, {value}, {probes}, {since} and {state} filled in. */
+  | { type: 'message'; title?: string; body?: string };
 
 /** One condition as it stood when an alert fired or cleared. */
 export interface ConditionResult {

@@ -830,6 +830,42 @@ async function heartbeats(database: Database): Promise<void> {
   )`);
 }
 
+/**
+ * Alert actions: how serious an alert is, when it keeps quiet, and what it does
+ * when it fires (notify, repeat, escalate, trace, a message of its own). All
+ * optional and added beside what is there: an alert without them does what it
+ * always did, and nothing is changed or removed. `alert_targets` remembers
+ * when each firing monitor was last told of, and how many escalations it has
+ * had, so a repeat or an escalation is sent once after a restart too.
+ */
+async function alertActions(database: Database): Promise<void> {
+  const alertColumns = await all<{ name: string }>(database, 'PRAGMA table_info(alerts)');
+  for (const [name, definition] of [['severity', 'TEXT'], ['quiet_hours', 'TEXT'], ['actions', 'TEXT']] as const) {
+    if (!alertColumns.some(column => column.name === name)) await run(database, `ALTER TABLE alerts ADD COLUMN ${name} ${definition}`);
+  }
+  const targetColumns = await all<{ name: string }>(database, 'PRAGMA table_info(alert_targets)');
+  for (const [name, definition] of [['last_notified_at', 'INTEGER'], ['escalations_sent', 'INTEGER NOT NULL DEFAULT 0']] as const) {
+    if (!targetColumns.some(column => column.name === name)) await run(database, `ALTER TABLE alert_targets ADD COLUMN ${name} ${definition}`);
+  }
+}
+
+/**
+ * Two alert columns some databases never got. `probe_agent_offline` was added
+ * to "alert rules" after that had shipped, and "alert spread" was put in the
+ * list ahead of entries that had already run, so a database past that point
+ * skipped it. Without them an alert cannot be saved. Added here, where every
+ * database runs it, and only where missing.
+ */
+export async function missedAlertColumns(database: Database): Promise<void> {
+  const columns = await all<{ name: string }>(database, 'PRAGMA table_info(alerts)');
+  for (const [name, definition] of [
+    ['probe_agent_offline', 'INTEGER NOT NULL DEFAULT 0'],
+    ['probe_spread', 'TEXT'],
+  ] as const) {
+    if (!columns.some(column => column.name === name)) await run(database, `ALTER TABLE alerts ADD COLUMN ${name} ${definition}`);
+  }
+}
+
 const MIGRATIONS: Migration[] = [
   { name: 'nested groups', up: nestedGroups },
   { name: 'shared alerts', up: sharedAlerts },
@@ -851,6 +887,8 @@ const MIGRATIONS: Migration[] = [
   { name: 'probe agent protocol', up: probeAgentProtocol },
   { name: 'monitor secrets', up: monitorSecrets },
   { name: 'cron jobs', up: heartbeats },
+  { name: 'alert actions', up: alertActions },
+  { name: 'missed alert columns', up: missedAlertColumns },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

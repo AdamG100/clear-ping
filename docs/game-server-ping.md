@@ -10,10 +10,13 @@ and how many readings are in. When it finishes, it shows the fastest region from
 each probe, and lists the regions no probe heard back from; those are marked in
 the grid too.
 
-Nothing is kept. To watch a region over time, press **+** beside it: the
-add-monitor form opens with the address, the method and a group
-(`Game Server Ping/<game>`) filled in. From then on it is a monitor like any
-other, with history, charts and alerts.
+Nothing is kept.
+
+> [!TIP]
+> To watch a region over time, press **+** beside it: the
+> add-monitor form opens with the address, the method and a group
+> (`Game Server Ping/<game>`) filled in. From then on it is a monitor like any
+> other, with history, charts and alerts.
 
 ## What it measures
 

@@ -14,8 +14,11 @@ signs in as `dev`, an admin account made the first time with a random password
 kept in the database. Signing out takes you to the sign-in page, where you can
 sign in as someone else; opening any other page signs you back in as `dev`. Set
 `CLEARPING_DEV_USER=off` to see the dashboard signed out. A production build
-(`npm start`, the Docker image) never does this. Anyone who can reach the dev
-server is signed in as `dev`, so keep it on your own machine.
+(`npm start`, the Docker image) never does this.
+
+> [!WARNING]
+> Anyone who can reach the dev
+> server is signed in as `dev`, so keep it on your own machine.
 
 Alerts are sent by [Apprise](https://github.com/caronc/apprise), a Python
 program that has to be installed for any to go out:
@@ -76,8 +79,10 @@ That image is published for x64 and for 64-bit ARM (a Raspberry Pi 4 or 5 on a
 64-bit OS, an ARM cloud server, Apple silicon), and Docker pulls the one that
 matches the machine. 32-bit ARM is not supported.
 
-- **Keep the volume.** The database is at `/data/clearping.db`. Without `-v`,
-  the measurement history is lost when the container is removed.
+> [!IMPORTANT]
+> **Keep the volume.** The database is at `/data/clearping.db`. Without `-v`,
+> the measurement history is lost when the container is removed.
+
 - **IPv6 needs IPv6 in the container.** Docker's default network is IPv4 only,
   so IPv6 monitors, and the IPv6 half of a monitor set to *Both*, fail there.
   Either enable IPv6 for the Docker network, or on Linux run the container with
@@ -92,12 +97,13 @@ matches the machine. 32-bit ARM is not supported.
 same thing as a Compose file. To serve it over HTTPS behind Caddy, nginx,
 Traefik, a Cloudflare Tunnel or Tailscale, see [Behind a reverse proxy](reverse-proxy.md).
 
-The container runs as uid 1000. When Compose mounts `./data`, Docker creates
-that folder as root if it is not already there, and ClearPing cannot create
-its database. Startup stops and the log gives the command that fixes it, run
-on the host next to the Compose file: `sudo chown -R 1000:1000 ./data`. A
-named volume, as in the `docker run` examples, is created writable and does
-not need this.
+> [!NOTE]
+> The container runs as uid 1000. When Compose mounts `./data`, Docker creates
+> that folder as root if it is not already there, and ClearPing cannot create
+> its database. Startup stops and the log gives the command that fixes it, run
+> on the host next to the Compose file: `sudo chown -R 1000:1000 ./data`. A
+> named volume, as in the `docker run` examples, is created writable and does
+> not need this.
 
 ## Installing it as an app
 
@@ -115,13 +121,14 @@ that device; the browser's own menu still installs it:
 - **Desktop (Chrome, Edge):** the install icon at the end of the address bar.
   No card is shown.
 
-**Android and desktop need HTTPS.** Browsers only offer to install a site, and
-only run the part that works offline, on a secure address: `https://`, or
-`localhost` on the machine itself. Reached as `http://192.168.1.10:3000` the
-app works exactly as it does in a tab, but there is no *Install*, only a plain
-shortcut, and on Android the card says so instead of offering. Put it behind a reverse proxy with a certificate,
-or a tunnel that provides one ([Behind a reverse proxy](reverse-proxy.md)).
-iOS adds it to the home screen over plain HTTP as well.
+> [!IMPORTANT]
+> **Android and desktop need HTTPS.** Browsers only offer to install a site, and
+> only run the part that works offline, on a secure address: `https://`, or
+> `localhost` on the machine itself. Reached as `http://192.168.1.10:3000` the
+> app works exactly as it does in a tab, but there is no *Install*, only a plain
+> shortcut, and on Android the card says so instead of offering. Put it behind a reverse proxy with a certificate,
+> or a tunnel that provides one ([Behind a reverse proxy](reverse-proxy.md)).
+> iOS adds it to the home screen over plain HTTP as well.
 
 ![ClearPing on a phone: the Overview](screenshots/phone.jpg)
 

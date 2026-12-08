@@ -54,9 +54,12 @@ For a monitor probed from a probe agent, "here" and "your own network" are that
 agent's: the same judgement, made from where it is.
 
 The problems themselves are found the way the AI assistant's report finds them
-([Connecting an AI assistant](mcp.md)). The judgement of where the fault lay is only as good as
-what is monitored. Add your router as a monitor as well as addresses beyond it,
-and the Overview can tell a fault inside your network from one outside it.
+([Connecting an AI assistant](mcp.md)).
+
+> [!TIP]
+> The judgement of where the fault lay is only as good as
+> what is monitored. Add your router as a monitor as well as addresses beyond it,
+> and the Overview can tell a fault inside your network from one outside it.
 
 ## What is left out
 

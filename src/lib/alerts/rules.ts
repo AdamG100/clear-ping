@@ -1,5 +1,5 @@
-import type { AlertCombine, AlertCondition, ProbePolicy, ProbeSpread } from '@/types/alert-rules';
-import { ALERT_METRIC_LABELS, type AlertMetric, type AlertRule, type AlertSettings, type ProbeResult } from '@/types/probe';
+import type { AlertCombine, AlertCondition, AlertOperator, ProbePolicy, ProbeSpread } from '@/types/alert-rules';
+import { ALERT_METRIC_LABELS, YES_NO_ALERT_METRICS, type AlertMetric, type AlertRule, type AlertSettings, type ProbeResult } from '@/types/probe';
 
 /** The conditions of an alert: those it has, or the one in its metric and threshold. */
 export function conditionsOf(alert: Pick<AlertSettings, 'metric' | 'threshold' | 'conditions'>): AlertCondition[] {
@@ -34,6 +34,16 @@ export function observedValue(rule: { metric: AlertMetric }, result: ProbeResult
       return result.jitter ?? null;
     case 'unreachable':
       return result.success ? 0 : 1;
+    case 'httpStatus':
+      // The status of the last response; none for anything that is not a web request, or that never got one.
+      return result.details?.statusCode ?? null;
+    case 'players':
+      return result.details?.gameServer?.players ?? null;
+    case 'cronMissed': {
+      // Only a cron job's own readings say whether a run was missed.
+      const event = result.details?.heartbeat?.event;
+      return event === undefined ? null : event === 'missed' ? 1 : 0;
+    }
     case 'domainExpiry': {
       // Days of registration left, as the registry said when it was asked. Null for a monitor that
       // is not a domain, and for a registry that does not say when a domain expires.
@@ -53,9 +63,9 @@ export function observedValue(rule: { metric: AlertMetric }, result: ProbeResult
 }
 
 /** Whether this probe breaches the rule. */
-export function isBreaching(rule: { metric: AlertMetric; threshold: number; state: AlertRule['state'] }, result: ProbeResult): boolean {
+export function isBreaching(rule: { metric: AlertMetric; threshold: number; operator?: AlertOperator; state: AlertRule['state'] }, result: ProbeResult): boolean {
   const value = observedValue(rule, result);
-  if (rule.metric === 'unreachable') return value === 1;
+  if (YES_NO_ALERT_METRICS.includes(rule.metric)) return value === 1;
 
   // A probe with no reading for this metric is not evidence either way, so it
   // holds the current state rather than advancing a streak. Treating "unknown"
@@ -63,11 +73,30 @@ export function isBreaching(rule: { metric: AlertMetric; threshold: number; stat
   // would fire a latency rule on a host that is simply down.
   if (value === null) return rule.state === 'firing';
 
-  return pastThreshold(rule.metric, value, rule.threshold);
+  return pastThreshold(rule.metric, value, rule.threshold, rule.operator);
 }
 
-function pastThreshold(metric: AlertMetric, value: number, threshold: number): boolean {
-  return ALERT_METRIC_LABELS[metric].comparison === 'below' ? value < threshold : value > threshold;
+/** The operator a condition means: the one it says, or the side of the threshold its metric has always been a problem on. */
+export function operatorOf(condition: { metric: AlertMetric; operator?: AlertOperator }): AlertOperator {
+  return condition.operator ?? (ALERT_METRIC_LABELS[condition.metric].comparison === 'below' ? 'lt' : 'gt');
+}
+
+/** Whether a value is on the problem side of a threshold, by an operator. */
+export function pastThreshold(metric: AlertMetric, value: number, threshold: number, operator?: AlertOperator): boolean {
+  switch (operatorOf({ metric, operator })) {
+    case 'gt':
+      return value > threshold;
+    case 'gte':
+      return value >= threshold;
+    case 'lt':
+      return value < threshold;
+    case 'lte':
+      return value <= threshold;
+    case 'eq':
+      return value === threshold;
+    case 'neq':
+      return value !== threshold;
+  }
 }
 
 /**
@@ -189,11 +218,11 @@ export function stepProbe(
     const judged = recent[index].reduce((sum, each) => sum + each, 0) / recent[index].length;
     const rounded = condition.metric === 'certExpiry' || condition.metric === 'domainExpiry' ? judged : Math.round(judged * 100) / 100;
 
-    if (condition.metric === 'unreachable') return { condition, observed: value, held: value === 1 };
-    const over = pastThreshold(condition.metric, rounded, condition.threshold);
+    if (YES_NO_ALERT_METRICS.includes(condition.metric)) return { condition, observed: value, held: value === 1 };
+    const over = pastThreshold(condition.metric, rounded, condition.threshold, condition.operator);
     // Held until it is back past the clear threshold, when there is one; without one it
     // holds only while it is over the threshold itself.
-    const stillHeld = held && condition.clearThreshold !== undefined && pastThreshold(condition.metric, rounded, condition.clearThreshold);
+    const stillHeld = held && condition.clearThreshold !== undefined && pastThreshold(condition.metric, rounded, condition.clearThreshold, condition.operator);
     return { condition, observed: rounded, held: over || stillHeld };
   });
 
