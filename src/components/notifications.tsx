@@ -30,6 +30,8 @@ interface Notifier {
   notify: (notification: Notification) => void
   /** Convenience for the common case: report a caught error. */
   reportError: (title: string, error?: unknown) => void
+  /** Close the notification given this id, when what it says is no longer needed. */
+  dismiss: (id: string) => void
 }
 
 export function NotificationsProvider({ children }: { children: ReactNode }) {
@@ -42,7 +44,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
 }
 
 export function useToast(): Notifier {
-  const { toast } = useToastStack()
+  const { toast, dismiss } = useToastStack()
 
   const notify = useCallback(
     ({ id, tone, title, detail, action }: Notification) => {
@@ -67,5 +69,5 @@ export function useToast(): Notifier {
     [notify]
   )
 
-  return useMemo(() => ({ notify, reportError }), [notify, reportError])
+  return useMemo(() => ({ notify, reportError, dismiss: (id: string) => dismiss(id) }), [notify, reportError, dismiss])
 }

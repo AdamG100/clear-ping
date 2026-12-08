@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { pageFromPath, pathOf, safeNext, SETTINGS_SECTIONS, type DashboardPage, type SettingsSection } from './dashboard-pages'
+import { pageFromPath, pathOf, pathOfSelection, safeNext, selectionFromPath, SETTINGS_SECTIONS, type DashboardPage, type SettingsSection } from './dashboard-pages'
 
 describe('dashboard pages', () => {
   it('reads each page from its address', () => {
@@ -146,5 +146,22 @@ describe('safeNext', () => {
 
   it('gives back the path a browser would go to, not what was written', () => {
     expect(safeNext('/al\terts')).toBe('/alerts')
+  })
+
+  it('reads a monitor or a group from its address, and writes it back', () => {
+    expect(selectionFromPath('/monitors/abc')).toEqual({ monitor: 'abc' })
+    expect(selectionFromPath('/targets/abc')).toEqual({ monitor: 'abc' })
+    expect(selectionFromPath('/groups/Home/Network%20gear')).toEqual({ group: 'Home/Network gear' })
+    expect(selectionFromPath('/monitors')).toBeNull()
+    expect(selectionFromPath('/monitors/new')).toBeNull()
+    expect(selectionFromPath('/monitors/abc/edit')).toBeNull()
+    expect(selectionFromPath('/groups')).toBeNull()
+    expect(selectionFromPath('/')).toBeNull()
+    // Still a page of its own: a monitor's address is not one.
+    expect(pageFromPath('/monitors/abc')).toBeNull()
+    expect(pageFromPath('/groups/Home')).toBeNull()
+    expect(pathOfSelection({ monitor: 'a b' })).toBe('/monitors/a%20b')
+    expect(pathOfSelection({ group: 'Home/Network gear' })).toBe('/groups/Home/Network%20gear')
+    expect(selectionFromPath(pathOfSelection({ group: 'A/B?c' }))).toEqual({ group: 'A/B?c' })
   })
 })

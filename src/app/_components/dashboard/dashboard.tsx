@@ -724,8 +724,11 @@ function useRemembered(key: string): string | null {
   )
 }
 
+/** The notification that a monitor was added: closed once the next is begun. */
+const MONITOR_ADDED = 'monitor-added'
+
 export function Dashboard() {
-  const { notify, reportError } = useToast()
+  const { notify, reportError, dismiss } = useToast()
   const { targets, latest, series, groups, groupOrders, probeAgents, localProbeName, createGroup, deleteGroup, setGroupProbe, setGroupResolvers, addTarget, importTargets, updateTarget, deleteTargets, reorderGroups, reorderTargets, moveGroup, isLoaded, reloadTargets } = useTargets(reportError)
   // The other pages are fetched once this one has what it shows.
   usePreloadPages(isLoaded)
@@ -737,7 +740,10 @@ export function Dashboard() {
   const [deleteJob, setDeleteJob] = useState<{ title: string; ids: Set<string>; done: number; total: number } | null>(null)
   // A page (alerts, settings) takes the place of a target or a group in the
   // main pane. Which one is part of the address.
-  const { page, goTo } = useDashboardPage()
+  const { page, selection: addressed, goTo, goToSelection, goToPath } = useDashboardPage()
+  // A monitor or group named by the address (/monitors/<id>, /groups/<path>) is the one on screen.
+  const addressedMonitor = addressed && 'monitor' in addressed ? addressed.monitor : null
+  const addressedGroup = addressed && 'group' in addressed ? addressed.group : null
   // The list of alerts, or the form for one in its place.
   const showingAlerts = page?.kind === 'alerts' || page?.kind === 'alert-new' || page?.kind === 'alert-edit'
   const alertEditor = page?.kind === 'alert-new' ? 'new' : page?.kind === 'alert-edit' ? page.id : null
@@ -747,10 +753,16 @@ export function Dashboard() {
   // there, so adding several in a row is Add, save, Add, not a trip back
   // from the new monitor's page each time. Opened at its own address, there
   // is nowhere to go back to, and the list of monitors is where it goes.
-  const formOpenedFrom = useRef<{ page: DashboardPage | null } | null>(null)
+  const formOpenedFrom = useRef<string | null>(null)
   useEffect(() => {
-    if (page?.kind !== 'target-new' && page?.kind !== 'target-edit') formOpenedFrom.current = { page }
-  }, [page])
+    if (page?.kind !== 'target-new' && page?.kind !== 'target-edit') formOpenedFrom.current = window.location.pathname
+  }, [page, addressed])
+  // Saying the last monitor was added is done with once the next is begun,
+  // and would otherwise sit over the form's buttons.
+  const addingMonitor = page?.kind === 'target-new'
+  useEffect(() => {
+    if (addingMonitor) dismiss(MONITOR_ADDED)
+  }, [addingMonitor, dismiss])
   // A viewer is shown everything and offered nothing to change.
   const signedIn = useSignedIn()
   const readOnly = signedIn?.role === 'viewer'
@@ -825,20 +837,21 @@ export function Dashboard() {
   const rememberedTargetId = useRemembered('selectedTargetId')
   const rememberedGroup = useRemembered('selectedGroup')
   const [chosenTargetId, setSelectedTargetIdState] = useState<string | null | undefined>(undefined)
-  const selectedTargetId = chosenTargetId === undefined ? rememberedTargetId : chosenTargetId
+  const keptTargetId = chosenTargetId === undefined ? rememberedTargetId : chosenTargetId
+  const selectedTargetId = addressedMonitor ?? keptTargetId
 
   // A group can be on screen instead of a target: every target in it on one
   // chart. The target selection is kept underneath, so leaving the group view
   // (or the group disappearing) lands back on something.
   const [chosenGroup, setSelectedGroupState] = useState<string | null | undefined>(undefined)
-  const selectedGroup = chosenGroup === undefined ? rememberedGroup : chosenGroup
+  const selectedGroup = addressedMonitor ? null : addressedGroup ?? (chosenGroup === undefined ? rememberedGroup : chosenGroup)
 
   // Persisting belongs with the act of choosing, not in an effect watching the
   // value afterwards.
   const setSelectedTargetId = useCallback((id: string | null) => {
     setSelectedTargetIdState(id)
     setSelectedGroupState(null)
-    goTo(null)
+    goToSelection(id ? { monitor: id } : null)
     setZoom(null)
     setFamilyView('both')
     hideSidebar()
@@ -846,15 +859,15 @@ export function Dashboard() {
     sessionStorage.removeItem('selectedGroup')
     if (id) sessionStorage.setItem('selectedTargetId', id)
     else sessionStorage.removeItem('selectedTargetId')
-  }, [hideSidebar, goTo])
+  }, [hideSidebar, goToSelection])
 
   const selectGroup = useCallback((groupName: string) => {
     setSelectedGroupState(groupName)
-    goTo(null)
+    goToSelection({ group: groupName })
     setZoom(null)
     hideSidebar()
     if (typeof window !== 'undefined') sessionStorage.setItem('selectedGroup', groupName)
-  }, [hideSidebar, goTo])
+  }, [hideSidebar, goToSelection])
 
   const openPage = useCallback((next: DashboardPage) => {
     setMonitorPreset(null)
@@ -900,8 +913,8 @@ export function Dashboard() {
   const openEditTarget = useCallback((id: string) => openPage({ kind: 'target-edit', id }), [openPage])
   // In place of the form, so going back afterwards does not open it again.
   const closeTargetPage = useCallback(
-    () => goTo(formOpenedFrom.current ? formOpenedFrom.current.page : { kind: 'monitors' }, 'replace'),
-    [goTo]
+    () => goToPath(formOpenedFrom.current ?? '/monitors', 'replace'),
+    [goToPath]
   )
 
   // A copy goes directly under what it was copied from, as long as it was left
@@ -925,6 +938,7 @@ export function Dashboard() {
       closeTargetPage()
       const group = normalizeGroupPath(created.group)
       notify({
+        id: MONITOR_ADDED,
         tone: 'success',
         title: `Added ${created.name}`,
         detail: group ? `In ${groupLabel(group)}. Its first readings will be in shortly.` : 'Its first readings will be in shortly.',
@@ -954,15 +968,22 @@ export function Dashboard() {
     if (selectedGroup && isWithinGroup(selectedGroup, from)) {
       const moved = rebaseGroupPath(selectedGroup, from, to)
       setSelectedGroupState(moved)
+      if (addressedGroup) goToSelection({ group: moved }, 'replace')
       if (typeof window !== 'undefined') sessionStorage.setItem('selectedGroup', moved)
     }
-  }, [moveGroup, selectedGroup])
+  }, [moveGroup, selectedGroup, addressedGroup, goToSelection])
 
   // Let go of a remembered target that has since been deleted, once the list
   // has arrived to say so. Nothing selected is the overview.
-  if (isLoaded && selectedTargetId && !targets.some(t => t.id === selectedTargetId)) {
+  if (isLoaded && keptTargetId && !targets.some(t => t.id === keptTargetId)) {
     setSelectedTargetIdState(null)
   }
+  // An address naming a monitor that is not there (deleted, or never was)
+  // gives way to the dashboard's own, so the address says what is on screen.
+  const addressedMissing = isLoaded && !!addressedMonitor && !targets.some(t => t.id === addressedMonitor)
+  useEffect(() => {
+    if (addressedMissing) goToSelection(null, 'replace')
+  }, [addressedMissing, goToSelection])
 
   const selectedTarget = useMemo(() => {
     return targets.find(t => t.id === selectedTargetId) || null
