@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getTargetById } from '@/lib/db/database';
 import { ProbeAgentUnavailableError } from '@/lib/probe-agents/client';
-import { NotMeasuredError, probeNow } from '@/lib/targets/actions';
+import { NotMeasuredError, probeNow, TooSoonError } from '@/lib/targets/actions';
 import { chosenProbe, probeIdsOf } from '@/lib/targets/probes';
 
 export async function POST(
@@ -28,6 +28,7 @@ export async function POST(
     return NextResponse.json(await probeNow(target, wanted));
   } catch (error) {
     if (error instanceof NotMeasuredError) return NextResponse.json({ error: error.message }, { status: 400 });
+    if (error instanceof TooSoonError) return NextResponse.json({ error: error.message }, { status: 429, headers: { 'Retry-After': '60' } });
     // Nothing is recorded: the agent, not the target, is what failed.
     if (error instanceof ProbeAgentUnavailableError) {
       return NextResponse.json({ error: `Probe agent ${error.agentName}: ${error.message}` }, { status: 503 });

@@ -34,7 +34,7 @@ import { localProbeName, readProbeChoices } from '../probe-agents/probes'
 import { agentIdOf, knownProbeIdsOf, primaryProbeOf, probeIdsOf, sameProbes } from '../targets/probes'
 import { LOCAL_PROBE, type ProbeId } from '@/types/probe-agent'
 import { getScheduler } from '../scheduler'
-import { addTargets, NotMeasuredError, probeNow } from '../targets/actions'
+import { addTargets, NotMeasuredError, probeNow, TooSoonError } from '../targets/actions'
 import { runsHereOnly } from '../targets/cadence'
 import { measurementKey, validateTargetDefinition } from '../targets/definition'
 import { probeNames } from '../probe-agents/probes'
@@ -1024,7 +1024,7 @@ const probeNowTool: McpTool = {
     const target = findTarget(await getAllTargets(), args.target)
     const probe = await probeOfTarget(target, args.probe)
     const { result, results } = await probeNow(target, [probe]).catch(error => {
-      if (error instanceof NotMeasuredError) throw new ToolError(`${target.name}: ${error.message}.`)
+      if (error instanceof NotMeasuredError || error instanceof TooSoonError) throw new ToolError(`${target.name}: ${error.message}.`)
       if (error instanceof ProbeAgentUnavailableError) {
         throw new ToolError(`${target.name} is measured by probe agent ${error.agentName}, which cannot take a reading now: ${error.message}. Nothing was recorded.`)
       }
