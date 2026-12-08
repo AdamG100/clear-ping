@@ -63,7 +63,7 @@ the one before. The defaults live in [src/lib/probes/ping.ts](../src/lib/probes/
 
 ## What Each Kind of Monitor Measures
 
-The sidebar labels every monitor `IP`, `DOMAIN`, `ARP`, `TCP`, `GAME`, `HTTP` or `DNS`. The label is
+The Monitors page labels every monitor `IP`, `DOMAIN`, `ARP`, `TCP`, `GAME`, `HTTP` or `DNS`. The label is
 derived from the address and the probe method, and each kind is measured differently:
 
 | Monitor | Example | What a probe does |
@@ -321,7 +321,7 @@ A name with no record of a pinned family reports
 **Both** is for watching the two paths to one host side by side. Every round runs
 the probe once over IPv4 and once over IPv6 and stores a reading for each. The
 monitor's page opens on a chart with one line per family and has tabs for the full
-readings of either one. In the sidebar the monitor counts as reachable if either
+readings of either one. On the Monitors page the monitor counts as reachable if either
 family answers, but its status dot takes the colour of the worse one, so a monitor
 whose IPv6 has gone while IPv4 carries on does not look healthy. The alerts it is
 ticked for are judged on the worse of the two readings in each round, and a
@@ -337,7 +337,7 @@ lost packet there is bounded by the prober's own process timeout instead.
 
 ## Groups
 
-Monitors are arranged into groups in the sidebar, and a group can sit inside
+Monitors are arranged into groups on the Monitors page, and a group can sit inside
 another to any depth: `Home`, with `Network` inside it, with `Wireless` inside
 that.
 
@@ -367,8 +367,7 @@ that.
 A group lasts until it is deleted, whether or not anything is in it. It used to
 exist only through its monitors, and vanished when the last one was moved out;
 the groups in a database from before that changed are all kept when it is
-upgraded. A group with nothing in it is left off the collapsed sidebar's rail
-and out of the lists of monitors to tick, where it would be a row with nothing
+upgraded. A group with nothing in it is left out of the lists of monitors to tick, where it would be a row with nothing
 to choose.
 
 A group is stored as its path, with a `/` between a group and the one inside
@@ -381,8 +380,8 @@ inside a group when the database is upgraded.
 
 ![Four monitors in a group on one chart over 24 hours](screenshots/group-comparison.jpg)
 
-Every group in the sidebar with two or more monitors has a Compare button on its
-header. It puts the whole group, including the groups inside it, on one chart,
+Every group on the Monitors page with two or more monitors can be compared: click its
+name, or choose **Compare on one chart** in its menu. It puts the whole group, including the groups inside it, on one chart,
 the way a Smokeping multi-host graph does: one median line per monitor on a shared
 time axis and latency scale, so it is plain whether a slowdown hit one of them or
 all of them. Put four resolvers in a group and that is a query-time comparison of
@@ -553,7 +552,7 @@ Per-probe settings (port, URL path, expected status, DNS query) are stored as JS
 column.
 
 A monitor's group is stored as a path in `targets.group_name`, such as
-`Home/Network`; the tree in the sidebar is read off those paths.
+`Home/Network`; the tree on the Monitors page is read off those paths.
 
 The schema is brought up to date automatically whenever the database is opened by
 a newer version; see [Upgrading](./running.md#upgrading).
@@ -637,7 +636,7 @@ If you're seeing unexpected packet loss:
 | Pings per Probe | 20 | 20 |
 | Probe Types | ICMP, TCP, UDP (game servers), HTTP(S), DNS | ICMP, DNS, HTTP, etc. |
 | IPv4 / IPv6 | Per monitor: either, or both side by side | Separate probes (FPing, FPing6) |
-| Multi-host graphs | Any sidebar group | Configured per graph |
+| Multi-host graphs | Any group | Configured per graph |
 | Storage | SQLite | RRD files |
 | UI | React/Next.js | CGI/Perl |
 | Real-time Updates | Yes | Limited |

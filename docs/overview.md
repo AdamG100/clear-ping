@@ -2,7 +2,7 @@
 
 New to the words ClearPing uses? They are [at the end of this page](#words-used-throughout).
 
-**Overview**, at the top of the sidebar, is where ClearPing opens: the whole
+**Overview**, the first page in the sidebar, is where ClearPing opens: the whole
 network at a glance. It runs from what matters most to what matters least, and
 every problem on it is one click from the monitor it was on.
 
@@ -71,7 +71,7 @@ and the Overview can tell a fault inside your network from one outside it.
 `GET /api/overview` answers the same as JSON: each monitor's uptime, the events
 with where each fault lay, and how many monitors were watched, down and losing
 packets in each quarter of an hour. What is going on right now is in
-`GET /api/monitors?packetLoss=true`, which the sidebar uses too.
+`GET /api/monitors?packetLoss=true`, which the Monitors page uses too.
 
 ## Words used throughout
 

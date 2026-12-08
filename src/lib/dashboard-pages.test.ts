@@ -6,6 +6,9 @@ describe('dashboard pages', () => {
     expect(pageFromPath('/')).toBeNull()
     expect(pageFromPath('/overview')).toEqual({ kind: 'overview' })
     expect(pageFromPath('/alerts')).toEqual({ kind: 'alerts' })
+    expect(pageFromPath('/monitors')).toEqual({ kind: 'monitors' })
+    expect(pageFromPath('/monitors/')).toEqual({ kind: 'monitors' })
+    expect(pageFromPath('/targets')).toEqual({ kind: 'monitors' })
     expect(pageFromPath('/patch-notes')).toEqual({ kind: 'patch-notes' })
     expect(pageFromPath('/settings')).toEqual({ kind: 'settings', section: 'access' })
     expect(pageFromPath('/settings/keys/')).toEqual({ kind: 'settings', section: 'keys' })
@@ -19,7 +22,7 @@ describe('dashboard pages', () => {
   })
 
   it('gives each page an address that reads back as the same page', () => {
-    const pages: DashboardPage[] = [{ kind: 'overview' }, { kind: 'alerts' }, { kind: 'patch-notes' }, ...SETTINGS_SECTIONS.map(section => ({ kind: 'settings' as const, section }))]
+    const pages: DashboardPage[] = [{ kind: 'overview' }, { kind: 'monitors' }, { kind: 'alerts' }, { kind: 'patch-notes' }, ...SETTINGS_SECTIONS.map(section => ({ kind: 'settings' as const, section }))]
     for (const page of pages) expect(pageFromPath(pathOf(page))).toEqual(page)
     expect(pathOf(null)).toBe('/')
     expect(pathOf({ kind: 'settings', section: 'access' })).toBe('/settings')
@@ -91,7 +94,7 @@ describe('the pages for adding and editing a target', () => {
   })
 
   it('takes nothing it does not know for one', () => {
-    for (const path of ['/monitors', '/monitors/abc', '/monitors/abc/edit/x', '/monitors/new/in', '/monitors/new/copy', '/monitors/new/copy/a/b', '/monitors/new/other', '/targets']) {
+    for (const path of ['/monitors/abc', '/monitors/abc/edit/x', '/monitors/new/in', '/monitors/new/copy', '/monitors/new/copy/a/b', '/monitors/new/other']) {
       expect(pageFromPath(path)).toBeNull()
     }
   })

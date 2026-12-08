@@ -21,12 +21,14 @@ import { probeVocabulary } from '@/lib/probes/labels'
 import { humanDuration } from '@/lib/reports/evidence'
 import { describeGroupHealth, groupIsOnline, groupIsPaused, summarizeGroupHealth } from '@/lib/targets/group-health'
 import { groupLabel, groupName } from '@/lib/targets/group-path'
+import { monitorState } from '@/lib/targets/monitor-state'
+import { LOSS_READINGS_IN_A_ROW } from '@/lib/targets/sustained-loss'
 import { buildSidebarLayout, subgroups, targetsWithin } from '@/lib/targets/sidebar-layout'
 import { displayTimeZone, inDisplayZone, wallClock } from '@/lib/time-zone'
 import { cn } from '@/lib/utils'
 import type { AlertResponse } from '../alerts/alerts-view'
 import { PROBE_AGENT_STATE } from '../settings/probe-agent-labels'
-import { StatusIndicator } from '../sidebar/status-indicator'
+import { StatusIndicator } from '../targets/status-indicator'
 import { PANE, PANE_HEADER, PANE_TITLE } from './pane-layout'
 import { RoutingGlance } from './routing-glance'
 import { OverviewDaySkeleton, OverviewSkeleton } from './skeleton'
@@ -74,13 +76,6 @@ interface OverviewPageProps {
 }
 
 /**
- * Loss in the latest probe that puts a target on the list to look at. A ping
- * of 20 that lost one is 5%, and ICMP is dropped that way all day long; one
- * reading of it is not something to be told about on the front page.
- */
-const ATTENTION_LOSS = 10
-
-/**
  * A closed-port check that has never had an answer cannot measure its server
  * (see the sidebar), so it counts as not measured yet, never as down.
  */
@@ -95,7 +90,7 @@ function standing(targets: Target[]) {
     // Its probe agent being down says nothing of the target: those are held apart.
     onHold: active.filter(target => target.onHold),
     down: active.filter(target => !target.onHold && target.isOnline === false),
-    lossy: active.filter(target => !target.onHold && target.isOnline === true && (target.packetLoss ?? 0) >= ATTENTION_LOSS),
+    lossy: active.filter(target => !target.onHold && target.isOnline === true && monitorState(target) === 'degraded'),
     answering: active.filter(target => !target.onHold && target.isOnline === true),
   }
 }
@@ -131,7 +126,7 @@ function Headline({ now, agentsDown }: { now: ReturnType<typeof standing>; agent
   if (now.lossy.length > 0) {
     return (
       <Alert tone="warning" title={`All answering, ${now.lossy.length} losing packets`}>
-        {now.lossy.length === 1 ? 'It' : 'They'} lost {ATTENTION_LOSS}% or more of the packets, queries or requests in the latest probe.
+        {now.lossy.length === 1 ? 'It' : 'They'} lost packets, queries or requests in each of the last {LOSS_READINGS_IN_A_ROW} readings, from most of the probes measuring {now.lossy.length === 1 ? 'it' : 'them'}.
       </Alert>
     )
   }

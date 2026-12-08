@@ -2,7 +2,7 @@
 
 A **monitor** is one thing ClearPing measures: an address, a web page, a game
 server, a DNS lookup or a port. Every monitor has a name, a way of checking it,
-an interval, and a group in the sidebar. It is measured from one probe, or from
+an interval, and a group on the Monitors page. It is measured from one probe, or from
 several (the local probe and any [probe agents](probe-agents.md)). What each
 kind of check measures is in [automatic-probing.md](automatic-probing.md).
 
@@ -10,7 +10,7 @@ kind of check measures is in [automatic-probing.md](automatic-probing.md).
 
 ![The add monitor page, in numbered sections](screenshots/add-target.jpg)
 
-**Add monitor** (the + at the top of the sidebar) opens the add monitor page. Its sections are
+**Create monitor** (top right of **Monitors** in the sidebar) opens the add monitor page. Its sections are
 numbered in the order the questions come up:
 
 1. **Address.** A hostname, an IP address, `host:port` or a whole URL. The
@@ -30,7 +30,7 @@ the same check, whether it is added here, by import, through the API or by an
 assistant, and a monitor that is already measured the same way from the same
 probe is not added twice.
 
-**Duplicate**, in a monitor's menu in the sidebar, opens the same page filled
+**Duplicate**, in a monitor's menu on the Monitors page, opens the same page filled
 in from that one, for a monitor that differs only in its address or its
 settings.
 
@@ -38,7 +38,7 @@ settings.
 
 ![A monitor's page: median, loss and jitter, with the latency spread underneath](screenshots/target.jpg)
 
-Click a monitor in the sidebar to open it.
+Click a monitor on the Monitors page to open it.
 
 - **The time range** at the top right: 1 hour, 3, 6, 12 or 24 hours, 2 days,
   7, 30 or 90 days. Drag across a chart to zoom in on part of it.
@@ -85,21 +85,59 @@ down: some firewalls drop packets to closed ports without a word, so the check
 cannot measure that server. The page says so, and offers the last hop that did
 answer in a traceroute as a ping monitor to watch instead.
 
+## The Monitors page
+
+**Monitors**, in the sidebar, lists every monitor in one table. The count beside
+it in the sidebar is how many are failing: down, or answering and losing packets.
+
+- **Columns.** The monitor (its kind, name and address), its **Status** (Up,
+  Down, Degraded, Paused, On hold or Pending), its **Uptime** and **Response**
+  over the last 24 hours, how often it is measured (**Interval**) and when it
+  was **Last check**ed. On a narrow screen the response, interval and last
+  check are left out.
+- **Degraded** is for loss that lasts. A probe counts as losing packets when
+  each of its last 3 readings lost some, or got no reply; a monitor is degraded
+  when more than half of the probes reading it are losing. One bad reading, or
+  one probe in three seeing loss, leaves it Up, with a note on the status when
+  you hover it ("Losing packets from 1 of 3 probes"). The Overview uses the
+  same rule. A monitor's own page and charts show every reading as it came.
+- **Groups** are rows that fold away, with how many monitors are in them and,
+  where something is wrong, how many are down or degraded. A group inside
+  another is indented. Folding is remembered. Click a group's name to compare
+  its monitors on one chart; the chevron folds it.
+- **Search** finds monitors by name or address. **All**, **Failing**, **Up** and
+  **Paused** narrow the table by how monitors stand, each with its count. A
+  filter for one probe's monitors, opened from the Overview or from Settings, is
+  shown above the table and removed with its ×.
+- **Create monitor** and **Create group** are at the top right.
+- **Ticking** monitors (tick a group's box to tick all it holds) brings up a bar
+  at the foot of the page that stays in view however far down you scroll. It
+  says how many are selected and offers **Move to group**, **Pause**,
+  **Resume**, **Share** and **Delete**, and **Clear selection**. With exactly one
+  ticked it also offers **Edit**, which is how a monitor is renamed. On a narrow
+  screen the buttons are icons. **Share or import**, above the table, opens the
+  share dialog for all of them, and is where a share link is pasted.
+- A group's ⋯ menu: **Compare on one chart**, **Add monitor here**, **New group
+  inside**, **Share**, **Move up** and **Move down** among the groups beside it,
+  and **Rename, move or delete**.
+
 ## Changing, pausing and deleting
 
-Each monitor in the sidebar has a menu: **Copy address**, **Pause** (or
-**Resume**), **Edit**, **Duplicate** and **Delete**.
+Each monitor on the Monitors page has a ⋯ menu: **Open**, **Copy address**,
+**Pause** (or **Resume**), **Edit**, **Duplicate**, **Share** and **Delete**.
 
 - **Pause** stops it being measured and keeps everything it has recorded.
   This is the way to stop watching something for a while.
 - **Delete** removes the monitor and every reading it ever had, and cannot be
   undone. The delete dialog offers to pause it instead.
-- **Several at once**: **Delete several monitors**, a button at the top of
-  the sidebar, finds monitors with the
-  search, ticks them one by one or a group at a time, and deletes them
-  together. Nothing starts ticked, and the button has to be held down.
+- **Several at once**: tick them (the search finds them, and a group's box ticks
+  all it holds) and choose **Delete** in the bar. The delete dialog lets you tick
+  more, or whole groups, and the button has to be held down.
 
-Monitors are dragged to put them in order, or into another group.
+Monitors are dragged by their handle to put them in order, or into another
+group. Groups are put in order with **Move up** and **Move down**, and moved
+inside another from **Rename, move or delete**. Dragging is off while a search or
+a filter is narrowing the table.
 
 ## Groups
 
@@ -113,7 +151,7 @@ all its monitors, and told which probes ask which DNS resolvers. See
 
 ![The share dialog, with every monitor ticked](screenshots/share.jpg)
 
-**Share or import monitors**, a button at the top of the sidebar, sends monitors to another ClearPing, and takes in
+**Share** in the bar on the Monitors page (or in a monitor's or a group's menu), sends monitors to another ClearPing, and takes in
 the ones another sent. Tick the monitors, then make:
 
 - **a link**, which is the list itself. Nothing is kept on the server for it,

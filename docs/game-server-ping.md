@@ -3,7 +3,7 @@
 Game Server Ping pings each region of a game from the local probe and every
 probe agent that is online, side by side, on demand. It shows which region each
 of your networks reaches best, and how much farther the next one is. Open it
-from **Tools**, the tile beside Overview in the sidebar.
+from **Game Server Ping** in the sidebar.
 
 While a test runs, the page says which region it is pinging from which probe
 and how many readings are in. When it finishes, it shows the fastest region from

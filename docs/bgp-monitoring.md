@@ -1,12 +1,12 @@
 # BGP monitoring
 
-Routing, in the sidebar under Overview, watches prefixes in BGP: how the world
+Routing, in the sidebar, watches prefixes in BGP: how the world
 reaches them, as RIPE RIS's route collectors see it, and how your own network
 reaches them. It is for anyone who needs to know when a route moves, such as a
 prefix taken off the exchanges onto transit during a DDoS mitigation.
 
 It is off until an admin turns it on in **Settings › Routing**. While it is off,
-Routing is greyed out in the sidebar (an admin's tile opens that setting), and
+Routing is greyed out in the sidebar (an admin's row opens that setting), and
 ClearPing asks nothing of RIPE or PeeringDB.
 
 ## Where the data comes from

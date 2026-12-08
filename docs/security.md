@@ -3,7 +3,7 @@
 Everything here is optional and starts off. Out of the box ClearPing is as it
 always was: anyone who can reach it can use it, which is fine on your own
 network or behind a sign-in proxy such as Authentik. For anything else, the
-**Settings** page (the cog at the foot of the sidebar, or `/settings`) sets up:
+**Settings** page (**Settings** in the sidebar, or `/settings`) sets up:
 
 - **Sign-in** for the dashboard and its API, with accounts.
 - **Roles**: admins, editors who change what is monitored, viewers who look.
@@ -16,7 +16,7 @@ network or behind a sign-in proxy such as Authentik. For anything else, the
 
 ![Settings, Access: whether sign-in is required, and who may change things](screenshots/access.jpg)
 
-1. Open **Settings** (the cog, bottom of the sidebar) and choose **Create an
+1. Open **Settings** (in the sidebar) and choose **Create an
    account**. The first account is made on the sign-in page; after that the
    page offers only to sign in, and more accounts are added in Settings →
    Accounts. Each section has an address of its own: `/settings/keys`,

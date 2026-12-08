@@ -26,7 +26,7 @@ import { PANE, PANE_TITLE } from '../dashboard/pane-layout'
 import { AlertHistory } from './history'
 import { isCustom, NO_OPTIONS, optionsOf, RuleOptionsPanel, ruleFields, type RuleOptions } from './rule-options'
 import { PageFrame } from '../targets/target-page'
-import { TargetChecklist } from '../sidebar/target-checklist'
+import { TargetChecklist } from '../targets/target-checklist'
 import type { Alert, AlertMetric, AlertTargetState, GroupOrder, Target } from '@/types/probe'
 import {
   ALERT_METRIC_LABELS,

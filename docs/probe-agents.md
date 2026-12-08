@@ -206,7 +206,7 @@ Each probe agent's **Details** shows both commands.
 
 A **probe** is a place readings are taken from: the **local probe**, which is
 the machine the dashboard runs on, and each probe agent. A monitor can be
-measured from one probe or from several, and stays one row in the sidebar
+measured from one probe or from several, and stays one row on the Monitors page
 either way.
 
 When you add or edit a monitor, its **Probes** section lists the local probe
@@ -227,7 +227,7 @@ be removed while a monitor is measured from it.
 
 Everywhere a monitor appears, it says where it is probed from:
 
-- **The sidebar.** A monitor measured from several probes has a pin badge with
+- **The Monitors page.** A monitor measured from several probes has a pin badge with
   how many. Its dot is green while any probe reaches it, with the loss of
   the worst, and its note names the probes that fail. *Show its monitors* on a
   probe's Overview tile lists only the monitors it measures, until you clear it.

@@ -11,6 +11,7 @@ import { finishProbeUpgrade, reconcileTargetProbes, settleProbeIndexes } from '.
 import { databaseFailed, databaseOpeningAgain, databaseReady, upgradeProgress, type UpgradeRecord } from './upgrade-progress';
 import { LOCAL_PROBE, type ProbeId } from '@/types/probe-agent';
 import { agentIdOf, probeIdsOf, probeOf } from '../targets/probes';
+import { LOSS_READINGS_IN_A_ROW, sustainedLoss as sustainedLossOf, type LossReading } from '../targets/sustained-loss';
 
 // Use sqlite3.Database type
 type Database = sqlite3.Database;
@@ -1451,6 +1452,7 @@ export async function getLatestMeasurementForAllTargets(): Promise<Record<string
     ),
     loadProbes(database),
   ]);
+  const recentLoss = await getRecentLossReadings(database);
 
   // Newest first, so the first row seen for a probe of a target (or for one
   // family of it) is the one to keep.
@@ -1485,9 +1487,39 @@ export async function getLatestMeasurementForAllTargets(): Promise<Record<string
     map[targetId] = wanted.length > 1
       ? combineProbes(readings, wanted)
       : [...readings.values()][0];
+    map[targetId].sustainedLoss = sustainedLossOf(recentLoss.get(targetId) ?? []);
   }
 
   return map;
+}
+
+/**
+ * The last few readings of each family of each probe of each target, for the
+ * rule that makes a monitor degraded. One lookup for each through the same
+ * index as the newest reading: the timestamp of the oldest one wanted is found
+ * first, and everything from there on is read.
+ */
+async function getRecentLossReadings(database: sqlite3.Database): Promise<Map<string, LossReading[]>> {
+  const recentOf = (family: string) => `
+    SELECT m.target_id, m.probe, m.family, m.timestamp, m.packet_loss, m.success
+    FROM target_probes tp
+    CROSS JOIN measurements m ON m.target_id = tp.target_id AND m.probe = tp.probe AND m.family ${family}
+      AND m.timestamp >= COALESCE((SELECT timestamp FROM measurements WHERE target_id = tp.target_id AND probe = tp.probe AND family ${family}
+                                   ORDER BY timestamp DESC LIMIT 1 OFFSET ${LOSS_READINGS_IN_A_ROW - 1}), 0)
+    WHERE tp.removed_at IS NULL`;
+
+  const rows = await allSql<Pick<LatestRow, 'target_id' | 'probe' | 'family' | 'timestamp' | 'packet_loss' | 'success'>>(
+    database,
+    `${recentOf('IS NULL')} UNION ALL ${recentOf('= 4')} UNION ALL ${recentOf('= 6')}`
+  );
+
+  const byTarget = new Map<string, LossReading[]>();
+  for (const row of rows) {
+    const list = byTarget.get(row.target_id) ?? [];
+    list.push({ probe: row.probe, family: row.family, timestamp: row.timestamp, packetLoss: row.packet_loss ?? 0, success: row.success === 1 });
+    byTarget.set(row.target_id, list);
+  }
+  return byTarget;
 }
 
 /**

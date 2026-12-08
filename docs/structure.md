@@ -53,7 +53,7 @@ src/
 | `game-ping/` | Game Server Ping: the games and their regions, with the source of each (`catalogue.ts` for the shapes, `games.ts` for the list), Valve's relays read live (`valve.ts`), testing one region from one probe (`run.ts`), and what a run has found, for the page (`results.ts`, pure). |
 | `bgp/` | BGP monitoring: following RIS Live (`ris-live.ts`) and asking RIPEstat (`ripestat.ts`), judging a prefix (`assess.ts`), learning what is normal for it (`learn.ts`), the monitor that runs it all (`monitor.ts`), keeping it (`store.ts`), how your networks reach a prefix, from this server and each probe agent (`home.ts`), when a route is flapping (`flapping.ts`), exchanges' peering LANs from PeeringDB (`exchanges.ts`), their members' addresses on them from IXPDB (`ixpdb.ts`), and the pure helpers the pages share (`prefix.ts`, `path.ts`, `collectors.ts`, `countries.ts`, and `scope.ts` for narrowing a prefix's page to a place or an upstream). |
 | `db/` | The database: opening and querying it, migrations, maintenance. |
-| `targets/` | Targets and groups as data: checking a new one, sharing, actions taken on several, group paths and health, the sidebar's layout. |
+| `targets/` | Targets and groups as data: checking a new one, sharing, actions taken on several, group paths and health, the Monitors page's layout (`sidebar-layout.ts`) and how a monitor stands (`monitor-state.ts`). |
 | `charts/` | Readings turned into what is drawn: series, ticks, colours. |
 | `reports/` | Readings turned into words: outages, evidence for an ISP, where a target's loss is, and the day of readings the overview is worked out from (`day-readings.ts`). |
 | `mcp/` | The MCP server: the protocol and the tools. |
@@ -72,9 +72,10 @@ installs Arc components that import it as `@/lib/utils`.
 |--------|---------------|
 | `shell/` | What wraps every page: theme, service worker, install prompt, session watcher, the logo. |
 | `dashboard/` | The dashboard frame: the page itself, its top bar, panes, skeletons. |
-| `sidebar/` | The sidebar and what opens from it: groups, sharing, deleting, the target checklist, the Overview and Tools tiles (`page-tiles.tsx`). |
+| `sidebar/` | The sidebar: navigation only. Its pages (`nav-row.tsx`), the collapsed rail, the signed-in user card and the version badge. |
+| `monitors/` | The Monitors page: its table, group rows, toolbar, and what opens from it (groups, sharing, deleting, moving), with dragging a row (`use-target-drag.ts`). |
 | `game-ping/` | Game Server Ping: the page, running a test (`use-region-test.ts`), its progress and summary (`test-summary.tsx`) and the grid of readings (`region-results.tsx`). |
-| `targets/` | A target's page and form, and the panels on it. |
+| `targets/` | A target's page and form, and the panels on it, with what is shared with other pages: the checklist of targets to tick and the status light. |
 | `charts/` | Charts and what drives them: the smoke trace, comparisons, the time range. |
 | `alerts/` | The alerts page. |
 | `routing/` | BGP monitoring: the list of watched prefixes and a prefix's page, with its charts, and placeholders shaped like them for while they load (`skeleton.tsx`). |
@@ -167,7 +168,7 @@ These are rules about what may import what, and two of them are enforced.
   one job: split it by subject.
 - A file of more than about **800 lines** is due a look. Split a component into
   the parts a reader would name, and logic into the steps it takes.
-  `dashboard/dashboard.tsx`, `sidebar/sidebar.tsx` and `settings/settings-page.tsx`
+  `dashboard/dashboard.tsx` and `settings/settings-page.tsx`
   are over this now, and are the first to split.
 
 ## Moving files

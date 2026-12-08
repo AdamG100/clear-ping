@@ -1,0 +1,129 @@
+'use client'
+
+import { motion, useReducedMotion } from 'motion/react'
+import { ChevronDown, ChartLine, Folder, FolderPlus, Pencil, Plus, Share2, ArrowUp, ArrowDown } from 'lucide-react'
+import { Badge } from '@/components/arc/badge/badge'
+import { Checkbox } from '@/components/arc/checkbox/checkbox'
+import type { DropdownItem } from '@/components/arc/dropdown-menu/dropdown-menu'
+import { motionTokens } from '@/components/arc/lib/motion-tokens'
+import { describeTrouble, type StateCounts } from '@/lib/targets/monitor-state'
+import { cn } from '@/lib/utils'
+import { ROW_GRID } from './columns'
+import { RowMenu } from './row-menu'
+
+const ICON = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const
+
+/** What can be done to a group from its row. Each is left out where it cannot be done, or the account may not. */
+export interface GroupActions {
+  compare?: (group: string) => void
+  addMonitor?: (group: string) => void
+  addGroupInside?: (group: string) => void
+  edit?: (group: string) => void
+  share?: (group: string) => void
+  /** Move it up or down among the groups beside it. Each is absent at the end it cannot go. */
+  moveUp?: (group: string) => void
+  moveDown?: (group: string) => void
+}
+
+/** The menu of a group, shared by the group's row and anything else that offers the same. */
+export function groupMenuItems(group: string, members: number, actions: GroupActions): DropdownItem[] {
+  const items: (DropdownItem | false | undefined)[] = [
+    actions.compare && members > 1 && { label: 'Compare on one chart', icon: <ChartLine {...ICON} />, onSelect: () => actions.compare?.(group) },
+    actions.addMonitor && { label: 'Add monitor here', icon: <Plus {...ICON} />, onSelect: () => actions.addMonitor?.(group) },
+    actions.addGroupInside && { label: 'New group inside', icon: <FolderPlus {...ICON} />, onSelect: () => actions.addGroupInside?.(group) },
+    actions.share && members > 0 && { label: 'Share', icon: <Share2 {...ICON} />, onSelect: () => actions.share?.(group) },
+    actions.moveUp && { label: 'Move up', icon: <ArrowUp {...ICON} />, separatorBefore: true, onSelect: () => actions.moveUp?.(group) },
+    actions.moveDown && { label: 'Move down', icon: <ArrowDown {...ICON} />, onSelect: () => actions.moveDown?.(group) },
+    actions.edit && { label: 'Rename, move or delete', icon: <Pencil {...ICON} />, separatorBefore: !actions.moveUp && !actions.moveDown, onSelect: () => actions.edit?.(group) },
+  ]
+  return items.filter((item): item is DropdownItem => !!item)
+}
+
+interface GroupRowProps {
+  group: string
+  /** What it is called on its row: its own name in the tree, its whole path out of it. */
+  label: string
+  depth: number
+  members: number
+  counts: StateCounts
+  collapsed: boolean
+  /** Whether what is in it, and in the groups inside it, is ticked: all, some or none. */
+  ticked: boolean | 'indeterminate'
+  /** Something dragged is over it, and would land in it. */
+  dropDestination?: boolean
+  /** Left out where it is not a group of its own: the Ungrouped list. */
+  actions?: GroupActions
+  onToggleCollapse: (group: string) => void
+  onToggleTicked: (group: string, ticked: boolean) => void
+}
+
+/**
+ * A group as a header row of the table: fold it away or open it, tick all it
+ * holds, open it as one chart, and the menu of what else can be done to it.
+ */
+export function GroupRow({ group, label, depth, members, counts, collapsed, ticked, dropDestination = false, actions, onToggleCollapse, onToggleTicked }: GroupRowProps) {
+  const trouble = describeTrouble(counts)
+  const reduced = useReducedMotion()
+  // Several monitors open as one chart; a group of one has nothing to compare, so its name only folds it.
+  const opensChart = !!actions?.compare && members > 1
+  const nameClass = 'min-w-0 truncate text-left text-sm font-medium text-foreground'
+
+  return (
+    <div
+      role="row"
+      data-group-header={group}
+      className={cn(
+        ROW_GRID,
+        'min-h-11 border-t border-border bg-muted/40 py-1.5 transition-colors',
+        dropDestination && 'bg-primary/10 ring-1 ring-inset ring-primary/40'
+      )}
+    >
+      <div role="cell">
+        {members > 0 && (
+          <Checkbox checked={ticked} onCheckedChange={next => onToggleTicked(group, next === true)} aria-label={`Select every monitor in ${label}`} />
+        )}
+      </div>
+      <div role="cell" className="flex min-w-0 items-center gap-1.5" style={{ paddingLeft: depth * 20 }}>
+        <button
+          type="button"
+          onClick={() => onToggleCollapse(group)}
+          aria-expanded={!collapsed}
+          aria-label={`${collapsed ? 'Open' : 'Fold away'} ${label}`}
+          className="flex shrink-0 cursor-pointer rounded p-0.5 text-muted-foreground hover:text-foreground"
+        >
+          <motion.span
+            className="flex"
+            initial={false}
+            animate={{ rotate: collapsed ? -90 : 0 }}
+            transition={reduced ? { duration: 0 } : motionTokens.spring.smooth}
+          >
+            <ChevronDown size={16} strokeWidth={1.75} aria-hidden="true" />
+          </motion.span>
+        </button>
+        <Folder size={16} strokeWidth={1.75} aria-hidden="true" className="shrink-0 text-muted-foreground" />
+        {opensChart ? (
+          <button type="button" onClick={() => actions?.compare?.(group)} className={cn(nameClass, 'cursor-pointer hover:underline')} title="Show every monitor in this group on one chart">
+            {label}
+          </button>
+        ) : (
+          <button type="button" onClick={() => onToggleCollapse(group)} className={cn(nameClass, 'cursor-pointer')}>
+            {label}
+          </button>
+        )}
+        <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">{members}</span>
+        {trouble && (
+          <span className="shrink-0">
+            <Badge size="sm" tone={counts.down > 0 ? 'danger' : 'warning'}>{trouble}</Badge>
+          </span>
+        )}
+      </div>
+      {/* The group has no status, uptime or response of its own: those cells are left empty so the menu stays at the end. */}
+      <div role="cell" />
+      <div role="cell" className="hidden @2xl/main:block" />
+      <div role="cell" className="hidden @4xl/main:block" />
+      <div role="cell" className="hidden @4xl/main:block" />
+      <div role="cell" className="hidden @4xl/main:block" />
+      <div role="cell">{actions && <RowMenu label={`Actions for the group ${label}`} items={groupMenuItems(group, members, actions)} />}</div>
+    </div>
+  )
+}
