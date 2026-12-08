@@ -32,6 +32,10 @@ it too. Single sign-on on its own leaves the question up: the dashboard and
 the API stay open until sign-in is required. With `CLEARPING_AUTH=off` the
 question stays away, because that is how you get back in.
 
+**Turn on sign-in** in that question asks you to confirm first, then says so
+when it is done, and the switches under Access show it at once. On a phone the
+question is short and its buttons sit inside it.
+
 > [!NOTE]
 > Changing anything under Settings always takes being signed in, even while
 > sign-in is off for the dashboard. Otherwise anyone who could open the page could
@@ -192,7 +196,9 @@ A browser stops a page from one site reading another's API unless that API
 allows it. **Websites that may call the API**, under Settings → Access, lists
 the addresses (`https://home.example.com`, the site alone, with no path) whose
 pages may. Nothing is allowed until listed, and there is no wildcard: it would
-let any page a visitor opens read a ClearPing on their private network.
+let any page a visitor opens read a ClearPing on their private network. Each
+address is checked as you add it (`http://` or `https://`, a host and maybe a
+port, no path), and one that will not do is refused with the reason.
 
 - A listed page may call the API, and the MCP address, from the browser, and
   read the answers. It is **never taken for a signed-in account**: its requests
@@ -318,8 +324,9 @@ from ClearPing's routes like the rest of sign-in.
   expired, and stops working. It is refused the same way as a revoked one.
 - **Re-roll** makes a new key with the same name, level and lifetime, shows it
   once, and revokes the old one at once. Update whatever was using it.
-- Revoking stops it at once. The key stays in the list, marked revoked, so the
-  activity it was used for still says whose it was.
+- Revoking stops it at once. The key stays in the list, marked revoked (its
+  Expires column then says *Revoked*), so the activity it was used for still
+  says whose it was.
 - Over MCP, a key is only taken over HTTPS or from ClearPing's own network; see
   [Keys are only taken encrypted](mcp.md#keys-are-only-taken-encrypted).
 - **Keys are honoured whether or not sign-in is on.** With sign-in off, a key is
@@ -360,7 +367,7 @@ or as long as **Settings → Privacy** says (30 days, 90 days or a year).
 keeps and asks of the internet. Anyone can open it; only an admin changes what
 applies to everyone.
 
-- **Hide addresses on screen**: off, from viewers (and anyone using ClearPing
+- **Hide addresses** (on screen): off, from viewers (and anyone using ClearPing
   without signing in), or from everyone. IP addresses and host names show as
   dots, keeping just enough to tell them apart: `203.0.113.10` is
   `•••.•••.•••.10`, `vps1.example.net` is `v•••.•••.net`. It covers monitors,
@@ -406,8 +413,10 @@ than prove anything, and an admin needs to read them to manage accounts.
 
 ## New accounts and password links
 
-**Settings → Accounts → Add an account** opens the form for a new one. Its
-password is set one of two ways:
+**Settings → Accounts → Add an account** opens the form for a new one. A
+username is 1 to 64 letters, digits, dots, dashes, underscores or `@`, with no
+spaces; the form says so as you type. The role starts as **Viewer** unless you
+choose another. Its password is set one of two ways:
 
 - **They choose it, with a link.** ClearPing gives the admin a one-time link
   to send on, by chat or email. It opens the sign-in page, where its owner
@@ -520,7 +529,9 @@ button on the sign-in page, with no password to keep for ClearPing.
 ### In ClearPing
 
 1. Settings → **Single sign-on**: paste the issuer, client ID and client secret.
-   **Check the issuer** confirms Authentik can be reached there.
+   All three are needed to save, and the issuer has to be an `https://` or `http://` address.
+   **Check the issuer** confirms Authentik can be reached there, and says
+   plainly if it cannot.
 2. Optionally, **Only members of this group**: an Authentik group name. Only
    its members can sign in through Authentik at all.
 3. **Save**, then turn on **Show "Sign in with Authentik"**.

@@ -11,6 +11,7 @@ import { PasswordField } from '@/components/arc/password-field/password-field'
 import { RadioGroup } from '@/components/arc/radio-group/radio-group'
 import { useToast } from '@/components/notifications'
 import { SegmentedField } from '@/components/segmented-field'
+import { MIN_PASSWORD_LENGTH, passwordProblem, usernameProblem } from '@/lib/security/credentials'
 import { DEFAULT_NEW_ROLE, ROLE_DETAIL, ROLE_LABEL, ROLES, type Role } from '@/lib/security/roles'
 import { HINT, ICON, LinkReady, PASSWORD_WAYS, send, type PasswordLink, type PasswordWay } from './password-dialog'
 
@@ -28,6 +29,9 @@ export function AddAccount({ onAdded }: { onAdded: () => void }) {
   const [password, setPassword] = useState('')
   const [role, setRole] = useState<Role>(DEFAULT_NEW_ROLE)
   const [busy, setBusy] = useState(false)
+  // Checked as it is typed, with the rule the server applies.
+  const nameProblem = username.trim() ? usernameProblem(username.trim()) : null
+  const passwordTooShort = way === 'password' && password !== '' && passwordProblem(password) !== null
   // The account just made with a link, and the link, until "Add another".
   const [made, setMade] = useState<{ username: string; link: PasswordLink } | null>(null)
 
@@ -72,7 +76,15 @@ export function AddAccount({ onAdded }: { onAdded: () => void }) {
     </div>
   ) : (
     <form noValidate onSubmit={add} className="space-y-4 text-foreground">
-      <Input label="Username" required autoComplete="off" value={username} onChange={event => setUsername(event.target.value)} />
+      <Input
+        label="Username"
+        required
+        autoComplete="off"
+        description="1 to 64 letters, digits, dots, dashes, underscores or @. No spaces."
+        error={nameProblem ?? undefined}
+        value={username}
+        onChange={event => setUsername(event.target.value)}
+      />
       <SegmentedField label="Their password" value={way} onValueChange={value => setWay(value as PasswordWay)} options={PASSWORD_WAYS} />
       {way === 'link' ? (
         <p className={HINT}>
@@ -83,7 +95,8 @@ export function AddAccount({ onAdded }: { onAdded: () => void }) {
         <PasswordField
           label="Password"
           required
-          description="10 characters or more. Pass it on to them yourself."
+          description={passwordTooShort ? (passwordProblem(password) ?? undefined) : `${MIN_PASSWORD_LENGTH} characters or more. Pass it on to them yourself.`}
+          aria-invalid={passwordTooShort || undefined}
           autoComplete="new-password"
           value={password}
           onChange={event => setPassword(event.target.value)}
@@ -97,10 +110,10 @@ export function AddAccount({ onAdded }: { onAdded: () => void }) {
           name="new-account-role"
           value={role}
           onValueChange={value => setRole(value as Role)}
-          options={ROLES.map(option => ({ value: option, label: ROLE_LABEL[option], description: ROLE_DETAIL[option] }))}
+          options={ROLES.map(option => ({ value: option, label: option === DEFAULT_NEW_ROLE ? `${ROLE_LABEL[option]} (the default)` : ROLE_LABEL[option], description: ROLE_DETAIL[option] }))}
         />
       </div>
-      <Button type="submit" loading={busy} disabled={busy || !username.trim() || (way === 'password' && !password)}>
+      <Button type="submit" loading={busy} disabled={busy || !username.trim() || nameProblem !== null || (way === 'password' && (!password || passwordTooShort))}>
         <UserPlus {...ICON} />
         {way === 'link' ? 'Add account and make link' : 'Add account'}
       </Button>

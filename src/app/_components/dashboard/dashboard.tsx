@@ -1810,13 +1810,14 @@ export function Dashboard() {
             transition={{ duration: 0.22, ease: [0.2, 0, 0, 1] }}
           >
             <ErrorBoundary label="Settings">
-              {/* The section is part of the address but not of the history:
-                  going back leaves Settings rather than stepping through it. */}
+              {/* Each section is a page of its own, in the history too: Back
+                  returns to the section before, as from a link in one section
+                  to another (the AI assistant's "Create a key"). */}
               <SettingsPage
                 section={page.section}
                 onOpenRouting={openRouting}
                 onProbesChanged={() => void reloadTargets()}
-                onSection={section => goTo({ kind: 'settings', section }, 'replace')}
+                onSection={section => goTo({ kind: 'settings', section })}
                 onShowTargetsFrom={agentId => {
                   // The list of that agent's monitors is the Monitors page.
                   setProbeFrom(agentId)

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/security/http';
+import { issuerProblem } from '@/lib/security/issuer';
 import { discover } from '@/lib/security/oidc';
 
 /**
@@ -16,6 +17,8 @@ export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => null);
   const issuer = typeof body?.issuer === 'string' ? body.issuer.trim() : '';
   if (!issuer) return NextResponse.json({ error: 'Give the issuer to test' }, { status: 400 });
+  const problem = issuerProblem(issuer);
+  if (problem) return NextResponse.json({ ok: false, error: problem });
 
   try {
     const found = await discover(issuer, fetch, true);

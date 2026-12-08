@@ -23,6 +23,30 @@ export function corsPath(pathname: string): boolean {
   return pathname.startsWith('/api/') && !pathname.startsWith('/api/auth/') && pathname !== '/api/health'
 }
 
+/** One entry made into an origin, or the reason it cannot be one. */
+function checkOrigin(text: string): { origin: string } | { error: string } {
+  if (text.includes('*')) return { error: `"${text}": a wildcard would let any website read this ClearPing. List each address.` }
+  let url: URL
+  try {
+    url = new URL(text)
+  } catch {
+    return { error: `"${text}" is not a web address. Write it like https://home.example.com` }
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return { error: `"${text}" must start with http:// or https://` }
+  if (url.username || url.password || url.search || url.hash || (url.pathname !== '/' && url.pathname !== '')) {
+    return { error: `"${text}" should be the site alone, such as ${url.origin}, with no path` }
+  }
+  return { origin: url.origin }
+}
+
+/** Why one entry of the list will not do, or null if it will: what the field says as it is added. */
+export function corsOriginProblem(entry: string): string | null {
+  const text = entry.trim()
+  if (!text) return 'Write the address of the website, such as https://home.example.com'
+  const checked = checkOrigin(text)
+  return 'error' in checked ? checked.error : null
+}
+
 /**
  * The list an admin typed, each entry made into an origin (`https://home.example.com`,
  * `http://192.168.1.20:8080`), or the reason it cannot be one. Pages are
@@ -37,18 +61,9 @@ export function parseCorsOrigins(input: unknown): { origins: string[] } | { erro
   for (const entry of input as string[]) {
     const text = entry.trim()
     if (!text) continue
-    if (text.includes('*')) return { error: `"${text}": a wildcard would let any website read this ClearPing. List each address.` }
-    let url: URL
-    try {
-      url = new URL(text)
-    } catch {
-      return { error: `"${text}" is not a web address. Write it like https://home.example.com` }
-    }
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') return { error: `"${text}" must start with http:// or https://` }
-    if (url.username || url.password || url.search || url.hash || (url.pathname !== '/' && url.pathname !== '')) {
-      return { error: `"${text}" should be the site alone, such as ${url.origin}, with no path` }
-    }
-    origins.add(url.origin)
+    const checked = checkOrigin(text)
+    if ('error' in checked) return checked
+    origins.add(checked.origin)
   }
   if (origins.size > MAX_ORIGINS) return { error: `At most ${MAX_ORIGINS} websites can be listed` }
   return { origins: [...origins] }

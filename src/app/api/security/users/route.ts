@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/security/http';
 import { DEFAULT_NEW_ROLE, isRole, ROLE_LABEL, type Role } from '@/lib/security/roles';
-import { passwordProblem } from '@/lib/security/secrets';
+import { passwordProblem } from '@/lib/security/credentials';
 import { createUser, createUserWithLink, recordActivity } from '@/lib/security/store';
 
 /**

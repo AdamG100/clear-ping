@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAuth } from '@/lib/security/auth';
 import { addressKeys, clientAddress, loginLockedFor, noteLoginFailure, noteLoginSuccess, refusal } from '@/lib/security/http';
 import { securityPolicy } from '@/lib/security/access';
-import { passwordProblem } from '@/lib/security/secrets';
+import { passwordProblem } from '@/lib/security/credentials';
 import { findUserByUsername, recordActivity } from '@/lib/security/store';
 
 /**

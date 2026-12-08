@@ -1,5 +1,6 @@
 import { generateRandomString } from 'better-auth/crypto'
 import { authDatabase, getAuth, placeholderEmail, SSO_PROVIDER_ID } from './auth'
+import { usernameProblem } from './credentials'
 import type { FactorsOwed } from './factors'
 import { ssoSessionOver } from './oidc'
 import { effectiveKeyAccess, isRole, type KeyAccess, type Role } from './roles'
@@ -118,8 +119,6 @@ export function actorOf(user: Pick<User, 'id' | 'username' | 'role'>): Extract<A
   return { kind: 'user', id: user.id, name: user.username, role: user.role }
 }
 
-export const USERNAME = /^[A-Za-z0-9._@-]{1,64}$/
-
 const PRIMARY = 'auth.primaryUser'
 
 /**
@@ -196,9 +195,8 @@ export async function signInTrouble(username: string, refusal: string): Promise<
 }
 
 export async function createUser(username: string, password: string, role: Role): Promise<User> {
-  if (!USERNAME.test(username)) {
-    throw new Error('A username is 1 to 64 letters, digits, dots, dashes, underscores or @')
-  }
+  const problem = usernameProblem(username)
+  if (problem) throw new Error(problem)
   const db = await authDatabase()
   if (db.prepare('SELECT 1 FROM "user" WHERE username = ?').get(username.toLowerCase())) {
     throw new Error('That username is taken')

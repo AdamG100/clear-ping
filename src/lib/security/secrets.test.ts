@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hashPassword, KEY_PREFIX, newToken, passwordProblem, sameSecret, tokenHash, verifyPassword } from './secrets'
+import { hashPassword, KEY_PREFIX, newToken, sameSecret, tokenHash, verifyPassword } from './secrets'
 
 describe('passwords', () => {
   it('checks a password against its hash, and nothing else', async () => {
@@ -17,11 +17,6 @@ describe('passwords', () => {
     await expect(verifyPassword('anything at all', 'md5$abc')).resolves.toBe(false)
   })
 
-  it('asks for a password long enough to be worth having', () => {
-    expect(passwordProblem('short')).toMatch(/at least 10/)
-    expect(passwordProblem(undefined)).toMatch(/at least 10/)
-    expect(passwordProblem('long enough!')).toBeNull()
-  })
 })
 
 describe('tokens', () => {

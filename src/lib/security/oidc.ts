@@ -3,6 +3,7 @@ import { createHmac, createPublicKey, constants, timingSafeEqual, verify, type J
 /** One of the provider's public keys, as its key set lists it. */
 type JsonWebKey = { kid?: string; use?: string; kty?: string; [field: string]: unknown }
 import { DEFAULT_NEW_ROLE, isRole, roleFromGroups, type Role } from './roles'
+import { issuerProblem } from './issuer'
 import { getJsonSetting, setJsonSetting } from './settings-store'
 
 /**
@@ -96,12 +97,22 @@ export async function saveSsoConfig(changes: Partial<SsoConfig>): Promise<SsoCon
   if (isRole(changes.newAccountRole)) next.newAccountRole = changes.newAccountRole
   if (typeof changes.issuer === 'string') {
     const issuer = changes.issuer.trim()
-    if (issuer && !isHttpUrl(issuer)) throw new Error('The issuer has to be an http(s) address')
+    if (issuer) {
+      const problem = issuerProblem(issuer)
+      if (problem) throw new Error(problem)
+    }
     next.issuer = issuer
   }
   if (typeof changes.redirectUri === 'string') {
     if (changes.redirectUri && !isHttpUrl(changes.redirectUri)) throw new Error('The redirect URI has to be an http(s) address')
     next.redirectUri = changes.redirectUri
+  }
+  // Saving the form is saying where the provider is: an empty one is not "off"
+  // (that is the switch), so it is refused rather than saved as nothing.
+  if ('issuer' in changes || 'clientId' in changes || 'clientSecret' in changes) {
+    if (!next.issuer) throw new Error(issuerProblem('') ?? 'Give the issuer')
+    if (!next.clientId) throw new Error('Give the client ID: the long value on the provider in Authentik')
+    if (!next.clientSecret) throw new Error('Give the client secret')
   }
   if (next.enabled && !ssoUsable(next)) {
     throw new Error('Single sign-on needs an issuer, a client ID and a client secret before it can be turned on')
@@ -145,9 +156,17 @@ function cache(): Cache {
 }
 
 async function getJson(url: string, fetchFn: FetchFn): Promise<Record<string, unknown>> {
-  const response = await fetchFn(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(TIMEOUT_MS) })
-  if (!response.ok) throw new Error(`${new URL(url).host} answered HTTP ${response.status}`)
-  return (await response.json()) as Record<string, unknown>
+  const host = new URL(url).host
+  let response: Response
+  try {
+    response = await fetchFn(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(TIMEOUT_MS) })
+  } catch {
+    throw new Error(`Could not reach ${host}: check the address and that ClearPing can reach it`)
+  }
+  if (!response.ok) throw new Error(`${host} answered HTTP ${response.status}`)
+  return (await response.json().catch(() => {
+    throw new Error(`${host} did not answer with an OpenID configuration: is that the issuer?`)
+  })) as Record<string, unknown>
 }
 
 /** The provider's own description of itself, from its well-known address. */

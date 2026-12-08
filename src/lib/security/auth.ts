@@ -10,6 +10,7 @@ import { createAccessControl } from 'better-auth/plugins/access'
 import { adminAc, defaultStatements, userAc } from 'better-auth/plugins/admin/access'
 import { apiKey } from '@better-auth/api-key'
 import { databasePath, getDatabase } from '../db/database'
+import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from './credentials'
 import { discover, getSsoConfig, groupsOf, inAllowedGroup, ssoRole, ssoUsable, usernameFrom, type Claims, type SsoConfig } from './oidc'
 import { ROLE_LABEL, type Role } from './roles'
 import { hashPassword, KEY_PREFIX, newToken, verifyPassword } from './secrets'
@@ -290,8 +291,8 @@ function buildOptions(db: Database.Database, secret: string, sso: SsoConfig, sit
       enabled: true,
       // Accounts are made by an admin, or as the first, by ClearPing itself.
       disableSignUp: true,
-      minPasswordLength: 10,
-      maxPasswordLength: 1024,
+      minPasswordLength: MIN_PASSWORD_LENGTH,
+      maxPasswordLength: MAX_PASSWORD_LENGTH,
       // ClearPing's own scrypt format, so passwords set before Better Auth still work.
       password: {
         hash: hashPassword,

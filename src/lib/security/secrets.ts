@@ -50,17 +50,6 @@ export function decoyHash(): Promise<string> {
   return (decoy ??= hashPassword(randomBytes(16).toString('hex')))
 }
 
-export const MIN_PASSWORD_LENGTH = 10
-
-/** Why a password will not do, or null if it will. */
-export function passwordProblem(password: unknown): string | null {
-  if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH) {
-    return `A password needs at least ${MIN_PASSWORD_LENGTH} characters`
-  }
-  if (password.length > 1024) return 'That password is too long'
-  return null
-}
-
 /** What a key looks like: `cp_` and 43 characters, so it can be recognised wherever it ends up. */
 export const KEY_PREFIX = 'cp_'
 
