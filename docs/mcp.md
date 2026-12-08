@@ -59,12 +59,15 @@ bridge is fetched the first time it is used. `--allow-http` is what lets it
 use an address that is not HTTPS, and is not needed for one that is.
 
 **claude.ai, and connectors in the Claude apps.** Settings, Connectors, Add
-custom connector, and paste the address. A connector added this way connects
-from Anthropic's servers and not from your computer, so the address has to be
-reachable from the internet. A ClearPing on a home or office network is not;
-use Claude Desktop as above, or Claude Code, for one of those. A custom
-connector also has no field for a token like ClearPing's, so it cannot connect
-to one that asks for a token.
+custom connector, and paste the address.
+
+> [!NOTE]
+> A connector added this way connects
+> from Anthropic's servers and not from your computer, so the address has to be
+> reachable from the internet. A ClearPing on a home or office network is not;
+> use Claude Desktop as above, or Claude Code, for one of those. A custom
+> connector also has no field for a token like ClearPing's, so it cannot connect
+> to one that asks for a token.
 
 **Any other client.** Add it as a remote server over HTTP (Streamable HTTP):
 
@@ -138,10 +141,11 @@ ping. Everything added goes through the same check as that form, a list with a
 mistake in it is turned away whole, and a monitor already monitored the same way
 is passed over and reported, not added twice.
 
-Two things are left out on purpose. Nothing here **deletes**: a monitor's whole
-history goes with it and does not come back, so that stays a button for a
-person to press. Pausing is the way an assistant stops something being
-monitored. And **alerts** cannot be seen or changed.
+> [!NOTE]
+> Two things are left out on purpose. Nothing here **deletes**: a monitor's whole
+> history goes with it and does not come back, so that stays a button for a
+> person to press. Pausing is the way an assistant stops something being
+> monitored. And **alerts** cannot be seen or changed.
 
 Each of these tools is marked as one that changes something, so a client such
 as Claude Code asks you before it runs one. To an assistant without such a key
@@ -239,9 +243,12 @@ always asked for. Move to keys made in Settings and unset it.
 
 ### Keys are only taken encrypted
 
-A key sent over plain HTTP across the internet can be read by anything on the
-way, and whoever reads it can do what the key can. So a request carrying a key
-is taken only if it is one of:
+> [!WARNING]
+> A key sent over plain HTTP across the internet can be read by anything on the
+> way, and whoever reads it can do what the key can.
+
+A request carrying a key is therefore taken
+only if it is one of:
 
 - **over HTTPS**, from anywhere. ClearPing in a datacentre and an assistant at
   home is this case: put it behind a proxy that does TLS

@@ -137,9 +137,10 @@ the server's status and times a ping, which is the figure the game's multiplayer
 screen shows. The name that is sent with it is the monitor's, so a proxy that
 picks a server by name picks the right one.
 
-For a Steam game, use the server's **query port**. For many games it is the game port, but not for
-all: Rust's is set by `server.queryport`, Valheim's is the game port plus one, and
-ARK's is 27015 by default.
+> [!NOTE]
+> For a Steam game, use the server's **query port**. For many games it is the game port, but not for
+> all: Rust's is set by `server.queryport`, Valheim's is the game port plus one, and
+> ARK's is 27015 by default.
 
 **Games that answer no query.** Current Call of Duty, Valorant, League of
 Legends, Fortnite and most other big online games run their own servers with
@@ -200,8 +201,11 @@ dashboard's (or probe agent's) address.
 
 A response counts as a success when its status is the expected one — any 2xx or 3xx
 by default, or exactly the status you set — and, if a keyword is set, the body
-contains it. Redirects are not followed: a redirect is an answer from the server
-being watched, and following it would measure a different server.
+contains it.
+
+> [!NOTE]
+> Redirects are not followed: a redirect is an answer from the server
+> being watched, and following it would measure a different server.
 
 The time recorded is from starting the request to the first byte of the response.
 The latest probe's time is also broken down into connect, TLS and server wait, and
@@ -410,8 +414,9 @@ beside its probes: one line for each probe that measures it.
 Only the median is drawn. The latency spread that surrounds it on a single
 monitor's chart would bury a dozen overlapping lines, and is one click away.
 
-Groups can mix probe types, but a 400 ms HTTP check and a 2 ms ping share one
-scale, so the ping will be a flat line at the bottom. Group like with like.
+> [!TIP]
+> Groups can mix probe types, but a 400 ms HTTP check and a 2 ms ping share one
+> scale, so the ping will be a flat line at the bottom. Group like with like.
 
 ## Traceroute
 
@@ -429,9 +434,10 @@ from the point where replies stopped.
 Hop names come from reverse DNS and are looked up after the trace is stored, so the
 route appears at once and the names fill in over the following seconds.
 
-A hop that shows 100% loss while later hops answer is a router that forwards traffic
-but will not reply to probes. It is labelled as such and is not the fault. The fault
-is where replies stop and never resume.
+> [!TIP]
+> A hop that shows 100% loss while later hops answer is a router that forwards traffic
+> but will not reply to probes. It is labelled as such and is not the fault. The fault
+> is where replies stop and never resume.
 
 Uses the system `tracert` (Windows) or `traceroute` (Linux, macOS), which must be
 installed. The probes are ICMP echo, the same packets the ping probes send, and

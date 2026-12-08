@@ -287,11 +287,13 @@ Each monitor on the Monitors page has a ⋯ menu: **Open**, **Copy address**,
 
 - **Pause** stops it being measured and keeps everything it has recorded.
   This is the way to stop watching something for a while.
-- **Delete** removes the monitor and every reading it ever had, and cannot be
-  undone. The delete dialog offers to pause it instead.
 - **Several at once**: tick them (the search finds them, and a group's box ticks
   all it holds) and choose **Delete** in the bar. The delete dialog lets you tick
   more, or whole groups, and the button has to be held down.
+
+> [!CAUTION]
+> **Delete** removes the monitor and every reading it ever had, and cannot be
+> undone. The delete dialog offers to pause it instead.
 
 Monitors are dragged by their handle to put them in order, or into another
 group. Groups are put in order with **Move up** and **Move down**, and moved
@@ -321,10 +323,13 @@ the ones another sent. Tick the monitors, then make:
 - **a file**, which can also be kept as a backup, or sent where a link cannot
   go. The same dialog on the other side reads it.
 
-Either one carries what the monitors are, never what they have recorded, and
-never an alert, since where an alert is sent is usually a URL with a password
-in it. Everything is checked before anything is added, and nothing is added if
-one is wrong. A monitor measured from a probe agent the other ClearPing does
+> [!NOTE]
+> Either one carries what the monitors are, never what they have recorded, and
+> never an alert, since where an alert is sent is usually a URL with a password
+> in it. Everything is checked before anything is added, and nothing is added if
+> one is wrong.
+
+A monitor measured from a probe agent the other ClearPing does
 not have is pointed out, by the probe's name, so it can be set up there.
 
 ## Several probes for one monitor

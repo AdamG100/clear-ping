@@ -16,8 +16,11 @@ is three things:
 
 One alert covers every monitor ticked for it, but each monitor is judged on its
 own: it fires and clears separately, and one monitor in trouble says nothing
-about the rest. A monitor added later is not ticked for anything until you tick
-it, including one added to a group whose other monitors are all ticked.
+about the rest.
+
+> [!NOTE]
+> A monitor added later is not ticked for anything until you tick
+> it, including one added to a group whose other monitors are all ticked.
 
 The Alerts button shows how many alerts are firing, and each monitor's page lists
 the alerts watching it. On the Alerts screen each alert is a row that says
@@ -194,9 +197,10 @@ for you. A few things worth knowing:
 Leave the box empty and nothing is sent. The alert still fires and clears, and
 shows on the Alerts screen and in the count on the Alerts button.
 
-Use **Send test** on an alert to send a sample message, marked as a test, and
-find a mistyped URL now rather than during an outage. It changes nothing about
-the alert's state, and if a service refuses the message it says why.
+> [!TIP]
+> Use **Send test** on an alert to send a sample message, marked as a test, and
+> find a mistyped URL now rather than during an outage. It changes nothing about
+> the alert's state, and if a service refuses the message it says why.
 
 Delivery failures are logged and swallowed: a service that is down must never
 stop the prober from measuring.

@@ -104,9 +104,14 @@ docker run … -p 100.64.0.7:7380:7380 …
 
 If the agent is reached at a public address, the add form warns you, and the
 list says **Internet**. The connection is still encrypted, and the agent still
-only answers to the token. But its port is open to anyone who finds it, and
-ClearPing can't close it from where it is. On the agent's machine, let only
-the dashboard's address through. For example, with `ufw`:
+only answers to the token.
+
+> [!WARNING]
+> Its port is open to anyone who finds it, and
+> ClearPing can't close it from where it is. On the agent's machine, let only
+> the dashboard's address through.
+
+For example, with `ufw`:
 
 ```bash
 sudo ufw allow from 203.0.113.10 to any port 7380 proto tcp   # the dashboard's public IP
@@ -117,8 +122,9 @@ Many VPS providers also have a firewall in their control panel that does the
 same thing. Docker publishes ports around `ufw`, so with Docker use the
 provider's firewall, or bind the published port to one address.
 
-If you can, put both machines on a tailnet instead (see above). Then there is
-no port to close at all.
+> [!TIP]
+> If you can, put both machines on a tailnet instead (see above). Then there is
+> no port to close at all.
 
 ## Running it
 
@@ -132,8 +138,10 @@ docker run -d --name clearping-probe-agent --restart unless-stopped \
   ghcr.io/adamg100/clear-ping-probe-agent:latest
 ```
 
-Keep the volume. The agent's certificate is kept in it, and a new certificate
-means confirming it again in the dashboard (see [Its certificate](#its-certificate)).
+> [!IMPORTANT]
+> Keep the volume. The agent's certificate is kept in it, and a new certificate
+> means confirming it again in the dashboard (see [Its certificate](#its-certificate)).
+
 To keep it in a folder instead (`-v ./data:/data`), create the folder and give
 it to uid 1000 first, which the container runs as, or it stops with
 "permission denied": `mkdir -p data && sudo chown 1000:1000 data`.
@@ -323,8 +331,11 @@ in Settings. If the agent ever presents a different one, the dashboard stops
 talking to it and marks it **Certificate changed**, with the new fingerprint.
 That is expected if the agent was reinstalled, or lost its data volume:
 compare the new fingerprint with the one in the agent's log, then choose
-**Trust new certificate**. If you didn't change anything, something between
-the two machines may be pretending to be the agent. Don't trust it.
+**Trust new certificate**.
+
+> [!WARNING]
+> If you didn't change anything, something between
+> the two machines may be pretending to be the agent. Don't trust it.
 
 ## Updating it
 

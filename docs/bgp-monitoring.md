@@ -5,9 +5,10 @@ reaches them, as RIPE RIS's route collectors see it, and how your own network
 reaches them. It is for anyone who needs to know when a route moves, such as a
 prefix taken off the exchanges onto transit during a DDoS mitigation.
 
-It is off until an admin turns it on in **Settings › Routing**. While it is off,
-Routing is greyed out in the sidebar (an admin's row opens that setting), and
-ClearPing asks nothing of RIPE or PeeringDB.
+> [!IMPORTANT]
+> It is off until an admin turns it on in **Settings › Routing**. While it is off,
+> Routing is greyed out in the sidebar (an admin's row opens that setting), and
+> ClearPing asks nothing of RIPE or PeeringDB.
 
 ## Where the data comes from
 
@@ -71,10 +72,11 @@ going through an upstream instead. That is so even when the upstream is one it
 already used for the rest of the world, which is why it is judged on its own
 (Off the exchange, below).
 
-BGP cannot say which exchange a route uses: the exchanges' route servers stay
-out of the path. **At the exchanges** says where the way from your networks
-probably crosses one, from PeeringDB's member lists, and a traceroute, in
-**From your networks**, says for sure.
+> [!NOTE]
+> BGP cannot say which exchange a route uses: the exchanges' route servers stay
+> out of the path. **At the exchanges** says where the way from your networks
+> probably crosses one, from PeeringDB's member lists, and a traceroute, in
+> **From your networks**, says for sure.
 
 ## How a prefix stands
 
