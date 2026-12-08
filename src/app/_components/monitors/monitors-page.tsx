@@ -37,6 +37,7 @@ import { DeleteTargetsDialog } from './delete-targets-dialog'
 import { RowDragOverlay } from './drag-overlay'
 import { GroupDialog, type GroupDialogTask } from './group-dialog'
 import { GroupRow, type GroupActions } from './group-row'
+import { DeferredRow } from './deferred-row'
 import { MonitorRow, type MonitorActions } from './monitor-row'
 import { MoveToGroupDialog } from './move-to-group-dialog'
 import { ShareDialog } from './share-dialog'
@@ -640,6 +641,7 @@ export function MonitorsPage({
                                   <div aria-hidden="true" className="absolute inset-x-2 inset-y-1 rounded-lg border border-dashed border-primary/40 bg-primary/5" />
                                 )}
                                 <div className={cn(isSource && 'invisible')}>
+                                  <DeferredRow>
                                   <MonitorRow
                                     target={target}
                                     day={dayById.get(id)}
@@ -651,6 +653,7 @@ export function MonitorsPage({
                                     actions={actions}
                                     onHandlePointerDown={canDrag ? drag.onHandlePointerDown : undefined}
                                   />
+                                  </DeferredRow>
                                 </div>
                               </motion.div>
                             )

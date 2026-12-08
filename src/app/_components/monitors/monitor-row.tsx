@@ -2,7 +2,7 @@
 
 import { memo } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import { Activity, Cable, ClipboardCopy, Copy, ExternalLink, Gamepad2, Globe, GripVertical, Network, Pause, Pencil, Play, Plug, Share2, Trash2, type LucideIcon } from 'lucide-react'
+import { Activity, Cable, ClipboardCopy, Copy, ExternalLink, Gamepad2, Globe, Network, Pause, Pencil, Play, Plug, Share2, Trash2, type LucideIcon } from 'lucide-react'
 import { Checkbox } from '@/components/arc/checkbox/checkbox'
 import { Tooltip } from '@/components/arc/tooltip/tooltip'
 import { useToast } from '@/components/notifications'
@@ -169,7 +169,10 @@ export const MonitorRow = memo(function MonitorRow({
                 : 'text-muted-foreground/0 hover:text-muted-foreground/70! group-hover/monitor:text-muted-foreground/40 touch:text-muted-foreground/40'
             )}
           >
-            <GripVertical className="h-3.5 w-3.5" />
+            {/* The six dots as one path: a row has little room to spare for elements. */}
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={4} strokeLinecap="round" aria-hidden="true" className="h-3.5 w-3.5">
+              <path d="M9 12h.01M9 5h.01M9 19h.01M15 12h.01M15 5h.01M15 19h.01" />
+            </svg>
           </button>
         )}
         <span
