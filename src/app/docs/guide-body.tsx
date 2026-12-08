@@ -3,6 +3,8 @@ import { Children, isValidElement, type ComponentProps, type ReactElement, type 
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { CodeBlock } from '@/components/arc/code-block/code-block'
+import { GuideAlert } from './guide-alert'
+import { isAlertKind, remarkAlerts } from '@/lib/docs/alerts'
 import { docLink } from '@/lib/docs/links'
 import { GUIDE_SLUGS, type Guide } from '@/lib/docs/guides'
 import { cn } from '@/lib/utils'
@@ -90,7 +92,11 @@ function componentsFor(guide: Guide): Components {
     ul: ({ children }) => <ul className="my-4 list-disc space-y-1.5 pl-6 marker:text-faint">{children}</ul>,
     ol: ({ children }) => <ol className="my-4 list-decimal space-y-1.5 pl-6 marker:text-faint">{children}</ol>,
     li: ({ children }) => <li className="leading-relaxed [&>ol]:my-2 [&>p]:my-2 [&>ul]:my-2">{children}</li>,
-    blockquote: ({ children }) => <blockquote className="my-4 border-l-2 border-border-strong pl-4 text-muted-foreground [&>p]:my-2">{children}</blockquote>,
+    blockquote: ({ node, children }) => {
+      const kind = node?.properties?.dataAlert
+      if (isAlertKind(kind)) return <GuideAlert kind={kind}>{children}</GuideAlert>
+      return <blockquote className="my-4 border-l-2 border-border-strong pl-4 text-muted-foreground [&>p]:my-2">{children}</blockquote>
+    },
     hr: () => <hr className="my-8 border-border" />,
     strong: ({ children }) => <strong className="font-medium text-foreground">{children}</strong>,
     table: ({ children }) => (
@@ -118,7 +124,7 @@ function componentsFor(guide: Guide): Components {
 export function GuideBody({ guide }: { guide: Guide }) {
   return (
     <div className="text-[0.95rem] text-muted-foreground @container">
-      <Markdown remarkPlugins={[remarkGfm]} skipHtml components={componentsFor(guide)}>
+      <Markdown remarkPlugins={[remarkGfm, remarkAlerts]} skipHtml components={componentsFor(guide)}>
         {guide.source}
       </Markdown>
     </div>
