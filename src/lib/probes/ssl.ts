@@ -134,7 +134,9 @@ function handshake(
     const timer = setTimeout(() => finish({ ok: false, error: `No TLS handshake within ${Math.round(timeoutMs / 100) / 10}s` }), timeoutMs);
 
     // Not rejected: whether to trust it is for certificateProblem to say, with the reason.
+    // Nothing is sent over this connection: it is closed as soon as the certificate is read.
     const secure = (plain?: net.Socket) => {
+      // nosemgrep: problem-based-packs.insecure-transport.js-node.bypass-tls-verification.bypass-tls-verification
       const options: tls.ConnectionOptions = { rejectUnauthorized: false, host: address, servername, ...(ca ? { ca } : {}) };
       const upgraded = plain ? tls.connect({ ...options, socket: plain }) : tls.connect({ ...options, port });
       socket = upgraded;

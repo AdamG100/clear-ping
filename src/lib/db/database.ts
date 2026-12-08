@@ -1,7 +1,7 @@
 import path from 'path';
 import fs from 'fs';
 import sqlite3 from 'sqlite3';
-import { Target, TargetProbe, ProbeMeasurement, TargetStatistics, GroupOrder, LatestMeasurement, FamilyReading, ProbeReading, BucketedMeasurement, SparklinePoint, IpVersion, ProbeType, AddressFamily, DnsResolverReading, ProbeDetails } from '@/types/probe';
+import { Target, TargetProbe, ProbeMeasurement, TargetStatistics, GroupOrder, LatestMeasurement, FamilyReading, ProbeReading, BucketedMeasurement, SparklinePoint, IpVersion, ProbeType, ProbeConfig, AddressFamily, DnsResolverReading, ProbeDetails } from '@/types/probe';
 import { addressFamilyFor, FAMILY_LABEL, isDualStack } from '../probes/host';
 import { median, percentile } from '../probes/metrics';
 import { lossBandIndex, PACKET_LOSS_BANDS } from '../charts/packet-loss-colors';
@@ -979,6 +979,23 @@ export async function updateTarget(id: string, updates: Partial<Target>): Promis
 
   if (fields.length === 0 && !probeChange) return false;
 
+  // Header values were given for one address. Pointing the monitor somewhere
+  // else (or making it another kind) without giving them again must not send
+  // them there: someone who may edit monitors but was never shown the values
+  // could otherwise collect them on a server of their own.
+  let movesAway = false;
+  if (updates.host !== undefined || updates.probeType !== undefined || updates.probeConfig !== undefined) {
+    const [before] = await allSql<{ host: string; probe_type: string; probe_config: string | null }>(database, 'SELECT host, probe_type, probe_config FROM targets WHERE id = ?', [id]);
+    if (before) {
+      const was = (before.probe_config ? JSON.parse(before.probe_config) : {}) as ProbeConfig;
+      const next = updates.probeConfig;
+      movesAway =
+        (updates.host !== undefined && updates.host !== before.host) ||
+        (updates.probeType !== undefined && updates.probeType !== before.probe_type) ||
+        (next !== undefined && ((next.scheme ?? null) !== (was.scheme ?? null) || (next.port ?? null) !== (was.port ?? null)));
+    }
+  }
+
   if (updates.group !== undefined) await keepGroup(database, updates.group);
 
   let changed = false;
@@ -996,6 +1013,7 @@ export async function updateTarget(id: string, updates: Partial<Target>): Promis
       });
     });
   }
+  if (changed && movesAway) await forgetSecretsNotGiven(database, id, secrets?.values ?? new Map());
   if (secrets && changed) await keepSecrets(database, id, secrets);
   if (updates.probeType === 'heartbeat' && changed) await ensureHeartbeatRow(database, id);
   if (probeChange) changed = (await setTargetProbes(id, probeChange)) || changed;
@@ -1028,6 +1046,17 @@ async function keepSecrets(database: Database, targetId: string, secrets: SplitC
     database,
     `DELETE FROM target_secrets WHERE target_id = ? AND kind = 'header'${secrets.names.length > 0 ? ` AND name NOT IN (${kept})` : ''}`,
     [targetId, ...secrets.names]
+  );
+}
+
+/** Drop every stored header value of a monitor but the ones given again just now. */
+async function forgetSecretsNotGiven(database: Database, targetId: string, given: ReadonlyMap<string, string>): Promise<void> {
+  const names = [...given.keys()];
+  const kept = names.map(() => '?').join(', ');
+  await runSql(
+    database,
+    `DELETE FROM target_secrets WHERE target_id = ? AND kind = 'header'${names.length > 0 ? ` AND name NOT IN (${kept})` : ''}`,
+    [targetId, ...names]
   );
 }
 

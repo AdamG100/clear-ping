@@ -280,6 +280,33 @@ describe('taking readings through a probe agent', () => {
     expect((await getHeaderSecrets(created.id)).size).toBe(0)
   })
 
+  it('does not send stored header values to a new address unless they are given again', async () => {
+    const headers = [{ name: 'Authorization' }]
+    const created = await createTarget({
+      id: 'moved', name: 'Moved', host: 'api.example.com', probeType: 'http', interval: 60, status: 'active',
+      probeConfig: { scheme: 'https', headers: [{ name: 'Authorization', value: 'Bearer s3cret' }] },
+    })
+
+    // Saved again as it was: the value stays.
+    await updateTarget(created.id, { host: 'api.example.com', probeConfig: { scheme: 'https', headers } })
+    expect((await getHeaderSecrets(created.id)).size).toBe(1)
+
+    // A plain-HTTP or other-port version of the same host is somewhere else.
+    await updateTarget(created.id, { probeConfig: { scheme: 'http', headers } })
+    expect((await getHeaderSecrets(created.id)).size).toBe(0)
+
+    await updateTarget(created.id, { probeConfig: { scheme: 'https', headers: [{ name: 'Authorization', value: 'Bearer s3cret' }] } })
+    await updateTarget(created.id, { host: 'collector.example.net', probeConfig: { scheme: 'https', headers } })
+    expect((await getHeaderSecrets(created.id)).size).toBe(0)
+
+    // Given again with the new address: kept.
+    await updateTarget(created.id, { host: 'api.example.org', probeConfig: { scheme: 'https', headers: [{ name: 'Authorization', value: 'Bearer new' }] } })
+    expect([...(await getHeaderSecrets(created.id))]).toEqual([['authorization', 'Bearer new']])
+
+    await updateTarget(created.id, { host: 'collector.example.net' })
+    expect((await getHeaderSecrets(created.id)).size).toBe(0)
+  })
+
   it('stamps them with the dashboard’s clock and the target they are for', async () => {
     const { probeAgent, token } = await newAgent('Readings', 1)
     const running = await startAgent(token)
