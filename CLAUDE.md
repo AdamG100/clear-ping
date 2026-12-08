@@ -147,7 +147,7 @@ Things that bite:
   them: dialog (a plain dim overlay, no backdrop blur, which cost a whole page of painting), tooltip (dark colours), breadcrumb (a `title` on a crumb, for the full name of a shortened one), code-block (no `//` comments in shell),
   confirm-morph (a face reports the width it wants, not the width the room
   clamps it to, so the pill does not flicker between the two),
-  expandable-card (a `leading` slot for a status dot), dropdown-menu (a
+  expandable-card (a `leading` slot for a status dot), slider (a `hideLabel`, for a slider beside a field that shows the label), dropdown-menu (a
   `trigger` of the caller's own, an `align`, and a `trailing` slot and
   `ariaLabel` on an item, for a menu that lists pages, with a count), timeline (a `unit` for
   what its day count counts), alert (a circled tick

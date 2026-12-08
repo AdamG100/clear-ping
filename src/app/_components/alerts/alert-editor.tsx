@@ -13,7 +13,8 @@ import type { ProbeSummary } from '@/types/probe-agent'
 import { TRACEABLE_ALERT_METRICS, tracesByDefault, type AlertMetric, type GroupOrder, type Target } from '@/types/probe'
 import type { AlertResponse } from './alerts-view'
 import { ActionList, actionsOfDrafts, draftsOf, newDraft, type ActionDraft } from './action-list'
-import { ConditionBuilder, ruleStateFields, ruleStateOf, type RuleState } from './condition-builder'
+import { ConditionBuilder, ruleStateFields, ruleStateOf } from './condition-builder'
+import type { RuleState } from '@/lib/alerts/presets'
 import { FormSection } from './form-section'
 import { MonitorPicker } from './monitor-picker'
 import { NO_OPTIONS, optionsOf, ProbesAgree, ruleFields, WhereElse, type RuleOptions } from './rule-options'
@@ -169,7 +170,7 @@ export function AlertEditor({
   return (
     <form className="grid items-start gap-4 @4xl/main:grid-cols-[minmax(0,1fr)_22rem] @4xl/main:gap-6" noValidate onSubmit={event => { event.preventDefault(); handleSubmit() }}>
       <div className="min-w-0 space-y-4">
-        <FormSection number={1} tone="series-1" title="Condition" hint="Start from a common alert, then change anything.">
+        <FormSection number={1} tone="series-1" title="Condition" hint="Pick a common alert and adjust it, or build your own.">
           <ConditionBuilder state={rule} onChange={changeRule} />
         </FormSection>
 

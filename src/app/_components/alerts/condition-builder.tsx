@@ -1,27 +1,20 @@
 'use client'
 
-import { Plus, X } from 'lucide-react'
+import { CalendarClock, Clock, Globe, Percent, Plus, ShieldCheck, Timer, WifiOff, X, type LucideIcon } from 'lucide-react'
+import { useState } from 'react'
 import { Button } from '@/components/arc/button/button'
 import { NumberField } from '@/components/arc/number-field/number-field'
+import { RadioCards } from '@/components/arc/radio-cards/radio-cards'
 import { Select } from '@/components/arc/select/select'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/arc/tabs/tabs'
 import { SegmentedField } from '@/components/segmented-field'
 import { OPERATOR_WORDS } from '@/lib/alerts/delivery'
+import { activePreset, PRESETS, stateOfPreset, type RuleState } from '@/lib/alerts/presets'
 import { operatorOf } from '@/lib/alerts/rules'
+import { METRIC_SCALES } from '@/lib/alerts/slider-scales'
 import type { AlertCombine, AlertCondition, AlertOperator } from '@/types/alert-rules'
 import { ALERT_METRIC_LABELS, YES_NO_ALERT_METRICS, type AlertMetric } from '@/types/probe'
-
-/** What the "Alert when" section holds, as the form keeps it. */
-export interface RuleState {
-  conditions: AlertCondition[]
-  combine: 'any' | 'all' | 'atLeast'
-  combineCount: number
-  /** Held for minutes rather than readings in a row. */
-  byMinutes: boolean
-  minutes: number
-  readings: number
-  /** Clear after this long (in the unit of the duration); the duration itself when 0. */
-  clearAfter: number
-}
+import { ValueSlider } from './value-slider'
 
 export const MAX_CONDITIONS = 6
 
@@ -45,35 +38,6 @@ const METRIC_NAMES: Record<AlertMetric, string> = {
 function operatorsFor(metric: AlertMetric): AlertOperator[] {
   if (YES_NO_ALERT_METRICS.includes(metric)) return []
   return metric === 'httpStatus' || metric === 'players' ? ['gt', 'gte', 'lt', 'lte', 'eq', 'neq'] : ['gt', 'gte', 'lt', 'lte']
-}
-
-export interface Preset {
-  label: string
-  conditions: AlertCondition[]
-  readings: number
-}
-
-/** A starting point for the builder: picking one replaces the conditions, and everything stays editable. */
-export const PRESETS: Preset[] = [
-  { label: 'Stops responding', conditions: [{ metric: 'unreachable', threshold: 0 }], readings: 3 },
-  { label: 'Loss above 5%', conditions: [{ metric: 'packetLoss', threshold: 5 }], readings: 3 },
-  { label: 'Latency above 200 ms', conditions: [{ metric: 'latency', threshold: 200 }], readings: 3 },
-  { label: 'HTTP error (5xx)', conditions: [{ metric: 'httpStatus', threshold: 500, operator: 'gte' }], readings: 3 },
-  { label: 'Certificate expires within 14 days', conditions: [{ metric: 'certExpiry', threshold: 14 }], readings: 1 },
-  { label: 'Domain expires within 30 days', conditions: [{ metric: 'domainExpiry', threshold: 30 }], readings: 1 },
-  { label: 'Cron job missed a run', conditions: [{ metric: 'cronMissed', threshold: 0 }], readings: 1 },
-]
-
-const same = (a: AlertCondition[], b: AlertCondition[]) => JSON.stringify(a) === JSON.stringify(b)
-
-/** The preset the rule still is, or null once it has been edited. */
-export function activePreset(state: RuleState): Preset | null {
-  if (state.byMinutes || state.clearAfter > 0 || state.combine !== 'any') return null
-  return PRESETS.find(preset => preset.readings === state.readings && same(preset.conditions, state.conditions.map(each => ({ metric: each.metric, threshold: each.threshold, ...(each.operator ? { operator: each.operator } : {}) })))) ?? null
-}
-
-export function stateOfPreset(preset: Preset, from: RuleState): RuleState {
-  return { ...from, conditions: preset.conditions.map(each => ({ ...each })), combine: 'any', byMinutes: false, readings: preset.readings, clearAfter: 0 }
 }
 
 /** The condition list and duration an alert has, as the form keeps them. */
@@ -151,18 +115,6 @@ function ConditionRow({
                 options={operators.map(each => ({ value: each, label: OPERATOR_WORDS[each] }))}
               />
             </div>
-            <div className="w-40">
-              <NumberField
-                label="Value"
-                suffix={labels.unit}
-                min={0}
-                max={100000}
-                step={1}
-                formatOptions={{ maximumFractionDigits: 1 }}
-                value={condition.threshold}
-                onValueChange={value => set({ threshold: value })}
-              />
-            </div>
           </>
         )}
         {removable && (
@@ -171,8 +123,9 @@ function ConditionRow({
           </Button>
         )}
       </div>
+      {!yesNo && <ValueSlider label="Value" value={condition.threshold} onValueChange={value => set({ threshold: value })} scale={METRIC_SCALES[condition.metric]} suffix={labels.unit} />}
       {!yesNo && (
-        <div className="flex flex-wrap items-end gap-3">
+        <div className="space-y-3">
           <div className="w-56">
             <Select
               label="Judged on"
@@ -182,21 +135,17 @@ function ConditionRow({
             />
           </div>
           {windowed && (
-            <div className="w-36">
-              <NumberField label="Readings" min={2} max={100} value={condition.window ?? 5} onValueChange={value => set({ window: value })} />
-            </div>
+            <ValueSlider label="Readings averaged" value={condition.window ?? 5} onValueChange={value => set({ window: value })} scale={{ min: 2, max: 50, step: 1 }} min={2} max={100} decimals={0} />
           )}
           {comparing && (
-            <div className="w-44">
-              <NumberField
-                label="Clears at (optional)"
-                suffix={labels.unit}
-                min={0}
-                max={100000}
-                value={condition.clearThreshold ?? 0}
-                onValueChange={value => set({ clearThreshold: value > 0 ? value : undefined })}
-              />
-            </div>
+            <ValueSlider
+              label="Clears at (optional, 0 for the same value)"
+              value={condition.clearThreshold ?? 0}
+              onValueChange={value => set({ clearThreshold: value > 0 ? value : undefined })}
+              scale={METRIC_SCALES[condition.metric]}
+              suffix={labels.unit}
+              fieldWidth="w-48"
+            />
           )}
         </div>
       )}
@@ -204,31 +153,88 @@ function ConditionRow({
   )
 }
 
+const PRESET_ICONS: Record<string, LucideIcon> = {
+  unreachable: WifiOff,
+  packetLoss: Percent,
+  latency: Timer,
+  httpStatus: Globe,
+  certExpiry: ShieldCheck,
+  domainExpiry: CalendarClock,
+  cronMissed: Clock,
+}
+
+/** The common alerts as cards, and the one value of the chosen one as a sentence to adjust. */
+function PresetsTab({ state, onChange }: { state: RuleState; onChange: (state: RuleState) => void }) {
+  const preset = activePreset(state)
+  const custom = !preset
+  const scale = preset ? METRIC_SCALES[preset.metric] : null
+  return (
+    <div className="space-y-4">
+      <RadioCards
+        aria-label="Common alerts"
+        minColumnWidth={200}
+        value={preset?.id ?? null}
+        onValueChange={id => {
+          const next = PRESETS.find(each => each.id === id)
+          if (next) onChange(stateOfPreset(next, state))
+        }}
+        options={PRESETS.map(each => {
+          const Icon = PRESET_ICONS[each.id]
+          return { value: each.id, label: each.label, description: each.description, icon: <Icon size={18} strokeWidth={1.75} aria-hidden="true" /> }
+        })}
+      />
+      {custom && <p className="text-sm text-muted-foreground">This alert is built by hand. Picking one of these replaces it; the Custom tab keeps it as it is.</p>}
+      {preset && scale && (
+        <div className="space-y-3 rounded-2xl border border-border bg-background p-3">
+          {preset.valueLabel && (
+            <ValueSlider
+              label={preset.valueLabel}
+              value={state.conditions[0].threshold}
+              onValueChange={value => onChange(stateOfPreset(preset, state, value, state.readings))}
+              scale={scale}
+              suffix={ALERT_METRIC_LABELS[preset.metric].unit}
+              fieldWidth="w-48"
+            />
+          )}
+          <div className="w-72 max-w-full">
+            <NumberField label="For this many readings in a row" min={1} max={100} value={state.readings} onValueChange={value => onChange({ ...state, readings: value })} />
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 /**
- * The rule as a builder: one to six conditions, how they add up, how long they
- * must hold, and when it clears. The presets above it fill the rows in.
+ * The rule, two ways: common alerts to pick and adjust, or a builder of one to
+ * six conditions, how they add up, how long they must hold, and when it
+ * clears. Moving to the builder keeps what was chosen.
  */
 export function ConditionBuilder({ state, onChange }: { state: RuleState; onChange: (state: RuleState) => void }) {
+  const [tab, setTab] = useState<'presets' | 'custom'>(() => (activePreset(state) ? 'presets' : 'custom'))
+  return (
+    <Tabs value={tab} onValueChange={value => setTab(value as 'presets' | 'custom')}>
+      <TabsList aria-label="How to set the condition">
+        <TabsTrigger value="presets">Presets</TabsTrigger>
+        <TabsTrigger value="custom">Custom</TabsTrigger>
+      </TabsList>
+      <TabsContent value="presets" className="pt-4 text-foreground">
+        <PresetsTab state={state} onChange={onChange} />
+      </TabsContent>
+      <TabsContent value="custom" className="pt-4 text-foreground">
+        <CustomBuilder state={state} onChange={onChange} />
+      </TabsContent>
+    </Tabs>
+  )
+}
+
+function CustomBuilder({ state, onChange }: { state: RuleState; onChange: (state: RuleState) => void }) {
   const set = (changes: Partial<RuleState>) => onChange({ ...state, ...changes })
-  const preset = activePreset(state)
   const several = state.conditions.length > 1
   const unit = state.byMinutes ? ' minutes' : ' readings'
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Common alerts">
-        {PRESETS.map(each => (
-          <Button key={each.label} type="button" size="sm" variant={preset === each ? 'primary' : 'secondary'} aria-pressed={preset === each} onClick={() => onChange(stateOfPreset(each, state))}>
-            {each.label}
-          </Button>
-        ))}
-        {!preset && (
-          <Button type="button" size="sm" variant="primary" aria-pressed disabled>
-            Custom
-          </Button>
-        )}
-      </div>
-
       <ul className="space-y-3">
         {state.conditions.map((condition, index) => (
           <ConditionRow
@@ -270,9 +276,9 @@ export function ConditionBuilder({ state, onChange }: { state: RuleState; onChan
           options={[{ value: 'readings', label: 'Readings in a row' }, { value: 'minutes', label: 'Minutes' }]}
         />
         {state.byMinutes ? (
-          <NumberField label="Fire after it has held for" suffix=" minutes" min={1} max={10080} value={state.minutes} onValueChange={value => set({ minutes: value })} />
+          <ValueSlider label="Fire after it has held for" suffix=" minutes" scale={{ min: 1, max: 120, step: 1 }} min={1} max={10080} value={state.minutes} onValueChange={value => set({ minutes: value })} decimals={0} fieldWidth="w-48" />
         ) : (
-          <NumberField label="For this many readings in a row" min={1} max={100} value={state.readings} onValueChange={value => set({ readings: value })} />
+          <ValueSlider label="For this many readings in a row" scale={{ min: 1, max: 20, step: 1 }} min={1} max={100} value={state.readings} onValueChange={value => set({ readings: value })} decimals={0} fieldWidth="w-48" />
         )}
         <NumberField label="Clear after (0 for as long as it took to fire)" suffix={unit} min={0} max={10080} value={state.clearAfter} onValueChange={value => set({ clearAfter: value })} />
       </div>

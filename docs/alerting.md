@@ -58,11 +58,22 @@ gave no expiry date.
 
 ### Building your own condition
 
-The editor starts from a common alert (stops responding, loss above 5%,
-latency above 200 ms, an HTTP error, a certificate or domain close to expiring,
-a missed cron job). Choose one and change anything, or pick **Custom** and build
-the condition yourself. A sentence beside the form always says, in plain words,
-what the alert will do.
+The **Condition** step of the editor has two tabs. **Presets** shows the common
+alerts as cards (stops responding, packet loss, latency, an HTTP error, a
+certificate or domain close to expiring, a missed cron job). Pick one and a
+line under the cards lets you set its value and the number of readings in a
+row: *Latency above 20 ms*, *Certificate expires within 2 days*. Changing the
+value keeps it on that preset. **Custom** is the full builder, and moving to it
+keeps the condition you had, so you can start from a preset and go on from
+there. Going back to **Presets** with a condition built by hand shows the cards
+with none picked; the condition stays as it is until you pick one.
+
+In the builder every value has a slider beside its number field. Drag the
+slider for a common value, or type an exact one: the field takes values past
+the end of the slider, and the slider then rests at its end. The latency and
+jitter sliders spend half their length on the small values, so 20 ms is easy to
+reach. A sentence beside the form always says, in plain words, what the alert
+will do.
 
 Each condition is a metric, an operator and a value: *above*, *at or above*,
 *below*, *at or below*, *is* or *is not*. Besides the metrics in the table above
