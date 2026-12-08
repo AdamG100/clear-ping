@@ -22,7 +22,8 @@ import { describeRule } from '@/lib/alerts/describe'
 import { groupWithAncestors } from '@/lib/targets/group-path'
 import { cn } from '@/lib/utils'
 import type { ProbeSummary } from '@/types/probe-agent'
-import { PANE, PANE_TITLE } from '../dashboard/pane-layout'
+import { PANE, PANE_ACTION, PANE_ACTIONS, PANE_HEADER, PANE_TITLE } from '../dashboard/pane-layout'
+import { AlertList } from './alert-list'
 import { AlertHistory } from './history'
 import { isCustom, NO_OPTIONS, optionsOf, RuleOptionsPanel, ruleFields, type RuleOptions } from './rule-options'
 import { PageFrame } from '../targets/target-page'
@@ -672,19 +673,20 @@ export function AlertsView({
 
   return (
     <div className={PANE}>
-      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-        <div className="min-w-0 flex-1 basis-64">
+      <header className={PANE_HEADER}>
+        <div className="min-w-0">
           <h1 className={PANE_TITLE}>Alerts</h1>
-          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-            <span>Get told when a path breaks, instead of finding out here.</span>
-            {firingCount > 0 && <Badge tone="danger" size="sm">{firingCount} firing</Badge>}
-          </p>
+          <p className="mt-1 text-sm text-muted-foreground">Get told when a path breaks, instead of finding out here.</p>
         </div>
         {!readOnly && (
-          <Button size="sm" onClick={() => onOpenEditor('new')}>
-            <Plus {...ICON} />
-            New alert
-          </Button>
+          <div className={PANE_ACTIONS}>
+            <span className={PANE_ACTION}>
+              <Button size="sm" className="w-full" onClick={() => onOpenEditor('new')}>
+                <Plus {...ICON} />
+                New alert
+              </Button>
+            </span>
+          </div>
         )}
       </header>
 
@@ -705,93 +707,14 @@ export function AlertsView({
           }
         />
       ) : (
-        <ul className="grid gap-4 @4xl/main:grid-cols-2">
-          {alerts.map(alert => {
-            const firing = alert.enabled ? alert.targets.filter(entry => entry.state === 'firing') : []
-            const isFiring = firing.length > 0
-            const busy = busyId === alert.id
-            const title = alertTitle(alert)
-            const condition = describeRule(alert)
-
-            return (
-              // Muted is set back, so what is on stands out from what is not;
-              // pointing at it brings it forward to be worked on.
-              <li key={alert.id} className={cn('transition-opacity', !alert.enabled && 'opacity-60 focus-within:opacity-100 hover:opacity-100')}>
-                <Card
-                  // Arc's card draws its edge in --border: red while firing,
-                  // a touch of green while on and quiet, the usual grey muted.
-                  style={(isFiring ? FIRING_EDGE : alert.enabled ? ON_EDGE : undefined) as CSSProperties | undefined}
-                  title={title}
-                  description={[
-                    condition,
-                    `${alert.targets.length} monitor${alert.targets.length === 1 ? '' : 's'}`,
-                    deliveryLabel(alert),
-                    alert.traceOnFire && TRACEABLE_ALERT_METRICS.includes(alert.metric)
-                      ? `Traces the route, at most ${cooldownLabel(alert.traceCooldownMinutes)}, keeping the newest ${alert.traceKeepCount} for ${alert.traceKeepDays} days`
-                      : null,
-                  ].filter(Boolean).join(' · ')}
-                  action={
-                    readOnly ? undefined : (
-                      <span className="flex flex-wrap items-center gap-1">
-                        {alert.notifyUrls.length > 0 && (
-                          <Button variant="secondary" size="sm" loading={busy} onClick={() => sendTest(alert)}>
-                            <Send {...ICON} />
-                            Send test
-                          </Button>
-                        )}
-                        <Tooltip content={alert.enabled ? 'Mute: stop judging and sending this alert' : 'Unmute'}>
-                          {/* The switch sits in an element of its own: the tooltip stamps its own data-state on its child, which would replace the switch's "checked" and with it the colour of its track. */}
-                          <span className="flex">
-                          <Switch
-                            checked={alert.enabled}
-                            disabled={busy}
-                            onCheckedChange={() => toggle(alert)}
-                            aria-label={alert.enabled ? `Mute ${title}` : `Unmute ${title}`}
-                          />
-                          </span>
-                        </Tooltip>
-                        <Tooltip content="History: when it fired and why">
-                          <Button variant="ghost" size="sm" onClick={() => setHistoryOf(alert)} aria-label={`History of ${title}`}>
-                            <History {...ICON} />
-                          </Button>
-                        </Tooltip>
-                        <Tooltip content="Edit">
-                          <Button variant="ghost" size="sm" disabled={busy} onClick={() => onOpenEditor(alert.id)} aria-label={`Edit ${title}`}>
-                            <Pencil {...ICON} />
-                          </Button>
-                        </Tooltip>
-                        <ConfirmMorph
-                          label="Delete"
-                          icon={<Trash2 {...ICON} />}
-                          prompt={`Delete ${title}?`}
-                          confirmLabel="Delete"
-                          doneLabel="Deleted"
-                          disabled={busy}
-                          onConfirm={() => remove(alert)}
-                        />
-                      </span>
-                    )
-                  }
-                >
-                  <div className="flex flex-wrap items-center gap-2" role="status">
-                    <AlertState enabled={alert.enabled} firing={firing.length} watching={alert.targets.length} />
-                    {isFiring && firing.map(entry => {
-                        const target = targetsById.get(entry.targetId)
-                        if (!target) return null
-                        return (
-                          <Tooltip key={entry.targetId} content={`Open ${target.name}`}>
-                            <Button variant="danger" size="sm" onClick={() => onSelectTarget(entry.targetId)}>
-                              {target.name}
-                            </Button>
-                          </Tooltip>
-                        )
-                      })}
-                  </div>
-                </Card>
-              </li>
-            )
-          })}
-        </ul>
+        <AlertList
+          alerts={alerts}
+          targets={targets}
+          busyId={busyId}
+          readOnly={readOnly}
+          onSelectTarget={onSelectTarget}
+          actions={{ open: onOpenEditor, toggle, test: sendTest, history: setHistoryOf, remove }}
+        />
       )}
       <AlertHistory alertId={historyOf?.id ?? null} title={historyOf ? alertTitle(historyOf) : ''} onClose={() => setHistoryOf(null)} />
     </div>
