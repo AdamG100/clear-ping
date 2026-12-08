@@ -20,8 +20,8 @@ import { SIDEBAR_COLLAPSE_BUTTON_ID, useSidebarCollapsed } from './use-sidebar-d
 
 const ICON = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const
 
-/** The guides, which are on the project's wiki. */
-const DOCS_URL = 'https://github.com/AdamG100/clear-ping/wiki'
+/** The guides, which are part of ClearPing itself. */
+const DOCS_URL = '/docs'
 
 /**
  * The buttons beside the theme switch, shaped like it: a 38px square with
@@ -263,7 +263,7 @@ function SidebarView({
         icon: <BookOpen {...ICON} />,
         label: 'Documentation',
         current: false,
-        onOpen: () => window.open(DOCS_URL, '_blank', 'noopener,noreferrer'),
+        onOpen: () => window.location.assign(DOCS_URL),
       },
       { key: 'patch-notes', icon: <ScrollText {...ICON} />, label: 'Patch notes', current: current === 'patch-notes', onOpen: onOpenPatchNotes },
     ],

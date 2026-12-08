@@ -125,7 +125,7 @@ Open a monitor from the table and the breadcrumbs above it lead back through
 its groups to Monitors, which is as you left it: the search, the filter and
 the scroll position are kept. `[` and `]`, or the arrows beside the
 breadcrumbs, go to the previous and next monitor in the table's order. The
-other ways of getting around are under *Getting around* in the README.
+other ways of getting around are in [getting-around.md](getting-around.md).
 
 ## Changing, pausing and deleting
 

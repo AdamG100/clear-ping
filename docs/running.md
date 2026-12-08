@@ -292,7 +292,7 @@ wrong.
 ## Configuration
 
 Every setting is an environment variable, and all are optional. The full list
-is in the [README](../README.md#configuration); running from source,
+is in [configuration.md](configuration.md); running from source,
 [.env.example](../.env.example) has them with notes.
 
 ## Development

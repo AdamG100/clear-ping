@@ -27,5 +27,5 @@ data
 .github
 .claude
 .vscode
-docs
+# docs/ is not listed: the guides at /docs are read from it.
 *.md
