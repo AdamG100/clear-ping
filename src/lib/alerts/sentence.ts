@@ -1,6 +1,9 @@
 import type { AlertSettings } from '@/types/probe';
 import { ALERT_METRIC_LABELS } from '@/types/probe';
-import { describeCondition, notifyUrlLabel } from './delivery';
+import type { AlertCondition } from '@/types/alert-rules';
+import { describeCondition, notifyUrlLabel, OPERATOR_WORDS } from './delivery';
+import { describeQuietHours } from './quiet';
+import { escalations, repeaters } from './actions';
 import { conditionsOf, describeSpread, policyOf } from './rules';
 
 /**
@@ -55,12 +58,15 @@ type SentenceAlert = Pick<
 >;
 
 /** What a monitor does to meet one condition: "stops responding", "has latency above 200 ms". */
-function verbPhrase(condition: Pick<AlertSettings, 'metric' | 'threshold'>): string {
+function verbPhrase(condition: Pick<AlertCondition, 'metric' | 'threshold' | 'operator'>): string {
   if (condition.metric === 'unreachable') return 'stops responding';
-  if (condition.metric === 'certExpiry') return `has a certificate expiring within ${condition.threshold} days`;
-  if (condition.metric === 'domainExpiry') return `has a domain expiring within ${condition.threshold} days`;
+  if (condition.metric === 'cronMissed') return 'misses a run';
+  if (!condition.operator && condition.metric === 'certExpiry') return `has a certificate expiring within ${condition.threshold} days`;
+  if (!condition.operator && condition.metric === 'domainExpiry') return `has a domain expiring within ${condition.threshold} days`;
   const { label, unit, comparison } = ALERT_METRIC_LABELS[condition.metric];
-  return `has ${label.toLowerCase()} ${comparison} ${condition.threshold}${unit ? (unit.startsWith(' ') ? unit : unit === '%' ? unit : ` ${unit}`) : ''}`;
+  const word = condition.operator ? OPERATOR_WORDS[condition.operator] : comparison;
+  const shown = unit === '%' || unit === '' ? unit : ` ${unit.trim()}`;
+  return `has ${label.toLowerCase().replace('http', 'HTTP')} ${word} ${condition.threshold}${shown}`;
 }
 
 /** How long a breach must last: "for 3 readings in a row", "for 5 minutes", "on a single reading". */
@@ -89,7 +95,7 @@ function probePhrase(alert: Pick<AlertSettings, 'policy' | 'spread'>, probeCount
  * is nothing to agree.
  */
 export function describeAlertSentence(
-  alert: SentenceAlert,
+  alert: SentenceAlert & Partial<Pick<AlertSettings, 'actions' | 'quietHours'>>,
   context: { monitors: number; alsoCovers: number; probeCount: number; notifyUrls: string[] }
 ): string {
   const conditions = conditionsOf(alert);
@@ -97,7 +103,7 @@ export function describeAlertSentence(
   const what =
     conditions.length === 1
       ? verbPhrase(conditions[0])
-      : `meets ${combine === 'any' ? 'any' : combine === 'all' ? 'all' : `at least ${combine.atLeast}`} of: ${conditions.map(describeCondition).join(', ')}`;
+      : `meets ${combine === 'any' ? 'any' : combine === 'all' ? 'all' : `at least ${combine.atLeast}`} of: ${conditions.map(each => describeCondition(each).toLowerCase()).join(', ')}`;
 
   const subject =
     context.monitors === 0 && context.alsoCovers === 0 ? 'any monitor you tick'
@@ -108,5 +114,16 @@ export function describeAlertSentence(
 
   const fires = [`Fires when ${subject}${extra} ${what} ${describeHold(alert)}`, probePhrase(alert, context.probeCount)].filter(Boolean).join(', ');
   const names = serviceNames(context.notifyUrls);
-  return `${fires}. ${names.length > 0 ? `Sends to ${listed(names)}.` : 'Shown here only, nothing is sent.'}`;
+  const sends = names.length > 0 ? `Sends to ${listed(names)}` : 'Shown here only, nothing is sent';
+  const more: string[] = [];
+  if (alert.actions) {
+    const again = repeaters({ ...alertOlder, ...alert, actions: alert.actions, notifyUrls: context.notifyUrls })[0];
+    if (again) more.push(`repeats every ${again.everyMinutes} minutes while it fires`);
+    const up = escalations({ ...alertOlder, ...alert, actions: alert.actions, notifyUrls: context.notifyUrls })[0];
+    if (up) more.push(`escalates after ${up.afterMinutes} minutes`);
+  }
+  const quiet = alert.quietHours ? `Quiet ${describeQuietHours(alert.quietHours)}.` : '';
+  return [`${fires}.`, `${sends}${more.length > 0 ? `, ${more.join(' and ')}` : ''}.`, quiet].filter(Boolean).join(' ');
 }
+
+const alertOlder = { traceOnFire: false, traceCooldownMinutes: 15, traceKeepCount: 10, traceKeepDays: 30 };

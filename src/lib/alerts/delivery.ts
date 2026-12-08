@@ -1,3 +1,4 @@
+import type { AlertAction, AlertOperator } from '@/types/alert-rules';
 import type { AlertSettings } from '@/types/probe';
 import { ALERT_METRIC_LABELS } from '@/types/probe';
 
@@ -10,13 +11,25 @@ import { ALERT_METRIC_LABELS } from '@/types/probe';
  */
 
 /** A condition in a few words: what the list of alerts calls one with no name. */
-export function describeCondition(alert: Pick<AlertSettings, 'metric' | 'threshold'>): string {
+export function describeCondition(alert: Pick<AlertSettings, 'metric' | 'threshold'> & { operator?: AlertOperator }): string {
   const { label, unit, comparison } = ALERT_METRIC_LABELS[alert.metric];
   if (alert.metric === 'unreachable') return 'Stops responding';
-  if (alert.metric === 'certExpiry') return `Certificate expires within ${alert.threshold} days`;
-  if (alert.metric === 'domainExpiry') return `Domain expires within ${alert.threshold} days`;
-  return `${label} ${comparison} ${alert.threshold}${unit}`;
+  if (alert.metric === 'cronMissed') return 'Cron job missed a run';
+  // Said as it always was unless an operator was chosen.
+  if (alert.metric === 'certExpiry' && !alert.operator) return `Certificate expires within ${alert.threshold} days`;
+  if (alert.metric === 'domainExpiry' && !alert.operator) return `Domain expires within ${alert.threshold} days`;
+  return `${label} ${alert.operator ? OPERATOR_WORDS[alert.operator] : comparison} ${alert.threshold}${unit}`;
 }
+
+/** An operator in the words a condition is read in. */
+export const OPERATOR_WORDS: Record<AlertOperator, string> = {
+  gt: 'above',
+  gte: 'at or above',
+  lt: 'below',
+  lte: 'at or below',
+  eq: 'is',
+  neq: 'is not',
+};
 
 /** What an alert is called: its own name if it was given one. */
 export function alertTitle(alert: Pick<AlertSettings, 'name' | 'metric' | 'threshold'>): string {
@@ -113,9 +126,15 @@ export function reachesMachineOnly(url: string): boolean {
   );
 }
 
+/** The URLs of actions, mapped one by one: to redact them, or to put the real ones back. */
+export function mapActionUrls(actions: AlertAction[], change: (url: string) => string): AlertAction[] {
+  return actions.map(action => (action.type === 'notify' || action.type === 'escalate' ? { ...action, urls: action.urls.map(change) } : action));
+}
+
 /** An alert as it may be shown: its URLs whole only when `whole`, to whoever may change alerts. */
-export function alertAsShown<T extends { notifyUrls: string[] }>(alert: T, whole: boolean): T {
-  return whole ? alert : { ...alert, notifyUrls: alert.notifyUrls.map(redactNotifyUrl) };
+export function alertAsShown<T extends { notifyUrls: string[]; actions?: AlertAction[] }>(alert: T, whole: boolean): T {
+  if (whole) return alert;
+  return { ...alert, notifyUrls: alert.notifyUrls.map(redactNotifyUrl), ...(alert.actions ? { actions: mapActionUrls(alert.actions, redactNotifyUrl) } : {}) };
 }
 
 /**

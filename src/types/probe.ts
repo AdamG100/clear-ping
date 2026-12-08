@@ -608,7 +608,19 @@ export const TIME_RANGE_CONFIG: Record<TimeRange, { label: string; hours: number
   '90d': { label: '90 Days', hours: 2160 },
 };
 
-export type AlertMetric = 'packetLoss' | 'latency' | 'jitter' | 'unreachable' | 'certExpiry' | 'domainExpiry';
+export type AlertMetric =
+  | 'packetLoss'
+  | 'latency'
+  | 'jitter'
+  | 'unreachable'
+  | 'certExpiry'
+  | 'domainExpiry'
+  | 'httpStatus'
+  | 'players'
+  | 'cronMissed';
+
+/** The metrics that are a yes or no and not a number: a condition on one has no threshold. */
+export const YES_NO_ALERT_METRICS: readonly AlertMetric[] = ['unreachable', 'cronMissed'];
 
 export type AlertState = 'ok' | 'firing';
 
@@ -691,6 +703,10 @@ export interface AlertTargetState {
   lastResolvedAt?: Date | null;
   /** The probes that see it breached while it fires: the ones holding it open. */
   breachingProbes?: ProbeId[];
+  /** When it was last told of, by the alert firing or a repeat: what a repeat counts from. */
+  lastNotifiedAt?: Date | null;
+  /** How many of the alert's escalations have been sent for the spell of firing now under way. */
+  escalationsSent?: number;
 }
 
 /**
@@ -714,6 +730,10 @@ export interface AlertRule extends AlertSettings, AlertTargetState {
 
 export interface AlertEvent {
   rule: AlertRule;
+  /** For a repeat or an escalation of an alert still firing, rather than the alert changing. */
+  followUp?: 'repeat' | 'escalation';
+  /** The URLs of the escalations already sent, which hear that it has cleared. */
+  escalatedTo?: string[];
   targetName: string;
   targetHost: string;
   /** The group the target is in, as a path; absent for a target with none. */
@@ -756,4 +776,7 @@ export const ALERT_METRIC_LABELS: Record<
   unreachable: { label: 'Unreachable', unit: '', comparison: 'above' },
   certExpiry: { label: 'Certificate expires in', unit: ' days', comparison: 'below' },
   domainExpiry: { label: 'Domain expires in', unit: ' days', comparison: 'below' },
+  httpStatus: { label: 'HTTP status', unit: '', comparison: 'above' },
+  players: { label: 'Players online', unit: '', comparison: 'below' },
+  cronMissed: { label: 'Cron job missed a run', unit: '', comparison: 'above' },
 };

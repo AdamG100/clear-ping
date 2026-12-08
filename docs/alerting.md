@@ -20,9 +20,10 @@ about the rest. A monitor added later is not ticked for anything until you tick
 it, including one added to a group whose other monitors are all ticked.
 
 The Alerts button shows how many alerts are firing, and each monitor's page lists
-the alerts watching it. On the Alerts screen each alert is a card that says
-whether it is firing (and on which monitors), on, or muted, with buttons to send
-a test, mute it, edit it and delete it.
+the alerts watching it. On the Alerts screen each alert is a row that says
+whether it is firing, ok or muted, what it watches, where it is sent and when it
+last fired, with a switch to mute it and a menu to edit it, send a test, see its
+history and delete it.
 
 ![The alerts screen, with one alert firing](screenshots/alerts.jpg)
 
@@ -54,6 +55,53 @@ remain (30 days is the suggestion, as a renewal can take time), and defaults to
 one reading in a row since a registration does not flap. It never fires on
 another kind of monitor, and holds its state on a reading where the registry
 gave no expiry date.
+
+### Building your own condition
+
+The editor starts from a common alert (stops responding, loss above 5%,
+latency above 200 ms, an HTTP error, a certificate or domain close to expiring,
+a missed cron job). Choose one and change anything, or pick **Custom** and build
+the condition yourself. A sentence beside the form always says, in plain words,
+what the alert will do.
+
+Each condition is a metric, an operator and a value: *above*, *at or above*,
+*below*, *at or below*, *is* or *is not*. Besides the metrics in the table above
+you can watch the HTTP status code, the players online on a game server monitor,
+and whether a cron job missed a run. Add more than one condition and choose
+whether all of them or any of them must hold. A condition can be judged on the
+latest reading or on the mean of the last few, can have its own clearing value
+(so that a latency alert fires at 200 ms but only clears below 150 ms), and can
+be held for a number of readings in a row or a number of minutes. Alerts made
+before these options existed keep behaving exactly as they did.
+
+### Actions
+
+What happens when an alert fires is a list of actions, run in order. Add as
+many as you like:
+
+- **Notify** sends to the services you list. It can also send when the alert
+  clears, and can **repeat** every so many minutes while the alert is still
+  firing, so that a problem nobody has answered is not forgotten. Repeats carry
+  on after a restart.
+- **Escalate** tells another set of services if the alert is still firing after
+  a wait. It is sent once per spell of trouble, and the same services are told
+  when it clears.
+- **Trace the route** takes a trace when the alert fires, as described below.
+- **Custom message** replaces the wording of the notification. Write it with
+  placeholders such as `{monitor}`, `{group}`, `{condition}`, `{value}`, `{probes}`,
+  `{since}` and `{state}`; the editor shows a preview as you type, and an unknown
+  placeholder is left as written.
+
+### Severity and quiet hours
+
+Give an alert a severity of *info*, *warning* or *critical*. It is shown in the
+list, on the notification, and sets the colour of a firing alert.
+
+**Quiet hours** hold notifications back between two times of day, in the zone
+ClearPing is set to (`TZ`), on the days you choose. A window that crosses
+midnight belongs to the day it starts on. The alert still fires and is recorded
+while it is quiet; only the notifications wait. An escalation is held back too,
+unless you tick *Still send escalations*.
 
 ### Tracing the route when an alert fires
 

@@ -1,12 +1,14 @@
 import { randomUUID } from 'crypto';
 import { getDatabase } from '../db/database';
 import { describeCondition, parseNotifyUrls } from './delivery';
+import { actionsOf, legacyFieldsOf, parseActions, urlsForTransition, escalations, syncActions } from './actions';
+import { parseQuietHours } from './quiet';
 import { alertNotification, probeAgentNotification } from './message';
 import { sendNotification, type DeliveryResult } from './apprise';
 import { getNotificationSender } from './sender';
 import type { Alert, AlertEvent, AlertMetric, AlertRule, AlertSettings, AlertTargetState, ProbeResult, Target } from '@/types/probe';
 import { LOCAL_PROBE, type ProbeAgentState } from '@/types/probe-agent';
-import type { AlertCombine, AlertCondition, AlertScopeEntry, ConditionResult, ProbePolicy, ProbeSpread, ProbeVerdict } from '@/types/alert-rules';
+import { ALERT_OPERATORS, ALERT_SEVERITIES, type AlertAction, type AlertCombine, type AlertCondition, type AlertOperator, type AlertScopeEntry, type AlertSeverity, type ConditionResult, type ProbePolicy, type ProbeSpread, type ProbeVerdict, type QuietHours } from '@/types/alert-rules';
 import { isProbeAgentDown } from '../probe-agents/store';
 import { probeNames } from '../probe-agents/probes';
 import { recordAlertEvent } from './history';
@@ -16,6 +18,7 @@ import { describeCause, likelyCause, whereSeen } from './cause';
 import { probePlaces } from '../probe-agents/places';
 import {
   ALERT_METRIC_LABELS,
+  YES_NO_ALERT_METRICS,
   DEFAULT_TRACE_COOLDOWN_MINUTES,
   DEFAULT_TRACE_KEEP_COUNT,
   DEFAULT_TRACE_KEEP_DAYS,
@@ -57,6 +60,9 @@ interface AlertRow {
   probe_quorum: number | null;
   probe_spread?: string | null;
   probes: string | null;
+  severity?: string | null;
+  quiet_hours?: string | null;
+  actions?: string | null;
 }
 
 interface AlertTargetRow {
@@ -66,6 +72,8 @@ interface AlertTargetRow {
   streak: number;
   last_fired_at: number | null;
   last_resolved_at: number | null;
+  last_notified_at?: number | null;
+  escalations_sent?: number | null;
 }
 
 function parseUrls(value: string | null): string[] {
@@ -112,6 +120,9 @@ function settingsFromRow(row: AlertRow): AlertSettings & { id: string; enabled: 
     policy: policyFromRow(row),
     spread: parseJson<ProbeSpread>(row.probe_spread ?? null) ?? null,
     probes: parseJson<string[]>(row.probes) ?? null,
+    ...(row.severity && (ALERT_SEVERITIES as readonly string[]).includes(row.severity) ? { severity: row.severity as AlertSeverity } : {}),
+    quietHours: parseJson<QuietHours>(row.quiet_hours ?? null) ?? null,
+    ...(row.actions ? { actions: parseJson<AlertAction[]>(row.actions) } : {}),
     name: row.name || undefined,
     metric: row.metric,
     threshold: row.threshold,
@@ -134,6 +145,8 @@ function stateFromRow(row: AlertTargetRow): AlertTargetState {
     streak: row.streak,
     lastFiredAt: row.last_fired_at ? new Date(row.last_fired_at) : null,
     lastResolvedAt: row.last_resolved_at ? new Date(row.last_resolved_at) : null,
+    lastNotifiedAt: row.last_notified_at ? new Date(row.last_notified_at) : null,
+    escalationsSent: row.escalations_sent ?? 0,
   };
 }
 
@@ -223,10 +236,18 @@ function parseConditions(raw: unknown): { ok: true; conditions: AlertCondition[]
   for (const entry of raw) {
     const each = entry as Partial<AlertCondition> | null;
     if (!each || !ALERT_METRICS.includes(each.metric as AlertMetric)) return { ok: false, error: `Each condition's metric is one of: ${ALERT_METRICS.join(', ')}` };
-    const threshold = each.metric === 'unreachable' ? 0 : Number(each.threshold);
+    const yesNo = YES_NO_ALERT_METRICS.includes(each.metric as AlertMetric);
+    const threshold = yesNo ? 0 : Number(each.threshold);
     if (!Number.isFinite(threshold) || threshold < 0) return { ok: false, error: 'A threshold must be a non-negative number' };
     const condition: AlertCondition = { metric: each.metric as AlertMetric, threshold };
-    if (each.clearThreshold !== undefined && each.clearThreshold !== null && each.metric !== 'unreachable') {
+    if (each.operator !== undefined && each.operator !== null) {
+      if (!ALERT_OPERATORS.includes(each.operator as AlertOperator)) return { ok: false, error: `An operator is one of: ${ALERT_OPERATORS.join(', ')}` };
+      // A yes or no has nothing to compare: it is "is" or nothing.
+      if (!yesNo) condition.operator = each.operator as AlertOperator;
+    }
+    // Equal and not equal have no side of the threshold to clear on.
+    const comparing = condition.operator !== 'eq' && condition.operator !== 'neq';
+    if (each.clearThreshold !== undefined && each.clearThreshold !== null && !yesNo && comparing) {
       const clear = Number(each.clearThreshold);
       if (!Number.isFinite(clear) || clear < 0) return { ok: false, error: 'A clear threshold must be a non-negative number' };
       condition.clearThreshold = clear;
@@ -288,7 +309,7 @@ export function parseAlertInput(
 
   if (!conditions && (given('threshold') || !partial)) {
     // 'unreachable' has no threshold to compare against; everything else does.
-    const threshold = body.metric === 'unreachable' ? 0 : Number(body.threshold);
+    const threshold = YES_NO_ALERT_METRICS.includes(body.metric as AlertMetric) ? 0 : Number(body.threshold);
     if (!Number.isFinite(threshold) || threshold < 0) return fail('Threshold must be a non-negative number');
     input.threshold = threshold;
   }
@@ -406,6 +427,25 @@ export function parseAlertInput(
     input.enabled = body.enabled;
   }
 
+  if (given('severity')) {
+    if (!ALERT_SEVERITIES.includes(body.severity as AlertSeverity)) return fail(`severity is one of: ${ALERT_SEVERITIES.join(', ')}`);
+    input.severity = body.severity as AlertSeverity;
+  }
+
+  if (given('quietHours')) {
+    const quiet = parseQuietHours(body.quietHours);
+    if (!quiet.ok) return fail(quiet.error);
+    input.quietHours = quiet.quiet;
+  }
+
+  if (given('actions')) {
+    const actions = parseActions(body.actions);
+    if (!actions.ok) return fail(actions.error);
+    // What an older client and image read is kept in step with them.
+    input.actions = actions.actions;
+    Object.assign(input, legacyFieldsOf(actions.actions));
+  }
+
   return { ok: true, input };
 }
 
@@ -421,8 +461,8 @@ export async function createAlert(input: AlertInput): Promise<Alert> {
   await run(
     `INSERT INTO alerts
       (id, name, metric, threshold, consecutive_probes, notify_urls, trace_on_fire, trace_cooldown_minutes, trace_keep_count, trace_keep_days, enabled, created_at,
-       conditions, combine, for_minutes, clear_after, probe_policy, probe_quorum, probes, probe_agent_offline, probe_spread)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       conditions, combine, for_minutes, clear_after, probe_policy, probe_quorum, probes, probe_agent_offline, probe_spread, severity, quiet_hours, actions)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       input.name ?? '',
@@ -444,6 +484,9 @@ export async function createAlert(input: AlertInput): Promise<Alert> {
       input.probes ? JSON.stringify(input.probes) : null,
       input.probeAgentOffline ? 1 : 0,
       input.spread ? JSON.stringify(input.spread) : null,
+      input.severity ?? null,
+      input.quietHours ? JSON.stringify(input.quietHours) : null,
+      input.actions ? JSON.stringify(input.actions) : null,
     ]
   );
 
@@ -523,6 +566,15 @@ export async function updateAlert(id: string, changes: Partial<AlertInput>): Pro
   }
   if (changes.spread !== undefined) set('probe_spread', changes.spread ? JSON.stringify(changes.spread) : null);
   if (changes.probes !== undefined) set('probes', changes.probes ? JSON.stringify(changes.probes) : null);
+  if (changes.severity !== undefined) set('severity', changes.severity);
+  if (changes.quietHours !== undefined) set('quiet_hours', changes.quietHours ? JSON.stringify(changes.quietHours) : null);
+  // Changed through the older fields (a URL, whether it traces) on an alert that has actions: they follow.
+  if (changes.actions === undefined && (changes.notifyUrls !== undefined || changes.traceOnFire !== undefined || changes.traceCooldownMinutes !== undefined || changes.traceKeepCount !== undefined || changes.traceKeepDays !== undefined)) {
+    const [existing] = await all<{ actions: string | null }>('SELECT actions FROM alerts WHERE id = ?', [id]);
+    const stored = parseJson<AlertAction[]>(existing?.actions ?? null);
+    if (stored) set('actions', JSON.stringify(syncActions(stored, changes)));
+  }
+  if (changes.actions !== undefined) set('actions', JSON.stringify(changes.actions));
 
   if (fields.length > 0) {
     const changed = await run(`UPDATE alerts SET ${fields.join(', ')} WHERE id = ?`, [...values, id]);
@@ -574,10 +626,11 @@ async function persistRuleState(
   const values: (string | number)[] = [next.streak, next.state];
 
   if (transition === 'firing') {
-    fields.push('last_fired_at = ?');
-    values.push(at);
+    // A new spell of firing: repeats count from now, and nothing has been escalated.
+    fields.push('last_fired_at = ?', 'last_notified_at = ?', 'escalations_sent = 0');
+    values.push(at, at);
   } else if (transition === 'resolved') {
-    fields.push('last_resolved_at = ?');
+    fields.push('last_resolved_at = ?', 'escalations_sent = 0');
     values.push(at);
   }
 
@@ -787,7 +840,12 @@ async function evaluateNow(
       reason: cause ? `${policyText}. Likely cause: ${cause}` : policyText,
     }).catch(error => console.error('[Alerts] Could not record the event:', error));
 
+    // Those told it was getting worse are told it is over.
+    const escalatedTo = verdict.transition === 'resolved' && (tick?.escalations_sent ?? 0) > 0
+      ? [...new Set(escalations(alert).slice(0, tick?.escalations_sent ?? 0).flatMap(each => each.urls))]
+      : [];
     events.push({
+      ...(escalatedTo.length > 0 ? { escalatedTo } : {}),
       rule: { ...alert, ...stateFromRow({ alert_id: alert.id, target_id: target.id, state: verdict.next, streak: targetStreak, last_fired_at: null, last_resolved_at: null }), id: alert.id, enabled: true, createdAt: alert.createdAt, state: verdict.next, streak: targetStreak },
       targetName: target.name,
       targetHost: target.host,
@@ -855,8 +913,9 @@ export async function deliverAlert(event: AlertEvent, options: { test?: boolean 
  * Send one message for an alert that fired, or cleared, on one monitor or on
  * several at once: every event is the same alert and the same transition.
  */
-export async function deliverAlerts(events: AlertEvent[], options: { test?: boolean } = {}): Promise<DeliveryResult> {
-  const urls = events[0]?.rule.notifyUrls ?? [];
+export async function deliverAlerts(events: AlertEvent[], options: { test?: boolean; urls?: string[] } = {}): Promise<DeliveryResult> {
+  const [first] = events;
+  const urls = options.urls ?? (first ? [...new Set([...urlsForTransition(first.rule, first.transition), ...(first.transition === 'resolved' ? first.escalatedTo ?? [] : [])])] : []);
   if (urls.length === 0) return { ok: false, detail: 'This alert is not sent anywhere' };
 
   try {
@@ -906,7 +965,7 @@ export async function dispatchProbeAgentChange(name: string, change: { kind: 'of
  * prober with it or delay the next probe.
  */
 export async function dispatchAlert(event: AlertEvent): Promise<void> {
-  if (event.rule.notifyUrls.length === 0) return;
+  if (urlsForTransition(event.rule, event.transition).length === 0) return;
 
   const result = await deliverAlert(event);
   if (!result.ok) console.error(`[Alerts] Delivery failed for ${event.targetName}: ${result.detail}`);
@@ -924,6 +983,9 @@ export async function sendTestAlert(alert: Alert, target?: Pick<Target, 'id' | '
     unreachable: 1,
     certExpiry: Math.max(0, alert.threshold - 5),
     domainExpiry: Math.max(0, alert.threshold - 5),
+    httpStatus: alert.metric === 'httpStatus' ? alert.threshold : 500,
+    players: Math.max(0, alert.threshold - 1),
+    cronMissed: 1,
   };
 
   return deliverAlert(
@@ -962,5 +1024,13 @@ export async function sendTestAlert(alert: Alert, target?: Pick<Target, 'id' | '
         : {}),
     },
     { test: true }
+  );
+}
+
+/** Note that a firing monitor was told of again: what the next repeat counts from, and how many escalations have gone. */
+export async function recordFollowUp(alertId: string, targetId: string, sent: { at: number; escalationsSent?: number }): Promise<void> {
+  await run(
+    'UPDATE alert_targets SET last_notified_at = ?, escalations_sent = COALESCE(?, escalations_sent) WHERE alert_id = ? AND target_id = ?',
+    [sent.at, sent.escalationsSent ?? null, alertId, targetId]
   );
 }

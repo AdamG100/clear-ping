@@ -20,6 +20,7 @@ import type { IpVersion, ProbeConfig, ProbeResult, ProbeType } from '@/types/pro
 import { randomUUID } from 'crypto';
 import { cleanOldAlertEvents } from './alerts/history';
 import { asksForTrace, evaluateAlerts, getAlerts, shouldTraceOnAlert } from './alerts/store';
+import { FOLLOW_UP_INTERVAL_MS, runFollowUps } from './alerts/follow-up';
 import { flushAlerts, queueAlert } from './alerts/outbox';
 import { graceOf, missedMessage, missIsDue, periodOf } from './heartbeat/timing';
 import { isNotRecorded } from './probes/domain';
@@ -178,6 +179,7 @@ class ProbeScheduler {
   private agentCheckInFlight: boolean = false;
   private heartbeatCheckIntervalId: NodeJS.Timeout | null = null;
   private heartbeatCheckInFlight: boolean = false;
+  private followUpIntervalId: NodeJS.Timeout | null = null;
   private retentionDays: number = Number(process.env.CLEARPING_RETENTION_DAYS ?? 90);
   private isRunning: boolean = false;
   // Pings and the rest are worked through side by side, a few at a time
@@ -237,6 +239,11 @@ class ProbeScheduler {
       void this.checkHeartbeats();
     }, HEARTBEAT_CHECK_INTERVAL_MS);
 
+    // Alerts still firing: repeats, and escalations when nobody has answered. One pass for all of them.
+    this.followUpIntervalId = setInterval(() => {
+      void runFollowUps();
+    }, FOLLOW_UP_INTERVAL_MS);
+
     console.log('[Scheduler] Probe scheduler started successfully');
   }
 
@@ -265,6 +272,10 @@ class ProbeScheduler {
     if (this.heartbeatCheckIntervalId) {
       clearInterval(this.heartbeatCheckIntervalId);
       this.heartbeatCheckIntervalId = null;
+    }
+    if (this.followUpIntervalId) {
+      clearInterval(this.followUpIntervalId);
+      this.followUpIntervalId = null;
     }
     this.isRunning = false;
     console.log('[Scheduler] Probe scheduler stopped');

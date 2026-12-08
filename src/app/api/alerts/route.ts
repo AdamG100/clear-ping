@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createAlert, getAlerts, parseAlertInput, type AlertInput } from '@/lib/alerts/store';
 import { checkNotifyUrls } from '@/lib/alerts/apprise';
 import { initializeServer } from '@/lib/init';
+import { allUrlsOf } from '@/lib/alerts/actions';
 import { alertAsShown } from '@/lib/alerts/delivery';
 import { actorFor, identify, mayChange } from '@/lib/security/access';
 import { recordActivity } from '@/lib/security/store';
@@ -40,7 +41,7 @@ async function handlePOST(request: NextRequest) {
     const parsed = parseAlertInput(await request.json());
     if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
 
-    const usable = await checkNotifyUrls(parsed.input.notifyUrls ?? []);
+    const usable = await checkNotifyUrls([...new Set([...(parsed.input.notifyUrls ?? []), ...allUrlsOf(parsed.input.actions ?? [])])]);
     if (!usable.ok) return NextResponse.json({ error: usable.detail }, { status: 400 });
 
     // Not partial, so everything an alert needs has been checked to be there.

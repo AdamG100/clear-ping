@@ -40,4 +40,24 @@ describe('describeAlertSentence', () => {
     expect(text).toContain('has packet loss above 5% for 5 minutes');
     expect(text).toContain('Sends to Discord, email and Slack.');
   });
+  it('says the operator, the repeat, the escalation and the quiet hours', () => {
+    const text = describeAlertSentence(
+      {
+        metric: 'httpStatus',
+        threshold: 500,
+        conditions: [{ metric: 'httpStatus', threshold: 500, operator: 'gte' }],
+        consecutiveProbes: 2,
+        quietHours: { from: '22:00', to: '07:00' },
+        actions: [
+          { type: 'notify', urls: ['ntfy://topic'], repeatMinutes: 30 },
+          { type: 'escalate', afterMinutes: 60, urls: ['mailto://x@example.net'] },
+        ],
+      },
+      { monitors: 1, alsoCovers: 0, probeCount: 1, notifyUrls: ['ntfy://topic'] }
+    );
+    expect(text).toContain('HTTP status at or above 500');
+    expect(text).toContain('repeats every 30 minutes');
+    expect(text).toContain('escalates after 60 minutes');
+    expect(text).toContain('Quiet 22:00 to 07:00 every day.');
+  });
 });
