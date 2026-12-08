@@ -104,7 +104,9 @@ Give it the domain itself, such as `example.com`.
 - It asks over RDAP, the successor of WHOIS, at the server IANA lists for the
   domain's ending (IANA's list is kept for a day). A name below a domain
   (`www.example.com`) is looked up under the domain above it that is
-  registered, and the reading says which.
+  registered, and the reading says which. `.co.za`, `.org.za`,
+  `.net.za` and `.web.za` are missing from IANA's list, so ClearPing asks
+  their registry's RDAP server itself.
 - It is **up** while the domain is registered and has not run out, and **down**,
   with the reason, when no registration is found or it has expired. The days
   left and the registrar are kept in each reading and shown on the monitor's

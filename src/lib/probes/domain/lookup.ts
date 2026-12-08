@@ -3,6 +3,12 @@ import { isLocalHost, isMachineOnlyAddress, isPrivateAddress } from '../host';
 import { resolveHost } from '../resolve';
 import { BOOTSTRAP_URL, readBootstrap, serverFor, type RdapServers } from './bootstrap';
 import { readDomainRecord, type DomainRecord } from './record';
+import { EXTRA_RDAP_SERVERS } from './registries';
+
+/** IANA's server for a name, or one ClearPing knows of for an ending the list leaves out. */
+function rdapServerFor(name: string, servers: RdapServers) {
+  return serverFor(name, servers) ?? serverFor(name, EXTRA_RDAP_SERVERS);
+}
 
 /**
  * Asking a registry whether a domain is registered, and until when.
@@ -157,7 +163,7 @@ export async function lookUpDomain(host: string, environment: LookupEnvironment 
   const loaded = await bootstrap(environment);
   if ('error' in loaded) return { state: 'error', message: loaded.error };
 
-  const server = serverFor(name, loaded.servers);
+  const server = rdapServerFor(name, loaded.servers);
   if (!server) return { state: 'unsupported', suffix: name.slice(name.lastIndexOf('.') + 1) };
 
   const candidates = candidatesFor(name);
@@ -190,5 +196,5 @@ export async function hasRdapService(host: string, environment: LookupEnvironmen
   const suffix = name.slice(name.lastIndexOf('.') + 1);
   const loaded = await bootstrap(environment);
   if ('error' in loaded) return { suffix, supported: null };
-  return { suffix, supported: serverFor(name, loaded.servers) !== null };
+  return { suffix, supported: rdapServerFor(name, loaded.servers) !== null };
 }

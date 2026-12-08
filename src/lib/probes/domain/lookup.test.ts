@@ -173,3 +173,24 @@ describe('hasRdapService', () => {
     expect(await hasRdapService('example.com', { fetchImpl, checkAddress: async () => null })).toEqual({ suffix: 'com', supported: null })
   })
 })
+
+describe('endings IANA leaves out', () => {
+  const ZA = 'https://whois.registry.net.za/rdap/domain/'
+  const EXAMPLE_CO_ZA = { ...EXAMPLE_COM, ldhName: 'example.co.za', unicodeName: undefined }
+
+  it('asks the .za second-level registry, which IANA does not list', async () => {
+    const environment_ = environment({
+      [IANA]: { status: 200, body: BOOTSTRAP },
+      [`${ZA}example.co.za`]: { status: 200, body: EXAMPLE_CO_ZA },
+    })
+    const found = await lookUpDomain('www.example.co.za', environment_)
+    expect(found).toMatchObject({ state: 'registered', record: { name: 'example.co.za' } })
+    expect(environment_.asked).toContain(`${ZA}www.example.co.za`)
+  })
+
+  it('counts .za second-level names as ones that can be looked up, and .za alone as not', async () => {
+    const answers = { [IANA]: { status: 200, body: BOOTSTRAP } }
+    expect(await hasRdapService('example.org.za', environment(answers))).toEqual({ suffix: 'za', supported: true })
+    expect(await hasRdapService('example.gov.za', environment(answers))).toEqual({ suffix: 'za', supported: false })
+  })
+})
