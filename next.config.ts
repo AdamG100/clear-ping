@@ -11,6 +11,14 @@ const nextConfig: NextConfig = {
   // endpoint is not there to be reached.
   images: { unoptimized: true },
 
+  // The guides at /docs are the Markdown files in docs/, read when a page is
+  // asked for. Nothing imports them, so the standalone build is told to carry
+  // them along (docs/screenshots included, for the guides' pictures).
+  outputFileTracingIncludes: {
+    "/docs": ["./docs/*.md", "./docs/screenshots/*.jpg"],
+    "/docs/**": ["./docs/*.md", "./docs/screenshots/*.jpg"],
+  },
+
   // Addresses that were renamed keep working, for bookmarks and for the
   // browser's history.
   async redirects() {

@@ -26,7 +26,7 @@ Three settings and three headers, the same for every proxy:
 | `TZ` | Not about the proxy, but set it while you are here: the time zone every time is shown in. |
 | `Host` | Passed through unchanged (or as `X-Forwarded-Host`). |
 | `X-Forwarded-For` | The visitor's address, for sign-in limits and the Activity record. |
-| `X-Forwarded-Proto` | `https`, so ClearPing knows the connection was encrypted. Assistants' keys are only taken over HTTPS or from your own network ([mcp.md](mcp.md#keys-are-only-taken-encrypted)). |
+| `X-Forwarded-Proto` | `https`, so ClearPing knows the connection was encrypted. Assistants' keys are only taken over HTTPS or from your own network ([Keys are only taken encrypted](mcp.md#keys-are-only-taken-encrypted)). |
 
 ClearPing listens on port `3000` inside the container. The proxy only has to
 reach that port; it need not be published to the host at all if the two share

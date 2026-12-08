@@ -17,8 +17,9 @@ its latest commit. Open a draft to hold one back.
 
 ## Version numbers
 
-Every push to `main` that changes what goes into the images is released (docs,
-tests and workflows alone build nothing, and go out with the next release),
+Every push to `main` that changes what goes into the images is released (tests and workflows
+alone build nothing, and go out with the next release; the user guides in `docs/`
+are in the image, so a change to one is released),
 numbered by CI (`scripts/next-version.mjs`),
 so the version is decided in the commit message: when a commit deserves more
 than a patch, end its message with a `Release:` trailer beside `Co-Authored-By`.
@@ -60,6 +61,16 @@ internal:
 A note already pushed that breaks this is put right, or left out, in
 `NOTE_CORRECTIONS` in `scripts/release-notes.mjs`, and the GitHub release it
 went out in is edited to match.
+
+## Documentation
+
+The user guides are the Markdown files in `docs/`, shown inside ClearPing at
+`/docs` (open to anyone who can reach it) and carried in the image. They are
+read on GitHub too, so link between them as files (`monitors.md#groups`) and
+keep screenshots in `docs/screenshots/`. A new guide needs a line in `GUIDES`
+in `src/lib/docs/guides.ts`. The README is the installation guide only: what
+ClearPing is, how to run it, and a pointer to the guides; anything about using
+it goes in a guide. A change to a guide is a change to the image.
 
 ## Structure
 

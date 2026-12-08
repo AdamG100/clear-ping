@@ -1415,6 +1415,7 @@ export function Dashboard() {
         (section): SwitcherItem => ({ key: `page:settings/${section}`, kind: 'page', label: SETTINGS_SECTION_LABELS[section], detail: 'Settings', keywords: ['settings'] })
       ),
       { key: 'page:patch-notes', kind: 'page', label: 'Patch notes', detail: 'What changed in each version', keywords: ['changelog', 'release'] },
+      { key: 'page:docs', kind: 'page', label: 'Documentation', detail: 'The guides, which are part of ClearPing', keywords: ['help', 'guides', 'docs', 'manual'] },
     ]
     for (const target of transformedTargets) {
       items.push({
@@ -1452,6 +1453,8 @@ export function Dashboard() {
       if (kind === 'monitor') return setSelectedTargetId(value)
       if (kind === 'group') return selectGroup(value)
       if (kind === 'page') {
+        // The guides are a page of their own, not a view of the dashboard.
+        if (value === 'docs') return window.location.assign('/docs')
         if (value === 'routing') return routing.enabled === false ? openRoutingSettings() : openRouting()
         if (value.startsWith('settings/')) {
           const section = value.slice('settings/'.length)

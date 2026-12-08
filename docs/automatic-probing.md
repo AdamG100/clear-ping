@@ -2,7 +2,7 @@
 
 How ClearPing measures its monitors: what each kind of check measures, how
 often, groups, comparisons and traceroutes. Adding a monitor and its page are
-in [monitors.md](monitors.md).
+in [Monitors](monitors.md).
 
 ## Overview
 
@@ -206,7 +206,7 @@ being watched, and following it would measure a different server.
 The time recorded is from starting the request to the first byte of the response.
 The latest probe's time is also broken down into connect, TLS and server wait, and
 for HTTPS the certificate's expiry date is recorded; both are shown above the chart.
-An alert can be set on the certificate running out (see [alerting.md](./alerting.md)).
+An alert can be set on the certificate running out (see [Alerting](./alerting.md)).
 
 ### DNS settings
 
@@ -489,7 +489,7 @@ happened until somebody opened the page — close the tab, restart the server,
 and monitoring was silently dead until the next visit.
 
 For a deployment you actually depend on, run the prober as a separate process
-instead; see [running.md](./running.md).
+instead; see [Running ClearPing](./running.md).
 
 ### API Endpoints
 
@@ -519,7 +519,7 @@ monitors it has scheduled, and when each is next due.
 
 For being told when something breaks rather than having to look, make an alert
 on the Alerts screen and tick the monitors it should watch. See
-[alerting.md](./alerting.md).
+[Alerting](./alerting.md).
 
 ## Data Storage
 
@@ -643,7 +643,7 @@ If you're seeing unexpected packet loss:
 
 ## Code Structure
 
-The probing code, in `src/lib/`. [structure.md](structure.md) has the whole layout
+The probing code, in `src/lib/`. [Where things go](structure.md) has the whole layout
 and the rules that keep it tidy.
 
 ```

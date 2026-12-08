@@ -26,7 +26,7 @@ pip install "apprise[all-plugins]"
 
 If that leaves `apprise` somewhere that is not on the `PATH`, point
 `CLEARPING_APPRISE_BIN` at it. Everything else works without it, and the Docker
-image already includes it. See [alerting.md](alerting.md).
+image already includes it. See [Alerting](alerting.md).
 
 ## Separate prober (recommended for anything you rely on)
 
@@ -90,7 +90,7 @@ matches the machine. 32-bit ARM is not supported.
 
 [compose.example.yaml](../compose.example.yaml) in the repository root is the
 same thing as a Compose file. To serve it over HTTPS behind Caddy, nginx,
-Traefik, a Cloudflare Tunnel or Tailscale, see [reverse-proxy.md](reverse-proxy.md).
+Traefik, a Cloudflare Tunnel or Tailscale, see [Behind a reverse proxy](reverse-proxy.md).
 
 The container runs as uid 1000. When Compose mounts `./data`, Docker creates
 that folder as root if it is not already there, and ClearPing cannot create
@@ -120,7 +120,7 @@ only run the part that works offline, on a secure address: `https://`, or
 `localhost` on the machine itself. Reached as `http://192.168.1.10:3000` the
 app works exactly as it does in a tab, but there is no *Install*, only a plain
 shortcut, and on Android the card says so instead of offering. Put it behind a reverse proxy with a certificate,
-or a tunnel that provides one ([reverse-proxy.md](reverse-proxy.md)).
+or a tunnel that provides one ([Behind a reverse proxy](reverse-proxy.md)).
 iOS adds it to the home screen over plain HTTP as well.
 
 ![ClearPing on a phone: the Overview](screenshots/phone.jpg)
@@ -292,10 +292,10 @@ wrong.
 ## Configuration
 
 Every setting is an environment variable, and all are optional. The full list
-is in the [README](../README.md#configuration); running from source,
+is in [Configuration](configuration.md); running from source,
 [.env.example](../.env.example) has them with notes.
 
 ## Development
 
 Running it from source for changing it, and the tests, are in
-[CONTRIBUTING.md](../CONTRIBUTING.md).
+[Contributing guide](../CONTRIBUTING.md).

@@ -157,10 +157,12 @@ function setupRoute(pathname: string): boolean {
 /**
  * `open` is let through here and, where it needs guarding, guards itself:
  * the sign-in page and its API, the health check, and the MCP address, which
- * has rules of its own about keys.
+ * has rules of its own about keys. The guides (`/docs`) are open to anyone who
+ * can reach ClearPing: they are the project's public documentation and say
+ * nothing about this install.
  */
 export function routeKind(pathname: string): RouteKind {
-  if (OPEN_PATHS.has(pathname) || pathname.startsWith('/api/auth/') || HEARTBEAT_PATH.test(pathname)) return 'open'
+  if (OPEN_PATHS.has(pathname) || pathname === '/docs' || pathname.startsWith('/docs/') || pathname.startsWith('/api/auth/') || HEARTBEAT_PATH.test(pathname)) return 'open'
   if (pathname === '/api' || pathname.startsWith('/api/')) return 'api'
   return 'page'
 }

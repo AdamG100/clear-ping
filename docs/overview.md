@@ -33,7 +33,7 @@ every problem on it is one click from the monitor it was on.
 - **Where readings are taken from.** This server and each probe agent, with
   how it is doing, how many monitors it probes and when it was last seen.
 - **Routing**, while BGP monitoring is on: the prefixes watched and how each
-  stands ([bgp-monitoring.md](bgp-monitoring.md)).
+  stands ([BGP monitoring](bgp-monitoring.md)).
 
 ## Where the fault lay
 
@@ -54,7 +54,7 @@ For a monitor probed from a probe agent, "here" and "your own network" are that
 agent's: the same judgement, made from where it is.
 
 The problems themselves are found the way the AI assistant's report finds them
-([mcp.md](mcp.md)). The judgement of where the fault lay is only as good as
+([Connecting an AI assistant](mcp.md)). The judgement of where the fault lay is only as good as
 what is monitored. Add your router as a monitor as well as addresses beyond it,
 and the Overview can tell a fault inside your network from one outside it.
 

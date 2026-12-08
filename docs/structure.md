@@ -13,12 +13,12 @@ sidebar should be able to guess the path before searching for it.
 |------|---------------|
 | `src/` | The dashboard: pages, API routes, and the code behind them. |
 | `probe-agent/` | The probe agent's own program (its server, certificate, installer). It runs the probe code from `src/lib`. See [probe-agents.md](probe-agents.md). |
-| `scripts/` | Programs run by hand or by CI: the probe agent build, version numbering, the wiki, the standalone prober. A script's test sits beside it. |
+| `scripts/` | Programs run by hand or by CI: the probe agent build, version numbering, the standalone prober. A script's test sits beside it. |
 | `docker/` | Dockerfiles, their `.dockerignore` files, and what the images install. |
-| `docs/` | Guides for people running ClearPing, and this one. Screenshots are in `docs/screenshots/`, taken from made-up demo data, never a real install. The GitHub wiki is made from these (`scripts/wiki.mjs`), so a guide is changed here, never on the wiki; a new guide needs a page in its `PAGES`. |
+| `docs/` | Guides for people running ClearPing, and this one. Screenshots are in `docs/screenshots/`, taken from made-up demo data, never a real install. The guides are shown inside ClearPing at `/docs` (`src/app/docs/`), read from these files, and the image carries them; a new guide needs a line in `GUIDES` in `src/lib/docs/guides.ts`. `structure.md` is for people changing the code and is not shown. |
 | `public/` | Files served as they are: icons, the service worker, the offline page. |
 | `compose.example.yaml`, `compose.probe-agent.example.yaml` | At the top on purpose: the README tells people to download them by their URL. Do not move them. |
-| `README.md`, `CONTRIBUTING.md`, `.env.example` | What someone finds first: what ClearPing is and how to run it, how to change it, and every setting. |
+| `README.md`, `CONTRIBUTING.md`, `.env.example` | What someone finds first: what ClearPing is and how to install it, how to change it, and every setting for running from source. Everything about using it is in `docs/`. |
 | `data/`, `dist/`, `.next/` | Made while running or building, never committed. |
 
 Nothing else belongs at the top level besides the config files the tools
@@ -60,6 +60,7 @@ src/
 | `mcp/` | The MCP server: the protocol and the tools. |
 | `security/` | Sign-in and everything around it, all through Better Auth: holding a sign-in back until a required factor is used (`step-up.ts`), and the headers pages are sent with (`headers.ts`). |
 | `privacy/` | Settings → Privacy (`settings.ts`, with what is in force held in memory in `current.ts`), hiding addresses (`mask.ts`, pure) and hiding them from AI assistants (`assistant.ts`). |
+| `docs/` | The guides at `/docs`: which there are and in what order (`guides.ts`), their headings and anchors (`outline.ts`, pure) and where a link in one goes (`links.ts`, pure). |
 | `navigation/` | Getting around, as pure logic: breadcrumbs from the page on show (`crumbs.ts`), fuzzy matching and what the quick switcher lists (`fuzzy.ts`, `switcher.ts`), the recent places (`recent.ts`), the shortcuts (`shortcuts.ts`) and the order of monitors (`monitor-order.ts`). |
 | `__fixtures__/` | Captured output that tests read: ping, arping, traceroute and DNS messages, what registries answered over RDAP, and the public halves of test certificates. |
 

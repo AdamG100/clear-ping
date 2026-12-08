@@ -70,7 +70,7 @@ reaches it. These close what that leaves:
 
 ## Cron job URLs
 
-A cron job monitor (see [monitors.md](monitors.md#cron-jobs)) has a URL that a
+A cron job monitor (see [Cron jobs](monitors.md#cron-jobs)) has a URL that a
 job calls from wherever it runs, with no account and no key. It is the one
 address ClearPing answers without sign-in apart from the ones above, and only
 exactly `/api/heartbeat/<token>`, `…/<token>/start` and `…/<token>/fail`: nothing
@@ -83,7 +83,7 @@ else under `/api/heartbeat` is open.
   one that belongs to a monitor that is not a cron job, is answered with the same
   404 `Not found`, so the answer cannot be used to learn which tokens exist.
 - Guessing is slowed: 30 wrong tokens a minute from one address, then 429.
-  Without `CLEARPING_TRUST_PROXY` ([reverse-proxy.md](reverse-proxy.md)) every
+  Without `CLEARPING_TRUST_PROXY` ([Behind a reverse proxy](reverse-proxy.md)) every
   caller is one address, so the 30 are shared; a right token is never held back
   by them. One monitor takes 60 calls a minute, so a leaked URL cannot be used
   to fill the readings.
@@ -176,7 +176,7 @@ the dashboard, which is the same thing: it is the API's only client):
   can be copied by anything.
 - **AI assistants (MCP)** have their own switch, **Require a key for AI
   assistants**, which makes even reading need a key. Writing always needs a key
-  that may write; there is no writing without one. See [mcp.md](mcp.md).
+  that may write; there is no writing without one. See [Connecting an AI assistant](mcp.md).
 - Every key has one of two levels, **read only** or **read and write**, chosen
   when it is made and never more than its maker may do.
 - `CLEARPING_AUTH=off` turns all of these off while it is set, as it does
@@ -314,7 +314,7 @@ from ClearPing's routes like the rest of sign-in.
 - Revoking stops it at once. The key stays in the list, marked revoked, so the
   activity it was used for still says whose it was.
 - Over MCP, a key is only taken over HTTPS or from ClearPing's own network; see
-  [mcp.md](mcp.md#keys-are-only-taken-encrypted).
+  [Keys are only taken encrypted](mcp.md#keys-are-only-taken-encrypted).
 - **Keys are honoured whether or not sign-in is on.** With sign-in off, a key is
   what lets an assistant change things over MCP, and what puts a name to API
   changes in the activity record. A wrong, revoked or expired key is always

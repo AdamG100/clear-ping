@@ -145,7 +145,7 @@ stop the prober from measuring.
 The same URLs can carry another message: under **Settings → Maintenance**, pick
 one of your alerts and its notification URLs are sent the report of each
 maintenance run, or only of the runs that found a problem
-([running.md](running.md#maintenance)). Nothing else about the alert changes.
+([Maintenance](running.md#maintenance)). Nothing else about the alert changes.
 
 ### What is sent
 

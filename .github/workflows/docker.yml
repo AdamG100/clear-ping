@@ -12,7 +12,8 @@ name: Docker image
 #                     and install script on it
 #   tag v1.2.3        ghcr.io/<owner>/<repo>:1.2.3 and :1.2
 #
-# When nothing that goes into the images has changed (docs, tests, workflows)
+# When nothing that goes into the images has changed (tests, workflows, the
+# repo's own guides; not the user guides in docs/, which the image serves)
 # nothing is built or released, and the commits go out with the next release.
 #
 # Every build of main is a deployment with a version number of its own: one
@@ -88,7 +89,10 @@ jobs:
           build=true
           if [ -n "$base" ]; then
             files=$(git diff --name-only "$base" HEAD)
-            if [ -z "$files" ] || ! grep -qvE '^(docs/|\.github/|\.claude/|src/lib/__fixtures__/)|\.md$|\.test\.ts$|^(\.nvmrc|\.gitignore|\.env\.example|eslint\.config\.mjs|vitest\.config\.mts|compose[^/]*\.example\.yaml)$' <<< "$files"; then
+            # The guides (docs/*.md and their screenshots) are in the image,
+            # which serves them at /docs; docs/structure.md is not one.
+            ships=$(grep -E '^docs/(screenshots/|[^/]+\.md$)' <<< "$files" | grep -vx 'docs/structure.md' || true)
+            if [ -z "$files" ] || { [ -z "$ships" ] && ! grep -qvE '^(docs/|\.github/|\.claude/|src/lib/__fixtures__/)|\.md$|\.test\.ts$|^(\.nvmrc|\.gitignore|\.env\.example|eslint\.config\.mjs|vitest\.config\.mts|compose[^/]*\.example\.yaml)$' <<< "$files"; }; then
               build=false
               echo "Nothing to build: no change to what goes into the images since $base."
             fi
