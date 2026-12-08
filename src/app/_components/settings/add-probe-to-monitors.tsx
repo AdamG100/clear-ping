@@ -97,7 +97,7 @@ export function AddProbeToMonitors({ group, onAdded }: { group?: string; onAdded
         </div>
         <ConfirmMorph
           label="Add"
-          prompt={`Add ${name} to ${gaining} monitor${gaining === 1 ? '' : 's'}?`}
+          prompt={`Add to ${gaining} monitor${gaining === 1 ? '' : 's'}?`}
           confirmLabel="Add"
           doneLabel="Added"
           pendingLabel="Adding"

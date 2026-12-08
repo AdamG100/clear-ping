@@ -442,10 +442,11 @@ export function ProbeAgentsTab({ onShowTargets, onProbesChanged }: { onShowTarge
                     key: 'name',
                     label: 'Name',
                     render: (_, { agent }) => (
-                      <span className="flex min-w-0 flex-col gap-0.5">
-                        <span className="font-medium wrap-break-word">{agent.name}</span>
+                      // A name that is too long ends in an ellipsis (its whole is the title) rather than breaking mid-word.
+                      <span className="flex w-40 max-w-full flex-col gap-0.5">
+                        <span className="truncate font-medium" title={agent.name}>{agent.name}</span>
                         {agent.hostname && agent.hostname !== agent.name && (
-                          <span className="text-xs wrap-break-word text-muted-foreground" title="The name the machine gives itself">
+                          <span className="truncate text-xs text-muted-foreground" title={`The name the machine gives itself: ${agent.hostname}`}>
                             on <Masked value={agent.hostname} />
                           </span>
                         )}
@@ -455,13 +456,12 @@ export function ProbeAgentsTab({ onShowTargets, onProbesChanged }: { onShowTarge
                   {
                     key: 'address',
                     label: 'IP and port',
-                    render: (_, { agent }) => <span className="whitespace-nowrap font-mono text-xs"><Masked value={addressOf(agent)} /></span>,
-                  },
-                  {
-                    key: 'exposure',
-                    label: 'Reached over',
+                    // How it is reached sits under the address, with room of its own, instead of in a column that touched it.
                     render: (_, { agent }) => (
-                      <Badge size="sm" tone={PROBE_AGENT_EXPOSURE[agent.exposure].tone}>{PROBE_AGENT_EXPOSURE[agent.exposure].label}</Badge>
+                      <span className="flex flex-col items-start gap-1.5 py-2">
+                        <span className="whitespace-nowrap font-mono text-xs"><Masked value={addressOf(agent)} /></span>
+                        <Badge size="sm" tone={PROBE_AGENT_EXPOSURE[agent.exposure].tone}>{PROBE_AGENT_EXPOSURE[agent.exposure].label}</Badge>
+                      </span>
                     ),
                   },
                   {
@@ -545,7 +545,7 @@ export function ProbeAgentsTab({ onShowTargets, onProbesChanged }: { onShowTarge
           </TabsContent>
           <TabsContent value="monitors">
             <div className="space-y-5 pt-2 text-foreground">
-              <AddProbeToMonitors />
+              <AddProbeToMonitors onAdded={() => void load()} />
               <DuplicateMonitors />
             </div>
           </TabsContent>

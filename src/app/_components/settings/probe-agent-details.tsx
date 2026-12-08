@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Check, CircleArrowUp, KeyRound, Pencil, Plug, ShieldCheck, Trash2, X } from 'lucide-react'
 import { Alert } from '@/components/arc/alert/alert'
 import { Badge, type BadgeTone } from '@/components/arc/badge/badge'
@@ -114,6 +114,12 @@ export function OutcomeAlert({ outcome, name }: { outcome: Outcome; name: string
           its log (it was reinstalled, say), trust it from its details.
         </>
       )}
+      {(outcome.state === 'offline' || outcome.state === 'unpaired') && (
+        <>
+          {' '}Check that the probe agent is running, that the address and port are right, and that nothing, such as a
+          firewall, blocks the port.
+        </>
+      )}
     </Alert>
   )
 }
@@ -185,6 +191,20 @@ function EditForm({ agent, onDone, onCancel }: { agent: ProbeAgent; onDone: () =
   const [port, setPort] = useState(agent.port)
   const [busy, setBusy] = useState(false)
   const typed = readProbeAgentAddress(address)
+
+  // Escape cancels the edit and stops there: the drawer around the form listens for it too, and would close with it.
+  // Listened for on the window, in the capture phase, which runs before the drawer's own listener on the document.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      // An open list or menu takes its own Escape.
+      if (document.querySelector('[role="listbox"], [role="menu"]')) return
+      event.stopPropagation()
+      onCancel()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [onCancel])
   const moved = typed.ok && typed.value !== agent.address
   const changed = name.trim() !== agent.name || address.trim() !== agent.address || port !== agent.port
 
@@ -409,7 +429,7 @@ export function ProbeAgentDetails({
           <div className="divide-y divide-border rounded-2xl border border-border">
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
               <div className="min-w-0 max-w-60">
-                <p className="text-sm font-medium">New token</p>
+                <p className="text-sm font-medium">Token</p>
                 <p className={HINT}>If the token is lost. The old one stops working straight away.</p>
               </div>
               <ConfirmMorph
@@ -442,7 +462,7 @@ export function ProbeAgentDetails({
           <section className="space-y-2">
             <h3 className="text-xs font-medium text-muted-foreground">Uninstalling it from {agent.hostname ?? 'its machine'}</h3>
             <CodeBlock code={uninstallCommands(install).docker} filename="Run with Docker" language="bash" />
-            <CodeBlock code={uninstallCommands(install).linux} filename="Installed with the Linux command" language="bash" />
+            <CodeBlock code={uninstallCommands(install).linux} filename="Run on Linux" language="bash" />
             <p className={HINT}>
               Both also delete its certificate, so a fresh install is trusted as a new probe agent. Remove it here too.
             </p>
