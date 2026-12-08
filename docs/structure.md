@@ -13,7 +13,7 @@ sidebar should be able to guess the path before searching for it.
 |------|---------------|
 | `src/` | The dashboard: pages, API routes, and the code behind them. |
 | `probe-agent/` | The probe agent's own program (its server, certificate, installer). It runs the probe code from `src/lib`. See [probe-agents.md](probe-agents.md). |
-| `scripts/` | Programs run by hand or by CI: the probe agent build, version numbering, the standalone prober. A script's test sits beside it. |
+| `scripts/` | Programs run by hand or by CI: the probe agent build, version numbering, the standalone prober, and the demo data and screenshots (`demo-data/`, `screenshots.mjs`). A script's test sits beside it. |
 | `docker/` | Dockerfiles, their `.dockerignore` files, and what the images install. |
 | `docs/` | Guides for people running ClearPing, and this one. Screenshots are in `docs/screenshots/`, taken from made-up demo data, never a real install. The guides are shown inside ClearPing at `/docs` (`src/app/docs/`), read from these files, and the image carries them; a new guide needs a line in `GUIDES` in `src/lib/docs/guides.ts`. `structure.md` is for people changing the code and is not shown. Asides in a guide use GitHub's alert syntax, `> [!NOTE]` (also `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`) on the first line of a blockquote: it is a callout on GitHub and at `/docs` alike (`src/lib/docs/alerts.ts`). |
 | `public/` | Files served as they are: icons, the service worker, the offline page. |
@@ -140,6 +140,20 @@ Ask in this order, and stop at the first yes:
 - **Fixtures** shared between tests go in `src/lib/__fixtures__/`.
 - Vitest finds tests under `src/`, `probe-agent/` and `scripts/`. A test
   anywhere else is never run.
+
+## Screenshots
+
+The pictures in `docs/screenshots/` are retaken, not edited, whenever the
+dashboard's look changes: run `npm run build`, then `npm run screenshots` (or
+`npm run screenshots -- overview phone` for some). It makes a made-up database
+(`scripts/demo-data/`: monitors, probe agents, alerts and accounts in the
+documentation address ranges and `example.*` names, with two days of seeded
+readings ending now), starts the production build on port 3008 with probing
+off, signs in as the demo admin in Chrome (found where it is usually
+installed, or at `CHROME_PATH`; `playwright-core` drives it and downloads
+nothing), writes the JPEGs and stops the dashboard. Never point it at a real
+database. A new picture is a new entry in `SHOTS` in `scripts/screenshots.mjs`,
+and look at every one before committing: no real data, nothing half-loaded.
 
 ## Imports
 
