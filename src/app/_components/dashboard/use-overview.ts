@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { OverviewReport } from '@/types/overview'
+import { keepUnchanged } from '@/lib/keep-unchanged'
 
 /**
  * Reading a whole day of every target is more work than anything else the
@@ -25,7 +26,10 @@ export function useOverview(refreshKey: number, reportError: (title: string, err
     lastAsked.current = Date.now()
     try {
       const response = await fetch('/api/overview')
-      if (response.ok) setReport(await response.json())
+      if (response.ok) {
+        const read: OverviewReport = await response.json()
+        setReport(held => keepUnchanged(held, read))
+      }
       else reportError('Could not load the overview', `Server responded ${response.status}`)
     } catch (error) {
       reportError('Could not load the overview', error)

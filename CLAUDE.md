@@ -133,7 +133,7 @@ Things that bite:
   a stacked form, or they sit side by side.
 - Notifications are `useToast()` from `@/components/notifications` (Arc's toast stack).
 - Some installed Arc files are edited, and `shadcn add --overwrite` would undo
-  them: tooltip (dark colours), breadcrumb (a `title` on a crumb, for the full name of a shortened one), code-block (no `//` comments in shell),
+  them: dialog (a plain dim overlay, no backdrop blur, which cost a whole page of painting), tooltip (dark colours), breadcrumb (a `title` on a crumb, for the full name of a shortened one), code-block (no `//` comments in shell),
   confirm-morph (a face reports the width it wants, not the width the room
   clamps it to, so the pill does not flicker between the two),
   expandable-card (a `leading` slot for a status dot), dropdown-menu (a

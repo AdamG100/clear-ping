@@ -2,7 +2,7 @@
 
 import { memo } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import { Activity, ClipboardCopy, Copy, ExternalLink, GripVertical, Pause, Pencil, Play, Share2, Trash2 } from 'lucide-react'
+import { Activity, ClipboardCopy, Copy, ExternalLink, Pause, Pencil, Play, Share2, Trash2 } from 'lucide-react'
 import { Checkbox } from '@/components/arc/checkbox/checkbox'
 import { Tooltip } from '@/components/arc/tooltip/tooltip'
 import { useToast } from '@/components/notifications'
@@ -10,7 +10,7 @@ import { copyText } from '@/lib/clipboard'
 import { targetAddressLabel } from '@/lib/probes/config'
 import { addressFamilyFor, isDualStack } from '@/lib/probes/host'
 import { kindOfProbe } from '@/lib/targets/kinds'
-import { formatInterval, relativeTime } from '@/lib/targets/monitor-state'
+import { formatInterval } from '@/lib/targets/monitor-state'
 import { probeIdsOf } from '@/lib/targets/probes'
 import { cn } from '@/lib/utils'
 import type { OverviewTarget } from '@/types/overview'
@@ -20,6 +20,7 @@ import { DualStackBadge, Ipv6Badge } from '../targets/target-badges'
 import { ProbeCount } from '../targets/probed-from'
 import { KIND_ICON } from './kind-icon'
 import { ROW_GRID, SHOW_FROM_2XL, SHOW_FROM_4XL } from './columns'
+import { LastCheck } from './last-check'
 import { RowMenu } from './row-menu'
 import { Sparkline } from './sparkline'
 import { StatusPill } from './status-pill'
@@ -41,7 +42,6 @@ export interface MonitorRowProps {
   /** The last day of it, from the overview: uptime and response. */
   day?: OverviewTarget
   trace?: SparklinePoint[]
-  now: number
   checked: boolean
   onCheckedChange?: (id: string, checked: boolean) => void
   /** How far in the group's depth sets it: the monitor's own indent, in pixels. */
@@ -75,7 +75,6 @@ export const MonitorRow = memo(function MonitorRow({
   target,
   day,
   trace,
-  now,
   checked,
   onCheckedChange,
   indent = 0,
@@ -163,7 +162,10 @@ export const MonitorRow = memo(function MonitorRow({
                 : 'text-muted-foreground/0 hover:text-muted-foreground/70! group-hover/monitor:text-muted-foreground/40 touch:text-muted-foreground/40'
             )}
           >
-            <GripVertical className="h-3.5 w-3.5" />
+            {/* The six dots as one path: a row has little room to spare for elements. */}
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={4} strokeLinecap="round" aria-hidden="true" className="h-3.5 w-3.5">
+              <path d="M9 12h.01M9 5h.01M9 19h.01M15 12h.01M15 5h.01M15 19h.01" />
+            </svg>
           </button>
         )}
         <span
@@ -212,7 +214,7 @@ export const MonitorRow = memo(function MonitorRow({
       </div>
 
       <div role="cell" className={cn(SHOW_FROM_4XL, 'truncate text-sm text-muted-foreground')}>
-        {paused ? '—' : relativeTime(target.lastCheck, now)}
+        {paused ? '—' : <LastCheck at={target.lastCheck} />}
       </div>
 
       <div role="cell">{!floating && !deleting && <RowMenu label={`Actions for ${target.name}`} items={items} />}</div>

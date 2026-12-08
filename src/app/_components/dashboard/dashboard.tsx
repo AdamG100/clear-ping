@@ -20,6 +20,7 @@ import { DEFAULT_LOCAL_PROBE_NAME, LOCAL_PROBE } from '@/types/probe-agent'
 import type { ResolverProbeChange } from '@/lib/targets/resolver-probes'
 import { probeIdsOf } from '@/lib/targets/probes'
 import { kindOfProbe } from '@/lib/targets/kinds'
+import { keepUnchanged } from '@/lib/keep-unchanged'
 import { probeSummaries } from '../targets/probe-checklist'
 import { COMPARE_PROBES, ProbeSwitch } from '../targets/probe-switch'
 import { ViewSwap } from './view-swap'
@@ -51,16 +52,14 @@ import { groupLabel, isWithinGroup, normalizeGroupPath, rebaseGroupPath } from '
 import { buildSidebarLayout, groupsInOrder, targetsWithin, UNGROUPED } from '@/lib/targets/sidebar-layout'
 import { useToast } from '@/components/notifications'
 import { ErrorBoundary } from '@/components/error-boundary'
-import { AlertsView, type AlertResponse } from '../alerts/alerts-view'
-import { ADMIN_ONLY_SETTINGS, SettingsPage } from '../settings/settings-page'
+import type { AlertResponse } from '../alerts/alerts-view'
 import { MaintenanceToast } from '../settings/maintenance-toast'
 import { KindPicker } from '../targets/kind-picker'
-import { AddTargetPage, EditTargetPage, type MonitorPreset } from '../targets/target-page'
-import { GamePingPage } from '../game-ping/game-ping-page'
+import type { MonitorPreset } from '../targets/target-page'
 import { SetupAdvice } from './setup-advice'
 import { useDashboardPage } from './use-dashboard-page'
 import { useSignedIn } from './use-signed-in'
-import { DEFAULT_SETTINGS_SECTION, isSettingsSection, pathOf, SETTINGS_SECTION_LABELS, SETTINGS_SECTIONS, type DashboardPage } from '@/lib/dashboard-pages'
+import { ADMIN_ONLY_SETTINGS, DEFAULT_SETTINGS_SECTION, isSettingsSection, pathOf, SETTINGS_SECTION_LABELS, SETTINGS_SECTIONS, type DashboardPage } from '@/lib/dashboard-pages'
 import { ProbeDetailsPanel } from '../targets/probe-details'
 import { CronJobPanel } from '../targets/cron-job-panel'
 import { DomainNotice } from '../targets/domain-notice'
@@ -68,10 +67,8 @@ import { agentDown, holdReason, type ProbeFromFilter } from '../targets/probed-f
 import { TraceroutePanel } from '../targets/traceroute-panel'
 import { CopyAddress } from './copy-address'
 import { ComparePanel } from '../charts/compare-panel'
-import { PatchNotesPage } from './patch-notes'
 import { OverviewPage } from './overview'
-import { PrefixPage } from '../routing/prefix-page'
-import { RoutingPage } from '../routing/routing-page'
+import { AddTargetPage, AlertsView, EditTargetPage, GamePingPage, PatchNotesPage, PrefixPage, RoutingPage, SettingsPage, usePreloadPages } from './lazy-pages'
 import { useRoutingStatus } from '../routing/use-bgp'
 import { FamilySection } from './family-section'
 import { formatWindowEdge } from '../charts/chart-brush'
@@ -81,7 +78,7 @@ import { Button } from '@/components/arc/button/button'
 import { EmptyState } from '@/components/arc/empty-state/empty-state'
 import SegmentedControl from '@/components/arc/segmented-control/segmented-control'
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
-import { inDisplayZone } from '@/lib/time-zone'
+import { formatInZone } from '@/lib/time-zone'
 import { Masked } from '../privacy/masked'
 import { PageCrumbs } from '../navigation/page-crumbs'
 import { QuickSwitcher } from '../navigation/quick-switcher'
@@ -126,8 +123,10 @@ function useTargets(reportError: (title: string, error?: unknown) => void) {
       const response = await fetch('/api/targets?packetLoss=true')
       if (response.ok) {
         const data = await response.json()
-        setTargets(data.targets || data)
-        setProbeAgents(data.probeAgents || [])
+        // Each read keeps what has not changed (see keepUnchanged), so a read that finds
+        // nothing new redraws nothing, and one that finds a few readings only those monitors.
+        setTargets(held => keepUnchanged(held, data.targets || data))
+        setProbeAgents(held => keepUnchanged(held, data.probeAgents || []))
         if (typeof data.localProbeName === 'string') setLocalProbeName(data.localProbeName)
 
         // Timestamps arrive as text, including the ones inside each family's
@@ -156,12 +155,12 @@ function useTargets(reportError: (title: string, error?: unknown) => void) {
             parsed[id].byProbe = Object.fromEntries(Object.entries(byProbe).map(([probe, reading]) => [probe, parseWithFamilies(reading)]))
           }
         }
-        setLatest(parsed)
-        setSeries(data.series || {})
+        setLatest(held => keepUnchanged(held, parsed))
+        setSeries(held => keepUnchanged(held, data.series || {}))
 
-        setGroups(data.groups || [])
+        setGroups(held => keepUnchanged(held, data.groups || []))
         if (data.groupOrders) {
-          setGroupOrders(data.groupOrders)
+          setGroupOrders(held => keepUnchanged(held, data.groupOrders))
         }
       } else {
         reportError('Could not load monitors', `Server responded ${response.status}`)
@@ -416,7 +415,10 @@ function useAlerts(reportError: (title: string, error?: unknown) => void) {
   const load = useCallback(async () => {
     try {
       const response = await fetch('/api/alerts')
-      if (response.ok) setAlerts((await response.json()).alerts ?? [])
+      if (response.ok) {
+        const read = (await response.json()).alerts ?? []
+        setAlerts(held => keepUnchanged(held, read))
+      }
       else reportError('Could not load alerts', `Server responded ${response.status}`)
     } catch (error) {
       reportError('Could not load alerts', error)
@@ -717,6 +719,8 @@ function useRemembered(key: string): string | null {
 export function Dashboard() {
   const { notify, reportError } = useToast()
   const { targets, latest, series, groups, groupOrders, probeAgents, localProbeName, createGroup, deleteGroup, setGroupProbe, setGroupResolvers, addTarget, importTargets, updateTarget, deleteTargets, reorderGroups, reorderTargets, moveGroup, isLoaded, reloadTargets } = useTargets(reportError)
+  // The other pages are fetched once this one has what it shows.
+  usePreloadPages(isLoaded)
   // The sidebar's "probed from" filter: every target, this server's, or one probe agent's.
   const [probeFrom, setProbeFrom] = useState<ProbeFromFilter>('all')
   const { alerts, loaded: alertsLoaded, reload: reloadAlerts } = useAlerts(reportError)
@@ -2200,11 +2204,11 @@ export function Dashboard() {
                   ) : lastUpdated && !showSpinner && (
                     <p className="font-mono text-[11px] text-muted-foreground">
                       last reading{' '}
-                      {lastUpdated.toLocaleTimeString('en-US', inDisplayZone({
+                      {formatInZone(lastUpdated, 'en-US', {
                         hour: '2-digit',
                         minute: '2-digit',
                         second: '2-digit',
-                      }))}
+                      })}
                     </p>
                   )}
                 </div>

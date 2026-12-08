@@ -8,7 +8,7 @@ import { resolversThatDiffer } from '@/lib/charts/dns-resolver-series'
 import { getPacketLossVar, NO_REPLY_COLOR } from '@/lib/charts/packet-loss-colors'
 import { LossFigure } from '../charts/loss-figure'
 import type { DnsResolver, DnsResolverReading, GameServerInfo, LatestMeasurement, ProbeDetails, ProbeType } from '@/types/probe'
-import { inDisplayZone } from '@/lib/time-zone'
+import { formatInZone, inDisplayZone } from '@/lib/time-zone'
 
 /**
  * What the latest probe learned beyond its timings.
@@ -149,7 +149,7 @@ function ResolverTable({
   const slowest = Math.max(1, ...readings.map(reading => reading.latency ?? 0))
   const sent = readings.find(reading => reading.sent)?.sent
   const encrypted = readings.some(reading => reading.connectMs !== undefined)
-  const time = asOf.toLocaleTimeString('en-US', inDisplayZone({ hour: '2-digit', minute: '2-digit', second: '2-digit' }))
+  const time = formatInZone(asOf, 'en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 
   return (
     <div className="min-w-0 basis-full">

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FolderPlus, Plus, X } from 'lucide-react'
-import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react'
+import { AnimatePresence, MotionConfig, motion, useReducedMotion, type Transition } from 'motion/react'
 import { motionTokens } from '@/components/arc/lib/motion-tokens'
 import type { GroupOrder, SparklinePoint, Target, TargetDefinition } from '@/types/probe'
 import { DEFAULT_LOCAL_PROBE_NAME, type ProbeAgentSummary } from '@/types/probe-agent'
@@ -37,6 +37,7 @@ import { DeleteTargetsDialog } from './delete-targets-dialog'
 import { RowDragOverlay } from './drag-overlay'
 import { GroupDialog, type GroupDialogTask } from './group-dialog'
 import { GroupRow, type GroupActions } from './group-row'
+import { DeferredRow } from './deferred-row'
 import { MonitorRow, type MonitorActions } from './monitor-row'
 import { MoveToGroupDialog } from './move-to-group-dialog'
 import { ShareDialog } from './share-dialog'
@@ -46,6 +47,9 @@ import { Toolbar } from './toolbar'
 import { CREATE_GROUP_EVENT, readMonitorsPlace, rememberMonitorsPlace, takeCreateGroupRequest } from './page-memory'
 import { useIncomingShareCode } from './use-incoming-share-code'
 import { DRAG_SPRING, useTargetDrag } from './use-target-drag'
+
+/** Folding a group: a short fade and slide of its height, in place of a spring that keeps the page laying itself out for most of a second. */
+const FOLD_TWEEN: Transition = { duration: motionTokens.duration.fast, ease: [...motionTokens.ease.standard] }
 
 const ICON = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const
 
@@ -212,13 +216,6 @@ export function MonitorsPage({
 
   const day = useOverview(refreshKey, reportError)
   const dayById = useMemo(() => new Map((day?.targets ?? []).map(entry => [entry.targetId, entry])), [day])
-
-  // For "3m ago", moved on now and then rather than on every reading.
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 15_000)
-    return () => window.clearInterval(timer)
-  }, [])
 
   const targetsById = useMemo(() => new Map(targets.map(target => [target.id, target])), [targets])
 
@@ -484,7 +481,7 @@ export function MonitorsPage({
     initial: { height: 0, opacity: 0, overflow: 'hidden' },
     animate: { height: 'auto', opacity: 1, transitionEnd: { overflow: 'visible' } },
     exit: { height: 0, opacity: 0, overflow: 'hidden' },
-    transition: animateFold ? motionTokens.spring.smooth : { duration: 0 },
+    transition: animateFold ? FOLD_TWEEN : { duration: 0 },
   } as const
   const empty = !loading && targets.length === 0
 
@@ -647,17 +644,19 @@ export function MonitorsPage({
                                   <div aria-hidden="true" className="absolute inset-x-2 inset-y-1 rounded-lg border border-dashed border-primary/40 bg-primary/5" />
                                 )}
                                 <div className={cn(isSource && 'invisible')}>
+                                  <DeferredRow>
                                   <MonitorRow
                                     target={target}
                                     day={dayById.get(id)}
                                     trace={series?.[id]}
-                                    now={now}
+                                   
                                     checked={selection.has(id)}
                                     onCheckedChange={toggleOne}
                                     indent={filtering || onlyUngrouped ? 0 : depth * 20 + 20}
                                     actions={actions}
                                     onHandlePointerDown={canDrag ? drag.onHandlePointerDown : undefined}
                                   />
+                                  </DeferredRow>
                                 </div>
                               </motion.div>
                             )
@@ -697,7 +696,7 @@ export function MonitorsPage({
 
               {drag.active && draggedTarget && (
                 <RowDragOverlay drag={drag.active} x={drag.x} y={drag.y}>
-                  <MonitorRow target={draggedTarget} day={dayById.get(draggedTarget.id)} trace={series?.[draggedTarget.id]} now={now} checked={false} floating actions={actions} />
+                  <MonitorRow target={draggedTarget} day={dayById.get(draggedTarget.id)} trace={series?.[draggedTarget.id]} checked={false} floating actions={actions} />
                 </RowDragOverlay>
               )}
             </MotionConfig>

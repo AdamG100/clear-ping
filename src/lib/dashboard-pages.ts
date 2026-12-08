@@ -30,6 +30,9 @@ export const SETTINGS_SECTION_LABELS: Record<SettingsSection, string> = {
   assistant: 'AI assistant',
 }
 
+/** The sections only an admin sees. */
+export const ADMIN_ONLY_SETTINGS: ReadonlySet<SettingsSection> = new Set<SettingsSection>(['access', 'probes', 'notifications', 'routing', 'maintenance', 'activity'])
+
 /** Where Settings opens when no section is asked for. */
 export const DEFAULT_SETTINGS_SECTION: SettingsSection = 'access'
 
