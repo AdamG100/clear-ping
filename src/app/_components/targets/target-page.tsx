@@ -63,11 +63,11 @@ interface AddTargetPageProps {
   template?: Target | null
   /** Where the form starts when another page sent it here with a monitor in mind (Game Server Ping's regions). */
   preset?: MonitorPreset | null
-  /** The kind picked on the Create monitor page, whose form this is. */
+  /** The kind picked on the Add monitor page, whose form this is. */
   monitorKind?: MonitorKind
   onAddTarget: (target: NewTarget) => void
   onClose: () => void
-  /** Back to the cards of the Create monitor page. */
+  /** Back to the cards of the Add monitor page. */
   onChangeKind?: () => void
   probeAgents?: ProbeAgentSummary[]
   localProbeName?: string

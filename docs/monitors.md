@@ -8,7 +8,7 @@ kind of check measures is in [Automatic probing](automatic-probing.md).
 
 ## Adding one
 
-**Create monitor** (top right of **Monitors** in the sidebar, or in the quick switcher) first asks what you
+**Add monitor** (top right of **Monitors** in the sidebar, or in the quick switcher) first asks what you
 want to monitor, with a card for each kind: **Website**, **API**, **Cron job**,
 **SSL certificate**, **Domain expiry**, **Port**, **Ping**, **DNS**, **ARP** and
 **Game server**. Each card has the same icon in the Monitors list and the quick
@@ -269,7 +269,7 @@ it in the sidebar is how many are failing: down, or answering and losing packets
   **Paused** narrow the table by how monitors stand, each with its count. A
   filter for one probe's monitors, opened from the Overview or from Settings, is
   shown above the table and removed with its ×.
-- **Create monitor** and **Create group** are at the top right.
+- **Add monitor** and **Create group** are at the top right.
 - **Ticking** monitors (tick a group's box to tick all it holds) brings up a bar
   at the foot of the page that stays in view however far down you scroll. It
   says how many are selected and offers **Move to group**, **Pause**,

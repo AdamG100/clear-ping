@@ -194,7 +194,7 @@ function ProbeMethodPicker({
   )
 }
 
-/** The kind chosen on the Create monitor page, in a line: its icon and name, and a way back to the cards. */
+/** The kind chosen on the Add monitor page, in a line: its icon and name, and a way back to the cards. */
 function ChosenKind({ kind, onChange }: { kind: MonitorKind; onChange?: () => void }) {
   const Icon = KIND_ICON[kind]
   return (
@@ -266,7 +266,7 @@ function ProbeConfigFields({
   idPrefix: string
   probeType: ProbeType
   host: string
-  /** The Create monitor page already asked whether this is a website or an API. */
+  /** The Add monitor page already asked whether this is a website or an API. */
   madeAsFixed?: boolean
   /** Which of a name's two kinds of address a DNS lookup asks for. */
   ipVersion: IpVersion
@@ -746,7 +746,7 @@ export interface TargetFormProps {
   localProbeName?: string
   /** The kind was picked before the form opened, so pasting an address must not change it. */
   kindChosen?: boolean
-  /** The kind picked on the Create monitor page: shown as one line with a way back, in place of every method. */
+  /** The kind picked on the Add monitor page: shown as one line with a way back, in place of every method. */
   kind?: MonitorKind
   onChangeKind?: () => void
 }

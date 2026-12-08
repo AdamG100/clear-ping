@@ -325,7 +325,7 @@ export function LossBreakdown({
   const pattern = analysis && analysis.pattern !== "none" ? PATTERN[analysis.pattern] : null
   const longPeriod = (zoom ? zoom.end - zoom.start : hours * 3_600_000) > 86_400_000
   const summary = analysis && pattern
-    ? [`${count(analysis.affectedProbes)} of ${count(analysis.probes)} probes with loss`, pattern.label, SOURCE[analysis.source]].filter(Boolean).join(" · ")
+    ? [`${count(analysis.affectedProbes)} of ${count(analysis.probes)} readings with loss`, pattern.label, SOURCE[analysis.source]].filter(Boolean).join(" · ")
     : failed ? "Could not analyse the loss" : "Analysing…"
 
   return (

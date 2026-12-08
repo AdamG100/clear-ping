@@ -4,7 +4,7 @@ type Tone = 'neutral' | 'series-1' | 'series-2' | 'series-4'
 
 /**
  * One question of the alert form, in a panel tinted with a colour of its own
- * as Create monitor's are: its number, what it asks and one short line, then
+ * as Add monitor's are: its number, what it asks and one short line, then
  * its fields. `number` is left out for the options nobody has to answer.
  */
 export function FormSection({ number, tone = 'neutral', title, hint, children }: {

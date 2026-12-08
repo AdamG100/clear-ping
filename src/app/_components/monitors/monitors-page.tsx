@@ -504,7 +504,7 @@ export function MonitorsPage({
             <span className={PANE_ACTION}>
               <Button type="button" size="sm" className="w-full" onClick={() => onOpenAddTarget()}>
                 <Plus {...ICON} />
-                Create monitor
+                Add monitor
               </Button>
             </span>
           </div>
@@ -539,7 +539,7 @@ export function MonitorsPage({
                 readOnly ? undefined : (
                   <Button type="button" onClick={() => onOpenAddTarget()}>
                     <Plus {...ICON} />
-                    Create monitor
+                    Add monitor
                   </Button>
                 )
               }

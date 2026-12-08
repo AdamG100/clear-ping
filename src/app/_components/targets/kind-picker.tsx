@@ -6,13 +6,13 @@ import { KIND_ICON } from '../monitors/kind-icon'
 import { PageFrame } from './target-page'
 
 /**
- * The first step of Create monitor: what is to be monitored. Each card opens
+ * The first step of Add monitor: what is to be monitored. Each card opens
  * the form with that kind chosen. A grid of choices that go to another page,
  * so buttons rather than Arc's radio cards, which select instead of going on.
  */
 export function KindPicker({ onChoose, onClose }: { onChoose: (kind: MonitorKind) => void; onClose: () => void }) {
   return (
-    <PageFrame title="Create a monitor" description="What do you want to monitor? The next step asks for the details." onBack={onClose} wide>
+    <PageFrame title="Add a monitor" description="What do you want to monitor? The next step asks for the details." onBack={onClose} wide>
       <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
         {MONITOR_KINDS.map(kind => {
           const info = MONITOR_KIND_INFO[kind]

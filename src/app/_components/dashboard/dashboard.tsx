@@ -885,7 +885,8 @@ export function Dashboard() {
     (which: 'new' | string) => goTo(which === 'new' ? { kind: 'alert-new' } : { kind: 'alert-edit', id: which }),
     [goTo]
   )
-  const closeAlertEditor = useCallback(() => goTo({ kind: 'alerts' }), [goTo])
+  // In place of the form, so going back afterwards does not open it again.
+  const closeAlertEditor = useCallback(() => goTo({ kind: 'alerts' }, 'replace'), [goTo])
 
   // Adding and editing a target are pages of their own (see target-page.tsx).
   const savedLayout = useMemo(() => buildSidebarLayout(targets, groupOrders, groups), [targets, groupOrders, groups])
@@ -1486,7 +1487,7 @@ export function Dashboard() {
     }
     if (!readOnly) {
       items.push(
-        { key: 'action:create-monitor', kind: 'action', label: 'Create monitor', keywords: ['add', 'new'] },
+        { key: 'action:create-monitor', kind: 'action', label: 'Add monitor', keywords: ['add', 'new'] },
         { key: 'action:create-group', kind: 'action', label: 'Create group', keywords: ['add', 'new', 'folder'] },
         { key: 'action:new-alert', kind: 'action', label: 'New alert', keywords: ['create', 'add'] }
       )
@@ -1821,7 +1822,7 @@ export function Dashboard() {
               ) : targetPage.kind === 'target-new' ? (
                 !targetPage.monitorKind && !targetPage.from && !monitorPreset ? (
                 <KindPicker
-                  onChoose={monitorKind => goTo({ kind: 'target-new', monitorKind, group: targetPage.group })}
+                  onChoose={monitorKind => goTo({ kind: 'target-new', monitorKind, group: targetPage.group }, 'replace')}
                   onClose={closeTargetPage}
                 />
                 ) : (
