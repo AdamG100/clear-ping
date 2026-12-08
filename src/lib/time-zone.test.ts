@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { configuredTimeZone, formatMoment, offsetLabel, wallClock, zonedTime, zoneOffset } from './time-zone'
+import { configuredTimeZone, formatInZone, formatMoment, inDisplayZone, offsetLabel, wallClock, zonedTime, zoneOffset } from './time-zone'
 
 const HOUR = 60 * 60 * 1000
 
@@ -59,5 +59,22 @@ describe('saying when', () => {
   it('says UTC for a zone that is on it, and the offset otherwise', () => {
     expect(offsetLabel(at.getTime(), 'Europe/London')).toBe('GMT+1')
     expect(offsetLabel(Date.UTC(2026, 0, 1), 'Europe/London')).toBe('UTC')
+  })
+})
+
+describe('formatInZone', () => {
+  const at = Date.UTC(2026, 5, 5, 13, 7, 9)
+
+  it('reads as toLocaleString does for the same fields', () => {
+    const time = { hour: '2-digit', minute: '2-digit' } as const
+    const day = { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' } as const
+    expect(formatInZone(at, 'en-US', time)).toBe(new Date(at).toLocaleTimeString('en-US', inDisplayZone(time)))
+    expect(formatInZone(at, 'en-US', day)).toBe(new Date(at).toLocaleString('en-US', inDisplayZone(day)))
+    expect(formatInZone(new Date(at), undefined, time)).toBe(new Date(at).toLocaleTimeString(undefined, inDisplayZone(time)))
+  })
+
+  it('gives the same words each time it is asked', () => {
+    const options = { hour: '2-digit', minute: '2-digit', second: '2-digit' } as const
+    expect(formatInZone(at, 'en-US', options)).toBe(formatInZone(at, 'en-US', options))
   })
 })

@@ -9,7 +9,7 @@ import type { AddressFamily, TimeWindow } from "@/types/probe"
 import type { ProbeVocabulary } from "@/lib/probes/labels"
 import { humanDuration } from "@/lib/reports/evidence"
 import type { LossAnalysis, LossPattern, LossSource } from "@/lib/reports/loss"
-import { displayTimeZone, inDisplayZone } from "@/lib/time-zone"
+import { displayTimeZone, formatInZone } from "@/lib/time-zone"
 import { cn } from "@/lib/utils"
 
 /**
@@ -78,10 +78,7 @@ const hourLabel = (hour: number) => `${String(hour).padStart(2, "0")}:00`
 
 /** A moment, with the day as well when the period runs over more than one. */
 function moment(timestamp: number, longPeriod: boolean): string {
-  return new Date(timestamp).toLocaleString(
-    [],
-    inDisplayZone(longPeriod ? { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" } : { hour: "2-digit", minute: "2-digit" })
-  )
+  return formatInZone(timestamp, undefined, longPeriod ? { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" } : { hour: "2-digit", minute: "2-digit" })
 }
 
 function PatternTile({ analysis, unit, longPeriod }: { analysis: LossAnalysis; unit: string; longPeriod: boolean }) {
