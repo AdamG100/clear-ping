@@ -16,6 +16,9 @@ interface ToolbarProps {
   onShareOrImport: () => void
 }
 
+/** The search box, which the `/` shortcut focuses. */
+export const MONITORS_SEARCH_ID = 'monitors-search'
+
 const FILTERS: { value: MonitorFilter; label: string }[] = [
   { value: 'all', label: 'All' },
   { value: 'failing', label: 'Failing' },
@@ -33,7 +36,7 @@ export function Toolbar({ search, onSearchChange, filter, onFilterChange, counts
     <div className="flex flex-col gap-3 p-3 @3xl/main:flex-row @3xl/main:items-center @3xl/main:p-4">
       {/* Its placeholder says what it is, so its label is said, not shown. */}
       <div className="min-w-0 flex-1 [&_label]:sr-only @3xl/main:max-w-sm">
-        <SearchField label="Search monitors" placeholder="Search monitors…" value={search} onValueChange={onSearchChange} />
+        <SearchField id={MONITORS_SEARCH_ID} label="Search monitors" placeholder="Search monitors…" value={search} onValueChange={onSearchChange} />
       </div>
       <div className="flex flex-wrap items-center gap-3 @3xl/main:ml-auto">
         <SegmentedControl

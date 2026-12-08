@@ -29,6 +29,7 @@ import { Sidebar, SIDEBAR_FOLD_MS, SIDEBAR_FOLD_PX, type SidebarPage } from '../
 import { MonitorsPage } from '../monitors/monitors-page'
 import { useIncomingShareCode } from '../monitors/use-incoming-share-code'
 import { countFailing } from '@/lib/targets/monitor-state'
+import { useSidebarCollapsed } from '../sidebar/use-sidebar-drawer'
 import { DeleteProgress } from './delete-progress'
 import { MobileTopBar } from './mobile-top-bar'
 import { onSidebarFold, useSidebarDrawer } from '../sidebar/use-sidebar-drawer'
@@ -50,14 +51,14 @@ import { buildSidebarLayout, groupsInOrder, targetsWithin, UNGROUPED } from '@/l
 import { useToast } from '@/components/notifications'
 import { ErrorBoundary } from '@/components/error-boundary'
 import { AlertsView, type AlertResponse } from '../alerts/alerts-view'
-import { SettingsPage } from '../settings/settings-page'
+import { ADMIN_ONLY_SETTINGS, SettingsPage } from '../settings/settings-page'
 import { MaintenanceToast } from '../settings/maintenance-toast'
 import { AddTargetPage, EditTargetPage, type MonitorPreset } from '../targets/target-page'
 import { GamePingPage } from '../game-ping/game-ping-page'
 import { SetupAdvice } from './setup-advice'
 import { useDashboardPage } from './use-dashboard-page'
 import { useSignedIn } from './use-signed-in'
-import { DEFAULT_SETTINGS_SECTION, isSettingsSection, pathOf, type DashboardPage } from '@/lib/dashboard-pages'
+import { DEFAULT_SETTINGS_SECTION, isSettingsSection, pathOf, SETTINGS_SECTION_LABELS, SETTINGS_SECTIONS, type DashboardPage } from '@/lib/dashboard-pages'
 import { ProbeDetailsPanel } from '../targets/probe-details'
 import { agentDown, holdReason, type ProbeFromFilter } from '../targets/probed-from'
 import { TraceroutePanel } from '../targets/traceroute-panel'
@@ -78,6 +79,19 @@ import SegmentedControl from '@/components/arc/segmented-control/segmented-contr
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { inDisplayZone } from '@/lib/time-zone'
 import { Masked } from '../privacy/masked'
+import { PageCrumbs } from '../navigation/page-crumbs'
+import { QuickSwitcher } from '../navigation/quick-switcher'
+import { ShortcutsDialog } from '../navigation/shortcuts-dialog'
+import { rememberPlace } from '../navigation/recent-places'
+import { useShortcuts } from '../navigation/use-shortcuts'
+import { useGameName } from '../game-ping/use-game-name'
+import { useTheme } from '../shell/use-theme'
+import { requestCreateGroup } from '../monitors/page-memory'
+import { MONITORS_SEARCH_ID } from '../monitors/toolbar'
+import { crumbsFor, type Place } from '@/lib/navigation/crumbs'
+import { monitorOrder, neighbours } from '@/lib/navigation/monitor-order'
+import type { SwitcherItem } from '@/lib/navigation/switcher'
+import { monitorState } from '@/lib/targets/monitor-state'
 
 /** Content that replaces a placeholder fades in over it instead of cutting. */
 const FADE_IN = {
@@ -1299,6 +1313,175 @@ export function Dashboard() {
   // keeps the previous range on screen and dims it, so the layout never
   // collapses and reflows underneath the pointer.
   const showSpinner = !!selectedTarget && initialLoad
+
+  // ─── Getting around: breadcrumbs, the quick switcher and the shortcuts ─────
+
+  const gameName = useGameName(gamePing?.game)
+  const routingPrefixes = routing.prefixes
+  const crumbs = useMemo(
+    () =>
+      crumbsFor(
+        {
+          page,
+          group: !page && groupTargets ? selectedGroup : null,
+          monitor: !page && !groupTargets && selectedTarget ? { id: selectedTarget.id, name: selectedTarget.name, group: selectedTarget.group } : null,
+        },
+        {
+          settingsSection: section => SETTINGS_SECTION_LABELS[section],
+          monitor: id => targets.find(target => target.id === id)?.name,
+          alert: id => alerts.find(alert => alert.id === id)?.name,
+          prefix: id => routingPrefixes.find(each => each.id === id)?.prefix,
+          game: id => (id === gamePing?.game ? gameName : undefined),
+        }
+      ),
+    [page, groupTargets, selectedGroup, selectedTarget, targets, alerts, routingPrefixes, gamePing?.game, gameName]
+  )
+
+  const goPlace = useCallback(
+    (place: Place) => {
+      if (place.kind === 'page') openPage(place.page)
+      else if (place.kind === 'group') selectGroup(place.group)
+      else setSelectedTargetId(place.id)
+    },
+    [openPage, selectGroup, setSelectedTargetId]
+  )
+
+  // The monitors either side of the one on screen, in the order of the Monitors page.
+  const order = useMemo(() => monitorOrder(savedLayout), [savedLayout])
+  const onAMonitor = !page && !groupTargets && !!selectedTarget
+  const around = useMemo(() => (selectedTarget ? neighbours(order, selectedTarget.id) : { previous: null, next: null }), [order, selectedTarget])
+  const targetsById = useMemo(() => new Map(targets.map(target => [target.id, target])), [targets])
+  const neighbour = useCallback(
+    (id: string | null) => {
+      const target = id ? targetsById.get(id) : undefined
+      return target ? { name: target.name, open: () => setSelectedTargetId(target.id) } : null
+    },
+    [targetsById, setSelectedTargetId]
+  )
+  const previousMonitor = onAMonitor ? neighbour(around.previous) : null
+  const nextMonitor = onAMonitor ? neighbour(around.next) : null
+
+  // What has been opened lately, for the switcher to offer first.
+  const placeKey = showingOverview
+    ? 'page:overview'
+    : page?.kind === 'settings'
+      ? `page:settings/${page.section}`
+      : page
+        ? `page:${sidebarPage}`
+        : groupTargets && selectedGroup
+          ? `group:${selectedGroup}`
+          : selectedTarget
+            ? `monitor:${selectedTarget.id}`
+            : null
+  useEffect(() => {
+    if (placeKey) rememberPlace(placeKey)
+  }, [placeKey])
+
+  const [switcherOpen, setSwitcherOpen] = useState(false)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  const [theme, setTheme] = useTheme()
+  const sidebarCollapsed = useSidebarCollapsed()
+  const openSwitcher = useCallback(() => {
+    hideSidebar()
+    setSwitcherOpen(true)
+  }, [hideSidebar])
+
+  const switcherItems = useMemo<SwitcherItem[]>(() => {
+    const items: SwitcherItem[] = [
+      { key: 'page:overview', kind: 'page', label: 'Overview', detail: 'Everything at a glance' },
+      { key: 'page:monitors', kind: 'page', label: 'Monitors', detail: 'Every monitor and its groups', keywords: ['targets'] },
+      { key: 'page:alerts', kind: 'page', label: 'Alerts', detail: 'What is watched, and who is told' },
+      {
+        key: 'page:routing',
+        kind: 'page',
+        label: 'Routing',
+        detail: 'BGP monitoring of your prefixes',
+        keywords: ['bgp'],
+        ...(routing.enabled === false
+          ? { off: canTurnOnRouting ? 'Routing is off. Turn it on in Settings' : 'Routing is off. An admin can turn it on in Settings', disabled: !canTurnOnRouting }
+          : {}),
+      },
+      { key: 'page:game-ping', kind: 'page', label: 'Game Server Ping', detail: 'A game\'s regions, pinged from every probe' },
+      { key: 'page:settings/access', kind: 'page', label: 'Settings', detail: 'Access, sign-in, probes and more' },
+      ...SETTINGS_SECTIONS.filter(section => section !== DEFAULT_SETTINGS_SECTION && (!signedIn || signedIn.role === 'admin' || (!ADMIN_ONLY_SETTINGS.has(section) && section !== 'sso'))).map(
+        (section): SwitcherItem => ({ key: `page:settings/${section}`, kind: 'page', label: SETTINGS_SECTION_LABELS[section], detail: 'Settings', keywords: ['settings'] })
+      ),
+      { key: 'page:patch-notes', kind: 'page', label: 'Patch notes', detail: 'What changed in each version', keywords: ['changelog', 'release'] },
+    ]
+    for (const target of transformedTargets) {
+      items.push({
+        key: `monitor:${target.id}`,
+        kind: 'monitor',
+        label: target.name,
+        detail: targetAddressLabel(target),
+        state: monitorState(target),
+      })
+    }
+    for (const group of groupsInOrder(savedLayout)) {
+      if (group === UNGROUPED) continue
+      items.push({ key: `group:${group}`, kind: 'group', label: groupLabel(group), detail: `${targetsWithin(savedLayout, group).length} monitors` })
+    }
+    if (!readOnly) {
+      items.push(
+        { key: 'action:create-monitor', kind: 'action', label: 'Create monitor', keywords: ['add', 'new'] },
+        { key: 'action:create-group', kind: 'action', label: 'Create group', keywords: ['add', 'new', 'folder'] },
+        { key: 'action:new-alert', kind: 'action', label: 'New alert', keywords: ['create', 'add'] }
+      )
+    }
+    items.push(
+      { key: 'action:toggle-theme', kind: 'action', label: 'Toggle theme', detail: theme === 'dark' ? 'Switch to light' : 'Switch to dark', keywords: ['dark', 'light', 'mode'] },
+      { key: 'action:toggle-sidebar', kind: 'action', label: sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar' },
+      { key: 'action:shortcuts', kind: 'action', label: 'Keyboard shortcuts', keywords: ['keys', 'help'] }
+    )
+    return items
+  }, [transformedTargets, savedLayout, routing.enabled, canTurnOnRouting, signedIn, readOnly, theme, sidebarCollapsed])
+
+  const chooseFromSwitcher = useCallback(
+    (item: SwitcherItem) => {
+      const [kind, ...rest] = item.key.split(':')
+      const value = rest.join(':')
+      if (kind === 'monitor') return setSelectedTargetId(value)
+      if (kind === 'group') return selectGroup(value)
+      if (kind === 'page') {
+        if (value === 'routing') return routing.enabled === false ? openRoutingSettings() : openRouting()
+        if (value.startsWith('settings/')) {
+          const section = value.slice('settings/'.length)
+          return openSettings(section)
+        }
+        const target: Record<string, DashboardPage> = {
+          overview: { kind: 'overview' },
+          monitors: { kind: 'monitors' },
+          alerts: { kind: 'alerts' },
+          'game-ping': { kind: 'game-ping' },
+          'patch-notes': { kind: 'patch-notes' },
+        }
+        if (target[value]) openPage(target[value])
+        return
+      }
+      if (value === 'create-monitor') openAddTarget()
+      else if (value === 'create-group') {
+        openMonitors()
+        requestCreateGroup()
+      } else if (value === 'new-alert') openAlertEditor('new')
+      else if (value === 'toggle-theme') setTheme(theme === 'dark' ? 'light' : 'dark')
+      else if (value === 'toggle-sidebar') (sidebarCollapsed ? expandSidebar : collapseSidebar)()
+      else if (value === 'shortcuts') setShortcutsOpen(true)
+    },
+    [setSelectedTargetId, selectGroup, routing.enabled, openRoutingSettings, openRouting, openSettings, openPage, openAddTarget, openMonitors, openAlertEditor, setTheme, theme, sidebarCollapsed, expandSidebar, collapseSidebar]
+  )
+
+  useShortcuts({
+    switcher: openSwitcher,
+    help: () => setShortcutsOpen(true),
+    'go-overview': openOverview,
+    'go-monitors': openMonitors,
+    'go-alerts': openAlerts,
+    'go-routing': routing.enabled === false ? undefined : openRouting,
+    'go-settings': () => openSettings(),
+    search: page?.kind === 'monitors' ? () => document.getElementById(MONITORS_SEARCH_ID)?.focus() : undefined,
+    'previous-monitor': previousMonitor?.open,
+    'next-monitor': nextMonitor?.open,
+  })
   const hasMeasurements = !!statistics && statistics.sampleCount > 0
 
   return (
@@ -1307,6 +1490,8 @@ export function Dashboard() {
     <div className="flex h-dvh bg-background">
       {deleteJob && <DeleteProgress title={deleteJob.title} done={deleteJob.done} total={deleteJob.total} />}
       <MaintenanceToast />
+      <QuickSwitcher open={switcherOpen} onOpenChange={setSwitcherOpen} items={switcherItems} onChoose={chooseFromSwitcher} />
+      <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
       <Sidebar
         open={sidebarOpen}
         onClose={hideSidebar}
@@ -1325,6 +1510,7 @@ export function Dashboard() {
         onOpenGamePing={openGamePing}
         onOpenSettings={openSettings}
         onOpenPatchNotes={openPatchNotes}
+        onOpenSwitcher={openSwitcher}
         signedIn={signedIn}
       />
 
@@ -1339,6 +1525,7 @@ export function Dashboard() {
         alertsOpen={showingAlerts}
         onOpenAlerts={openAlerts}
         firingAlerts={firingAlerts}
+        onOpenSwitcher={openSwitcher}
       />
 
       {/* The gutter is kept whether or not the page is long enough to scroll.
@@ -1349,6 +1536,7 @@ export function Dashboard() {
       <main data-scroll-root className="flex-1 overflow-x-hidden overflow-y-auto scrollbar-gutter-stable pb-(--safe-bottom) pr-(--safe-right) max-lg:pl-(--safe-left) lg:pt-(--safe-top)">
         <div ref={paneRef} className="@container/main">
         <SetupAdvice pageKey={pathOf(page)} onSetupSso={() => openSettings('sso')} />
+        <PageCrumbs crumbs={crumbs} onGo={goPlace} stepping={onAMonitor} previous={previousMonitor} next={nextMonitor} />
         {(showLoadingState || showEmptyState) && !showingOverview ? (
           <PaneSkeleton />
         ) : (

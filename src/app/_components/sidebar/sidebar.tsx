@@ -13,6 +13,7 @@ import { useTheme } from '../shell/use-theme'
 import type { SignedIn } from '../dashboard/use-signed-in'
 import { NavRow, type NavItem } from './nav-row'
 import { SidebarRail } from './sidebar-rail'
+import { SwitcherButton } from './switcher-button'
 import { UserCard } from './user-card'
 import { UpdateNotice, useVersionStatus, VersionBadge } from './version-badge'
 import { SIDEBAR_COLLAPSE_BUTTON_ID, useSidebarCollapsed } from './use-sidebar-drawer'
@@ -153,6 +154,8 @@ interface SidebarProps {
   onOpenSettings: () => void
   /** Opens the patch notes. */
   onOpenPatchNotes: () => void
+  /** Opens the quick switcher. */
+  onOpenSwitcher: () => void
   /** Who is signed in: null where nobody is, and sign-in is off. */
   signedIn: SignedIn | null
 }
@@ -185,6 +188,7 @@ function SidebarView({
   onOpenGamePing,
   onOpenSettings,
   onOpenPatchNotes,
+  onOpenSwitcher,
   signedIn,
 }: SidebarProps) {
   const closeRef = useRef<HTMLButtonElement>(null)
@@ -296,7 +300,7 @@ function SidebarView({
           'max-lg:duration-200',
           open ? 'max-lg:transition-[translate]' : 'max-lg:invisible max-lg:-translate-x-full max-lg:transition-[translate,visibility]'
         )}
-        rail={<SidebarRail items={pages} help={help} onExpand={onExpand} />}
+        rail={<SidebarRail items={pages} help={help} onExpand={onExpand} onOpenSwitcher={onOpenSwitcher} />}
         full={
           <>
             <div className="border-b border-sidebar-border p-4">
@@ -327,6 +331,8 @@ function SidebarView({
             </div>
 
             <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3">
+              <SwitcherButton onOpen={onOpenSwitcher} />
+
               <nav aria-label="Pages" className="flex flex-col gap-0.5">
                 {pages.map(item => <NavRow key={item.key} item={item} />)}
               </nav>

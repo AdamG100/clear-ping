@@ -43,6 +43,7 @@ import { ShareDialog } from './share-dialog'
 import { NEVER_ANSWERED } from './status-pill'
 import { SelectionBar, type BulkActions } from './selection-bar'
 import { Toolbar } from './toolbar'
+import { CREATE_GROUP_EVENT, readMonitorsPlace, rememberMonitorsPlace, takeCreateGroupRequest } from './page-memory'
 import { useIncomingShareCode } from './use-incoming-share-code'
 import { DRAG_SPRING, useTargetDrag } from './use-target-drag'
 
@@ -152,8 +153,17 @@ export function MonitorsPage({
   reportError,
 }: MonitorsPageProps) {
   const { notify } = useToast()
-  const [search, setSearch] = useState('')
-  const [filter, setFilter] = useState<MonitorFilter>('all')
+  // Left as they were when the page was last open (see page-memory.ts).
+  const [search, setSearch] = useState(() => readMonitorsPlace().search)
+  const [filter, setFilter] = useState<MonitorFilter>(() => readMonitorsPlace().filter)
+  const changeSearch = useCallback((value: string) => {
+    setSearch(value)
+    rememberMonitorsPlace({ search: value })
+  }, [])
+  const changeFilter = useCallback((value: MonitorFilter) => {
+    setFilter(value)
+    rememberMonitorsPlace({ filter: value })
+  }, [])
   const [selection, setSelection] = useState<Set<string>>(() => new Set())
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(readCollapsedGroups)
   const [groupTask, setGroupTask] = useState<GroupDialogTask | null>(null)
@@ -166,6 +176,39 @@ export function MonitorsPage({
   const [moving, setMoving] = useState(false)
   const [incomingShareCode, clearIncomingShareCode] = useIncomingShareCode()
   const tableRef = useRef<HTMLDivElement>(null)
+
+  // Where the page was scrolled to is kept as it moves, but only while this is
+  // the page on show: leaving it for a shorter page clamps the scroll to the
+  // top, and that is not where it was left.
+  useEffect(() => {
+    const root = document.querySelector<HTMLElement>('[data-scroll-root]')
+    if (!root) return
+    const remember = () => {
+      if (window.location.pathname === '/monitors') rememberMonitorsPlace({ scrollTop: root.scrollTop })
+    }
+    root.addEventListener('scroll', remember, { passive: true })
+    return () => root.removeEventListener('scroll', remember)
+  }, [])
+  // And put back once the table is there to scroll.
+  const scrollRestored = useRef(false)
+  useEffect(() => {
+    if (loading || scrollRestored.current) return
+    scrollRestored.current = true
+    const root = document.querySelector<HTMLElement>('[data-scroll-root]')
+    if (root) root.scrollTop = readMonitorsPlace().scrollTop
+  }, [loading])
+
+  // Asked for from elsewhere (the quick switcher): the form for a new group.
+  const openCreateGroup = useCallback(() => setGroupTask({ kind: 'create', parent: '' }), [])
+  useEffect(() => {
+    if (readOnly) return
+    const open = () => {
+      if (takeCreateGroupRequest()) openCreateGroup()
+    }
+    open()
+    window.addEventListener(CREATE_GROUP_EVENT, open)
+    return () => window.removeEventListener(CREATE_GROUP_EVENT, open)
+  }, [readOnly, openCreateGroup])
 
   const day = useOverview(refreshKey, reportError)
   const dayById = useMemo(() => new Map((day?.targets ?? []).map(entry => [entry.targetId, entry])), [day])
@@ -508,9 +551,9 @@ export function MonitorsPage({
           <>
             <Toolbar
               search={search}
-              onSearchChange={setSearch}
+              onSearchChange={changeSearch}
               filter={filter}
-              onFilterChange={setFilter}
+              onFilterChange={changeFilter}
               counts={filterCounts}
               onShareOrImport={() => setShare({})}
             />

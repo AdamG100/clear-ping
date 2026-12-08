@@ -12,6 +12,22 @@
 export const SETTINGS_SECTIONS = ['access', 'sign-in', 'keys', 'sso', 'accounts', 'privacy', 'probes', 'notifications', 'routing', 'activity', 'maintenance', 'assistant'] as const
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]
 
+/** What each section is called, in Settings' menu and in the breadcrumbs. */
+export const SETTINGS_SECTION_LABELS: Record<SettingsSection, string> = {
+  access: 'Access',
+  'sign-in': 'Sign-in',
+  keys: 'Keys',
+  sso: 'Single sign-on',
+  accounts: 'Accounts',
+  privacy: 'Privacy',
+  probes: 'Probes',
+  notifications: 'Notifications',
+  routing: 'Routing',
+  activity: 'Activity',
+  maintenance: 'Maintenance',
+  assistant: 'AI assistant',
+}
+
 /** Where Settings opens when no section is asked for. */
 export const DEFAULT_SETTINGS_SECTION: SettingsSection = 'access'
 
