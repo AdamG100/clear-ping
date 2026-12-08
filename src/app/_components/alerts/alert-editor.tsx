@@ -207,7 +207,7 @@ export function AlertEditor({
       </aside>
 
       {/* Narrow: the summary and Save stay at the foot of the screen. */}
-      <div className="sticky bottom-0 -mx-4 border-t border-border bg-card/95 p-4 backdrop-blur-none @4xl/main:hidden">{summary}</div>
+      <div className="sticky bottom-0 z-20 -mx-4 border-t border-border bg-card/95 p-4 backdrop-blur-none @4xl/main:hidden">{summary}</div>
     </form>
   )
 }

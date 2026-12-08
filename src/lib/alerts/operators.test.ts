@@ -37,9 +37,9 @@ describe('operators', () => {
   })
 
   it('reads an alert with no operator in its old words, and one with an operator in the new', () => {
-    expect(describeCondition({ metric: 'latency', threshold: 200 })).toBe('Latency above 200ms')
+    expect(describeCondition({ metric: 'latency', threshold: 200 })).toBe('Latency above 200 ms')
     expect(describeCondition({ metric: 'certExpiry', threshold: 14 })).toBe('Certificate expires within 14 days')
-    expect(describeCondition({ metric: 'latency', threshold: 200, operator: 'gte' })).toBe('Latency at or above 200ms')
+    expect(describeCondition({ metric: 'latency', threshold: 200, operator: 'gte' })).toBe('Latency at or above 200 ms')
     expect(describeCondition({ metric: 'httpStatus', threshold: 500, operator: 'gte' })).toBe('HTTP status at or above 500')
     expect(describeCondition({ metric: 'httpStatus', threshold: 200, operator: 'neq' })).toBe('HTTP status is not 200')
   })

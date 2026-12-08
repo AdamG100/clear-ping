@@ -771,8 +771,8 @@ export const ALERT_METRIC_LABELS: Record<
   { label: string; unit: string; comparison: 'above' | 'below' }
 > = {
   packetLoss: { label: 'Packet loss', unit: '%', comparison: 'above' },
-  latency: { label: 'Latency', unit: 'ms', comparison: 'above' },
-  jitter: { label: 'Jitter', unit: 'ms', comparison: 'above' },
+  latency: { label: 'Latency', unit: ' ms', comparison: 'above' },
+  jitter: { label: 'Jitter', unit: ' ms', comparison: 'above' },
   unreachable: { label: 'Unreachable', unit: '', comparison: 'above' },
   certExpiry: { label: 'Certificate expires in', unit: ' days', comparison: 'below' },
   domainExpiry: { label: 'Domain expires in', unit: ' days', comparison: 'below' },

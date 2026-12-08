@@ -28,10 +28,10 @@ const METRIC_NAMES: Record<AlertMetric, string> = {
   latency: 'Latency',
   jitter: 'Jitter',
   httpStatus: 'HTTP status',
-  cronMissed: 'Cron job missed a run',
+  cronMissed: 'Missed cron run',
   players: 'Players online',
-  certExpiry: 'Days until the certificate expires',
-  domainExpiry: 'Days until the domain expires',
+  certExpiry: 'Certificate days left',
+  domainExpiry: 'Domain days left',
 }
 
 /** The operators that mean something for a metric. */
@@ -92,9 +92,9 @@ function ConditionRow({
   const set = (changes: Partial<AlertCondition>) => onChange({ ...condition, ...changes })
 
   return (
-    <li className="space-y-3 rounded-2xl border border-border bg-background p-3">
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="min-w-48 flex-1">
+    <li className="space-y-4 rounded-2xl border border-border bg-background p-4">
+      <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
+        <div className="min-w-56 flex-1">
           <Select
             label={index === 0 ? 'When' : `And ${index + 1}`}
             value={condition.metric}
@@ -125,8 +125,8 @@ function ConditionRow({
       </div>
       {!yesNo && <ValueSlider label="Value" value={condition.threshold} onValueChange={value => set({ threshold: value })} scale={METRIC_SCALES[condition.metric]} suffix={labels.unit} />}
       {!yesNo && (
-        <div className="space-y-3">
-          <div className="w-56">
+        <div className="space-y-4">
+          <div className="w-64 max-w-full">
             <Select
               label="Judged on"
               value={windowed ? 'mean' : 'latest'}
@@ -135,16 +135,16 @@ function ConditionRow({
             />
           </div>
           {windowed && (
-            <ValueSlider label="Readings averaged" value={condition.window ?? 5} onValueChange={value => set({ window: value })} scale={{ min: 2, max: 50, step: 1 }} min={2} max={100} decimals={0} />
+            <ValueSlider label="Readings averaged" hint="The mean of this many latest readings is compared." value={condition.window ?? 5} onValueChange={value => set({ window: value })} scale={{ min: 2, max: 50, step: 1 }} min={2} max={100} decimals={0} />
           )}
           {comparing && (
             <ValueSlider
-              label="Clears at (optional, 0 for the same value)"
+              label="Clears at"
+              hint="Optional. 0 clears at the same value it fires at."
               value={condition.clearThreshold ?? 0}
               onValueChange={value => set({ clearThreshold: value > 0 ? value : undefined })}
               scale={METRIC_SCALES[condition.metric]}
               suffix={labels.unit}
-              fieldWidth="w-48"
             />
           )}
         </div>
@@ -172,7 +172,8 @@ function PresetsTab({ state, onChange }: { state: RuleState; onChange: (state: R
     <div className="space-y-4">
       <RadioCards
         aria-label="Common alerts"
-        minColumnWidth={200}
+        minColumnWidth={260}
+        style={{ gridAutoRows: "1fr" }}
         value={preset?.id ?? null}
         onValueChange={id => {
           const next = PRESETS.find(each => each.id === id)
@@ -185,7 +186,7 @@ function PresetsTab({ state, onChange }: { state: RuleState; onChange: (state: R
       />
       {custom && <p className="text-sm text-muted-foreground">This alert is built by hand. Picking one of these replaces it; the Custom tab keeps it as it is.</p>}
       {preset && scale && (
-        <div className="space-y-3 rounded-2xl border border-border bg-background p-3">
+        <div className="space-y-4 rounded-2xl border border-border bg-background p-4">
           {preset.valueLabel && (
             <ValueSlider
               label={preset.valueLabel}
@@ -193,12 +194,17 @@ function PresetsTab({ state, onChange }: { state: RuleState; onChange: (state: R
               onValueChange={value => onChange(stateOfPreset(preset, state, value, state.readings))}
               scale={scale}
               suffix={ALERT_METRIC_LABELS[preset.metric].unit}
-              fieldWidth="w-48"
             />
           )}
-          <div className="w-72 max-w-full">
-            <NumberField label="For this many readings in a row" min={1} max={100} value={state.readings} onValueChange={value => onChange({ ...state, readings: value })} />
-          </div>
+          <ValueSlider
+            label="Readings in a row"
+            value={state.readings}
+            onValueChange={value => onChange({ ...state, readings: value })}
+            scale={{ min: 1, max: 20, step: 1 }}
+            min={1}
+            max={100}
+            decimals={0}
+          />
         </div>
       )}
     </div>
@@ -268,7 +274,7 @@ function CustomBuilder({ state, onChange }: { state: RuleState; onChange: (state
         </div>
       )}
 
-      <div className="grid items-start gap-4 sm:grid-cols-2">
+      <div className="space-y-4">
         <SegmentedField
           label="Hold for"
           value={state.byMinutes ? 'minutes' : 'readings'}
@@ -276,11 +282,11 @@ function CustomBuilder({ state, onChange }: { state: RuleState; onChange: (state
           options={[{ value: 'readings', label: 'Readings in a row' }, { value: 'minutes', label: 'Minutes' }]}
         />
         {state.byMinutes ? (
-          <ValueSlider label="Fire after it has held for" suffix=" minutes" scale={{ min: 1, max: 120, step: 1 }} min={1} max={10080} value={state.minutes} onValueChange={value => set({ minutes: value })} decimals={0} fieldWidth="w-48" />
+          <ValueSlider label="Held for" suffix=" minutes" scale={{ min: 1, max: 120, step: 1 }} min={1} max={10080} value={state.minutes} onValueChange={value => set({ minutes: value })} decimals={0} />
         ) : (
-          <ValueSlider label="For this many readings in a row" scale={{ min: 1, max: 20, step: 1 }} min={1} max={100} value={state.readings} onValueChange={value => set({ readings: value })} decimals={0} fieldWidth="w-48" />
+          <ValueSlider label="Readings in a row" scale={{ min: 1, max: 20, step: 1 }} min={1} max={100} value={state.readings} onValueChange={value => set({ readings: value })} decimals={0} />
         )}
-        <NumberField label="Clear after (0 for as long as it took to fire)" suffix={unit} min={0} max={10080} value={state.clearAfter} onValueChange={value => set({ clearAfter: value })} />
+        <ValueSlider label="Clear after" hint="0 clears after as long as it took to fire." suffix={unit} min={0} max={10080} value={state.clearAfter} onValueChange={value => set({ clearAfter: value })} decimals={0} />
       </div>
     </div>
   )

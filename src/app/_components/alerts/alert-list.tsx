@@ -55,7 +55,7 @@ const PILL = {
  * last fired.
  */
 const ROW_GRID =
-  'grid items-center gap-x-3 px-3 @3xl/main:px-4 grid-cols-[minmax(0,1fr)_5.5rem_2.75rem_2rem] ' +
+  'grid items-center gap-x-3 px-3 @3xl/main:px-4 grid-cols-[minmax(0,1fr)_4.75rem_2.75rem_2rem] ' +
   '@2xl/main:grid-cols-[5.5rem_minmax(0,1fr)_6rem_minmax(0,9rem)_2.75rem_2rem] ' +
   '@4xl/main:grid-cols-[5.5rem_minmax(0,1fr)_6rem_minmax(0,11rem)_7rem_2.75rem_2rem]'
 
@@ -202,8 +202,8 @@ function AlertRow({
       <div role="cell" className="order-2 @2xl/main:order-none">{pillCell}</div>
 
       <div role="cell" className={cn('order-1 min-w-0 @2xl/main:order-none', muted && 'opacity-60')}>
-        <p className="truncate text-sm font-medium text-foreground">{title}</p>
-        <p className="truncate text-xs text-muted-foreground" title={describeRule(alert)}>{describeRule(alert)}</p>
+        <p className="line-clamp-2 text-sm font-medium text-foreground @2xl/main:line-clamp-1">{title}</p>
+        <p className="line-clamp-2 text-xs text-muted-foreground @2xl/main:line-clamp-1" title={describeRule(alert)}>{describeRule(alert)}</p>
         <p className="truncate text-xs text-muted-foreground @2xl/main:hidden">{monitors}, {sentTo}</p>
       </div>
 
