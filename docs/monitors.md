@@ -186,7 +186,7 @@ Click a monitor on the Monitors page to open it.
   ![A day of response times with one spike to over a second in a band along the top](screenshots/spikes.jpg)
 
 - **Which probe**: a monitor measured from several probes has a switch for
-  them, and **Compare** draws every probe's line on one chart, which is how
+  them, and **Compare**, where its page opens, draws every probe's line on one chart, which is how
   you tell a problem near one probe from a problem at the monitor itself.
 - **IPv4 and IPv6**: a name measured over both has a line for each
   ([IPv4 and IPv6](automatic-probing.md#ipv4-and-ipv6)).

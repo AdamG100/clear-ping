@@ -219,8 +219,8 @@ assistant: `add_monitors` and `update_monitor` take `probes`, and
 `list_probe_agents` lists them.
 
 Each probe keeps its own readings. A monitor with several probes has a switch
-at the top of its page, **Compare** and then each probe: Compare draws them on
-one chart, and a probe shows its readings, statistics, loss and route in full.
+at the top of its page, **Compare** and then each probe: the page opens on
+Compare, which draws them on one chart, and a probe shows its readings, statistics, loss and route in full.
 Taking a probe off a monitor keeps its readings, which stay in the history
 until they age out; putting it back picks them up again. A probe agent cannot
 be removed while a monitor is measured from it.

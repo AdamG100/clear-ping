@@ -937,13 +937,13 @@ export function Dashboard() {
   const selectedTarget = useMemo(() => {
     return targets.find(t => t.id === selectedTargetId) || null
   }, [targets, selectedTargetId])
-  // The probes it is measured from: with more than one, the page shows one at a
-  // time (the first, until another is chosen) or all of them against each other.
+  // The probes it is measured from: with more than one, the page opens on all of
+  // them against each other, until one is chosen to be shown on its own.
   const monitorProbeIds = useMemo(() => (selectedTarget ? probeIdsOf(selectedTarget) : []), [selectedTarget])
   const multiProbe = monitorProbeIds.length > 1
   const probeList = useMemo(() => probeSummaries(probeAgents, localProbeName), [probeAgents, localProbeName])
   const chosenView = probeChoice.targetId === selectedTargetId ? probeChoice.view : ''
-  const comparingProbes = multiProbe && chosenView === COMPARE_PROBES
+  const comparingProbes = multiProbe && (chosenView === COMPARE_PROBES || !monitorProbeIds.includes(chosenView))
   const shownProbe = multiProbe && !comparingProbes && monitorProbeIds.includes(chosenView) ? chosenView : monitorProbeIds[0] ?? LOCAL_PROBE
   const probeNameOf = (id: string) => probeList.find(probe => probe.id === id)?.name ?? 'A removed probe agent'
   // Where the readings on screen come from, when that is not the local probe.
