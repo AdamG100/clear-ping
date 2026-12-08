@@ -740,12 +740,15 @@ export function AlertsView({
                           </Button>
                         )}
                         <Tooltip content={alert.enabled ? 'Mute: stop judging and sending this alert' : 'Unmute'}>
+                          {/* The switch sits in an element of its own: the tooltip stamps its own data-state on its child, which would replace the switch's "checked" and with it the colour of its track. */}
+                          <span className="flex">
                           <Switch
                             checked={alert.enabled}
                             disabled={busy}
                             onCheckedChange={() => toggle(alert)}
                             aria-label={alert.enabled ? `Mute ${title}` : `Unmute ${title}`}
                           />
+                          </span>
                         </Tooltip>
                         <Tooltip content="History: when it fired and why">
                           <Button variant="ghost" size="sm" onClick={() => setHistoryOf(alert)} aria-label={`History of ${title}`}>
