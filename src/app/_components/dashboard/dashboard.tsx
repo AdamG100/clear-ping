@@ -20,6 +20,7 @@ import { DEFAULT_LOCAL_PROBE_NAME, LOCAL_PROBE } from '@/types/probe-agent'
 import type { ResolverProbeChange } from '@/lib/targets/resolver-probes'
 import { probeIdsOf } from '@/lib/targets/probes'
 import { kindOfProbe } from '@/lib/targets/kinds'
+import { rangeFor } from '@/lib/targets/cadence'
 import { keepUnchanged } from '@/lib/keep-unchanged'
 import { probeSummaries } from '../targets/probe-checklist'
 import { COMPARE_PROBES, ProbeSwitch } from '../targets/probe-switch'
@@ -63,6 +64,8 @@ import { ADMIN_ONLY_SETTINGS, DEFAULT_SETTINGS_SECTION, isSettingsSection, pathO
 import { ProbeDetailsPanel } from '../targets/probe-details'
 import { CronJobPanel } from '../targets/cron-job-panel'
 import { DomainNotice } from '../targets/domain-notice'
+import { CronRuns } from '../targets/cron-runs'
+import { CertificatePanel } from '../targets/certificate-panel'
 import { DomainPanel } from '../targets/domain-panel'
 import { agentDown, holdReason, type ProbeFromFilter } from '../targets/probed-from'
 import { TraceroutePanel } from '../targets/traceroute-panel'
@@ -783,7 +786,7 @@ export function Dashboard() {
       clearTimeout(timer)
     }
   }, [])
-  const [timeRange, setTimeRange] = useState<TimeRange>('1h')
+  const [chosenRange, setTimeRange] = useState<TimeRange>('1h')
   // A period picked out by dragging across the chart. It narrows the range
   // rather than replacing it, and is dropped whenever the range or the target
   // changes: a window chosen on one trace means nothing on another.
@@ -938,6 +941,10 @@ export function Dashboard() {
   const selectedTarget = useMemo(() => {
     return targets.find(t => t.id === selectedTargetId) || null
   }, [targets, selectedTargetId])
+  // The range on screen: the one chosen, unless the monitor has too few readings
+  // for it (a daily cron job in the last hour), or has no range at all (a domain).
+  const timeRange = selectedTarget && !selectedGroup ? rangeFor(selectedTarget.probeType, selectedTarget.probeConfig, selectedTarget.interval, chosenRange) : chosenRange
+  const shortestRange = selectedTarget ? rangeFor(selectedTarget.probeType, selectedTarget.probeConfig, selectedTarget.interval, '1h') : undefined
   // The probes it is measured from: with more than one, the page opens on all of
   // them against each other, until one is chosen to be shown on its own.
   const monitorProbeIds = useMemo(() => (selectedTarget ? probeIdsOf(selectedTarget) : []), [selectedTarget])
@@ -1925,7 +1932,9 @@ export function Dashboard() {
                 )}
               </div>
               <div className={PANE_ACTIONS}>
-                <TimeRangeSelector value={timeRange} onChange={handleTimeRangeChange} busy={pending} />
+                {selectedTarget.probeType !== 'domainExpiry' && (
+                  <TimeRangeSelector value={timeRange} onChange={handleTimeRangeChange} busy={pending} shortest={shortestRange} />
+                )}
                 {!readOnly && selectedTarget.probeType !== 'heartbeat' && (
                   <span className={PANE_ACTION}>
                     <Button variant="secondary" size="sm" className="w-full" onClick={handleProbe} loading={probing}>
@@ -2025,7 +2034,7 @@ export function Dashboard() {
                   refreshKey={lastUpdated?.getTime()}
                   title={`${vocabulary.latencyTitle}: each probe`}
                   description={`The same monitor from each probe that measures it, on a shared scale. The strips underneath mark when each one had ${vocabulary.lossTitle.toLowerCase()}.`}
-                  lossLabel={selectedTarget.probeType === 'dns' ? 'Failed' : undefined}
+                  lossLabel={selectedTarget.probeType === 'ping' || selectedTarget.probeType === 'arp' ? undefined : 'Failed'}
                   probes="all"
                   probeNames={new Map(probeList.map(probe => [probe.id, probe.name]))}
                   nameSeries={(target, _family, _resolver, probeName) => probeName ?? target.name}
@@ -2053,7 +2062,7 @@ export function Dashboard() {
                           'The strips underneath mark when some of those queries failed.'
                         : `The same monitor over each address family, on a shared scale. The strips underneath mark when each one had ${vocabulary.lossTitle.toLowerCase()}.`
                     }
-                    lossLabel={selectedTarget.probeType === 'dns' ? 'Failed' : undefined}
+                    lossLabel={selectedTarget.probeType === 'ping' || selectedTarget.probeType === 'arp' ? undefined : 'Failed'}
                     note={
                       selectedTarget.probeType === 'dns'
                         ? 'Failed is the share of queries that got no usable answer. Uptime is the share of readings in which at least one query was answered.'
@@ -2121,12 +2130,14 @@ export function Dashboard() {
                       latest={latestReading}
                       statistics={statistics}
                       points={points}
-                      period={zoom ? 'in the zoomed period' : `over the last ${TIME_RANGE_CONFIG[timeRange].label.toLowerCase().replace(/^1 /, '')}`}
                     />
                   )}
                 </>
               ) : (
               <>
+              {/* A certificate leads: when it runs out matters more than how long the handshake took. */}
+              {selectedTarget.probeType === 'ssl' && !showSpinner && <CertificatePanel latest={latestReading} />}
+
               {/* No fade of its own. The placeholder and the cards are the
                   same boxes, and the figures inside the cards already come up
                   one by one; fading the whole row in from nothing as well
@@ -2182,6 +2193,7 @@ export function Dashboard() {
                   probe={multiProbe ? shownProbe : undefined}
                   refreshKey={statistics.lastProbe?.getTime()}
                   vocabulary={vocabulary}
+                  hasRoute={selectedTarget.probeType !== 'arp'}
                 />
               )}
 
@@ -2195,13 +2207,19 @@ export function Dashboard() {
               {/* Fixed minimum height: the trace and the empty-state message
                   occupy the same space, so swapping between them cannot make
                   the page jump. */}
+              {selectedTarget.probeType === 'heartbeat' ? (
+                // Each run is a mark: there is no spread of round trips to draw.
+                !showSpinner && (
+                  <CronRuns points={points} period={zoom ? 'in the zoomed period' : `over the last ${TIME_RANGE_CONFIG[timeRange].label.toLowerCase().replace(/^1 /, '')}`} />
+                )
+              ) : (
               <section className="min-h-[26rem] rounded-xl border border-border bg-card p-4 @2xl/main:p-5">
                 <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
                   <div className="min-w-0">
                     <h2 className="text-sm font-medium text-foreground">{vocabulary.chartTitle}</h2>
                     <p className="mt-0.5 text-xs text-muted-foreground">
                       Each band holds more of the {vocabulary.unit} than the one inside it. Dense means
-                      they arrived together; a wide haze means the path is unpredictable.
+                      they arrived together; a wide haze means {selectedTarget.probeType === 'ping' || selectedTarget.probeType === 'arp' ? 'the path is unpredictable' : 'the timing varies a lot'}.
                       {comparesResolvers &&
                         ` This is all ${targetResolvers.length} resolvers' queries together; the chart underneath draws them one by one.`}
                     </p>
@@ -2264,6 +2282,7 @@ export function Dashboard() {
                     </div>
                   )}
                 </section>
+              )}
 
                 {comparesResolvers && (
                   <ComparePanel
@@ -2288,8 +2307,8 @@ export function Dashboard() {
               )}
               </ViewSwap>
 
-                {/* Where the loss breakdown's "Trace the route" goes. A cron job has no address to trace, nor does a registration. */}
-                {selectedTarget.probeType !== 'heartbeat' && selectedTarget.probeType !== 'domainExpiry' && (
+                {/* Where the loss breakdown's "Trace the route" goes. A cron job has no address to trace, nor does a registration, and a device found by ARP is on the same network. */}
+                {selectedTarget.probeType !== 'heartbeat' && selectedTarget.probeType !== 'domainExpiry' && selectedTarget.probeType !== 'arp' && (
                 <div id="route" className="scroll-mt-4">
                   <ErrorBoundary label="Route">
                     <TraceroutePanel

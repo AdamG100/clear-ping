@@ -10,6 +10,8 @@ interface TimeRangeSelectorProps {
   onChange: (value: TimeRange) => void
   /** A range change is still loading; shown on the control that triggered it. */
   busy?: boolean
+  /** The shortest range offered: a monitor with a reading a day has nothing in the last hour. */
+  shortest?: TimeRange
 }
 
 const RANGES = Object.keys(TIME_RANGE_CONFIG) as TimeRange[]
@@ -23,14 +25,14 @@ const RANGES = Object.keys(TIME_RANGE_CONFIG) as TimeRange[]
  * way (`6h`, `30d`). Where the pane is too narrow for all nine, the control
  * scrolls sideways and keeps the chosen one in view.
  */
-export function TimeRangeSelector({ value, onChange, busy = false }: TimeRangeSelectorProps) {
+export function TimeRangeSelector({ value, onChange, busy = false, shortest }: TimeRangeSelectorProps) {
   return (
     <div className="relative flex min-w-0 max-w-full">
       <SegmentedControl
         label="Time range"
         value={value}
         onValueChange={range => onChange(range as TimeRange)}
-        options={RANGES.map(range => ({ value: range, label: range }))}
+        options={RANGES.slice(shortest ? RANGES.indexOf(shortest) : 0).map(range => ({ value: range, label: range }))}
       />
 
       {/* A hairline running along the bottom of the control for as long as the

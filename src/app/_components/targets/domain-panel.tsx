@@ -1,8 +1,8 @@
 import { Alert } from '@/components/arc/alert/alert'
 import { Badge } from '@/components/arc/badge/badge'
 import { Tooltip } from '@/components/arc/tooltip/tooltip'
-import { cn } from '@/lib/utils'
-import { formatInZone, inDisplayZone } from '@/lib/time-zone'
+import { formatInZone } from '@/lib/time-zone'
+import { Countdown, DAY_MS, Fact, Term, countdownTone } from './expiry-term'
 import type { DataPoint, LatestMeasurement, TargetStatistics } from '@/types/probe'
 
 /**
@@ -13,50 +13,16 @@ import type { DataPoint, LatestMeasurement, TargetStatistics } from '@/types/pro
  * the place of the timing and loss cards and the latency chart other monitors have.
  */
 
-const DAY_MS = 24 * 60 * 60 * 1000
-/** Fewer days left than this and the countdown turns amber: time to check it renews. */
-const SOON_DAYS = 30
-
 interface DomainPanelProps {
   latest: Omit<LatestMeasurement, 'byFamily'> | undefined
   statistics: TargetStatistics | null
   points: DataPoint[]
-  /** "over the last day", "in the zoomed period". */
-  period: string
 }
 
-const dateOf = (at: number) => new Date(at).toLocaleDateString('en-US', inDisplayZone({ month: 'short', day: 'numeric', year: 'numeric' }))
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
-function Fact({ label, children, mono }: { label: string; children: React.ReactNode; mono?: boolean }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className={cn('mt-0.5 break-words text-sm font-medium text-foreground', mono && 'font-mono')}>{children}</dd>
-    </div>
-  )
-}
-
-/** From the day it was registered to the day it runs out, with today marked on the way. */
-function Term({ registeredAt, expiresAt, now, tone }: { registeredAt: number; expiresAt: number; now: number; tone: string }) {
-  const span = expiresAt - registeredAt
-  if (span <= 0) return null
-  const gone = Math.min(1, Math.max(0, (now - registeredAt) / span))
-  return (
-    <div className="mt-5">
-      <div className="relative h-2 overflow-hidden rounded-full bg-muted" aria-hidden="true">
-        <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${gone * 100}%`, backgroundColor: tone }} />
-      </div>
-      <div className="mt-1.5 flex justify-between gap-4 font-mono text-[11px] text-muted-foreground">
-        <span>Registered {dateOf(registeredAt)}</span>
-        <span>Expires {dateOf(expiresAt)}</span>
-      </div>
-    </div>
-  )
-}
-
 /** Each lookup in the period as one mark: answered or not. */
-function Lookups({ points, statistics, period }: Pick<DomainPanelProps, 'points' | 'statistics' | 'period'>) {
+function Lookups({ points, statistics }: Pick<DomainPanelProps, 'points' | 'statistics'>) {
   const looked = points.filter(point => point.sampleCount > 0)
   const failed = statistics?.failedProbes ?? looked.filter(point => point.isOnline === false).length
   const count = statistics?.sampleCount ?? looked.length
@@ -69,12 +35,12 @@ function Lookups({ points, statistics, period }: Pick<DomainPanelProps, 'points'
       </div>
       {count === 0 ? (
         <p className="mt-2 text-sm text-muted-foreground">
-          No lookups {period}. Pick a longer range, or use Measure now to look it up straight away.
+          No lookups in the last 30 days. Use Measure now to look it up straight away.
         </p>
       ) : (
         <>
           <p className="mt-1 text-sm text-foreground">
-            {count} lookup{count === 1 ? '' : 's'} {period}, {failed === 0 ? 'all answered' : `${failed} not answered`}
+            {count} lookup{count === 1 ? '' : 's'} in the last 30 days, {failed === 0 ? 'all answered' : `${failed} not answered`}
           </p>
           <ol className="mt-3 flex flex-wrap gap-1" aria-label="Lookups, oldest first">
             {looked.map(point => {
@@ -100,7 +66,7 @@ function Lookups({ points, statistics, period }: Pick<DomainPanelProps, 'points'
   )
 }
 
-export function DomainPanel({ latest, statistics, points, period }: DomainPanelProps) {
+export function DomainPanel({ latest, statistics, points }: DomainPanelProps) {
   const domain = latest?.details?.domain
   const failure = latest && !latest.success ? latest.errorMessage : undefined
   const registered = domain && domain.lookup === undefined ? domain : undefined
@@ -108,7 +74,7 @@ export function DomainPanel({ latest, statistics, points, period }: DomainPanelP
   const asOf = latest?.timestamp.getTime() ?? 0
   // Counted from the lookup that read it, as a domain expiry alert is.
   const daysLeft = registered?.expiresAt !== undefined ? Math.floor((registered.expiresAt - asOf) / DAY_MS) : undefined
-  const tone = daysLeft === undefined ? 'var(--muted-foreground)' : daysLeft < 0 ? 'var(--danger)' : daysLeft < SOON_DAYS ? 'var(--warning)' : 'var(--success)'
+  const tone = countdownTone(daysLeft)
 
   return (
     <div className="space-y-4 @2xl/main:space-y-6">
@@ -132,18 +98,9 @@ export function DomainPanel({ latest, statistics, points, period }: DomainPanelP
 
           {daysLeft !== undefined && registered.expiresAt !== undefined ? (
             <>
-              <p className="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <span className="text-4xl font-medium tabular-nums" style={{ color: tone }}>
-                  {daysLeft < 0 ? -daysLeft : daysLeft}
-                </span>
-                <span className="text-sm text-foreground">
-                  {daysLeft < 0
-                    ? `day${daysLeft === -1 ? '' : 's'} since it expired on ${dateOf(registered.expiresAt)}`
-                    : `day${daysLeft === 1 ? '' : 's'} left, until ${dateOf(registered.expiresAt)}`}
-                </span>
-              </p>
+              <Countdown daysLeft={daysLeft} expiresAt={registered.expiresAt} tone={tone} />
               {registered.registeredAt !== undefined && (
-                <Term registeredAt={registered.registeredAt} expiresAt={registered.expiresAt} now={asOf} tone={tone} />
+                <Term startedAt={registered.registeredAt} expiresAt={registered.expiresAt} now={asOf} tone={tone} started="Registered" />
               )}
             </>
           ) : (
@@ -164,7 +121,7 @@ export function DomainPanel({ latest, statistics, points, period }: DomainPanelP
         </section>
       )}
 
-      <Lookups points={points} statistics={statistics} period={period} />
+      <Lookups points={points} statistics={statistics} />
     </div>
   )
 }

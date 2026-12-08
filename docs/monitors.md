@@ -213,6 +213,26 @@ Click a monitor on the Monitors page to open it.
   lookup can be compared resolver by resolver
   ([DNS settings](automatic-probing.md#dns-settings)).
 
+Some kinds show less, or something else, because the rest does not apply to them:
+
+- **SSL certificate**: opens on the certificate, with the days left, when it
+  began and runs out, who issued it and the names it is valid for. The cards
+  and chart that follow are the handshake time and failed checks, with no
+  jitter.
+- **Domain expiry**: has no time range. It opens on the registration (days
+  left, registrar, status), with a strip of the last 30 days of lookups under
+  it. There is no route to trace.
+- **Cron job**: the time range starts at the shortest that holds a few of its
+  runs, so a job that runs daily is not shown the last hour. Under the
+  cards, each run is a mark, green for a call that came in and red for a
+  missed or failed one, in place of the chart. It has no route to trace.
+- **ARP**: a device on your own network has no route to trace, so there is no
+  traceroute.
+- Each kind names what it measures: response time for a website or API,
+  query time for DNS, reply time for a game server, and failed requests,
+  queries or checks rather than lost packets. Only ping and ARP talk of
+  packets.
+
 A closed-port check that has never had an answer is shown grey rather than
 down: some firewalls drop packets to closed ports without a word, so the check
 cannot measure that server. The page says so, and offers the last hop that did
