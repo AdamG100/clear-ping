@@ -1,7 +1,7 @@
 'use client'
 
 import { memo, useState } from 'react'
-import { X } from 'lucide-react'
+import { Check, X } from 'lucide-react'
 import type { Target } from '@/types/probe'
 import type { ProbeAgentSummary } from '@/types/probe-agent'
 import type { IncidentKind, OverviewEvent, OverviewReport, OverviewSlice } from '@/types/overview'
@@ -10,10 +10,12 @@ import SegmentedControl from '@/components/arc/segmented-control/segmented-contr
 import { Tooltip } from '@/components/arc/tooltip/tooltip'
 import { NO_DATA_COLOR, NO_REPLY_COLOR, SIGNAL_VARS } from '@/lib/charts/packet-loss-colors'
 import { humanDuration } from '@/lib/reports/evidence'
+import { groupLabel } from '@/lib/targets/group-path'
+import { monitorState } from '@/lib/targets/monitor-state'
 import { displayTimeZone, wallClock } from '@/lib/time-zone'
 import { cn } from '@/lib/utils'
 import { Masked } from '../privacy/masked'
-import { Pill } from '../monitors/status-pill'
+import { Badge } from '@/components/arc/badge/badge'
 import { NOTE_CELL, PANEL, PANEL_INSET, PanelHeader, PILL_CELL, PILL_ROW, TEXT_CELL } from './panel'
 import { clock, plural } from './text'
 
@@ -49,6 +51,8 @@ interface Problem {
   spells: number
   totalMs: number
   ongoing: boolean
+  /** What its spells still going on are: an outage outranks loss. Null when none is. */
+  ongoingKind: IncidentKind | null
   /** When its latest spell began. */
   latest: number
   reasons: string[]
@@ -65,10 +69,11 @@ function problemsBetween(report: OverviewReport, from: number, to: number, targe
       if (!targetsById.has(each.targetId)) continue
       const was = byTarget.get(each.targetId)
       const problem: Problem =
-        was ?? { targetId: each.targetId, label: each.label, kind: each.kind, spells: 0, totalMs: 0, ongoing: false, latest: 0, reasons: [], event }
+        was ?? { targetId: each.targetId, label: each.label, kind: each.kind, spells: 0, totalMs: 0, ongoing: false, ongoingKind: null, latest: 0, reasons: [], event }
       problem.spells++
       problem.totalMs += event.durationMs
       problem.ongoing ||= event.ongoing
+      if (event.ongoing && problem.ongoingKind !== 'outage') problem.ongoingKind = each.kind
       if (event.start >= problem.latest) {
         problem.latest = event.start
         problem.event = event
@@ -101,8 +106,34 @@ function scopeNote(event: OverviewEvent, fromAgent: string | undefined, localPro
 
 type Show = 'all' | IncidentKind
 
+/** What was left out of the list for being one probe's own trouble. */
+const fewProbesNote = (spells: number) =>
+  `${plural(spells, 'spell')} seen from fewer than half of a monitor's probes ${spells === 1 ? 'is' : 'are'} left out: that probe's own trouble, not the monitor's.`
+
 /** Problems listed in view: the rest fold into a "more" panel below them. Sorted, so these are the ones going on now and the longest outages. */
 const PROBLEM_ROWS = 2
+
+/**
+ * Where a row stands. The day is read again only every so often, so a spell
+ * it still has going on can already be over by the monitor's latest reading:
+ * then it is recovering, said as such, until the day is read again and has it
+ * ended.
+ */
+type RowStatus = 'down' | 'degraded' | 'recovering' | 'recovered'
+
+const ROW_PILL: Record<RowStatus, { label: string; tone: 'danger' | 'warning' | 'neutral' | 'success'; note?: string }> = {
+  down: { label: 'Down', tone: 'danger' },
+  degraded: { label: 'Degraded', tone: 'warning' },
+  recovering: { label: 'Recovering', tone: 'neutral', note: 'Answering again: confirming it has recovered' },
+  recovered: { label: 'Recovered', tone: 'success' },
+}
+
+/** The dot on a pill: still, pulsing while it is being confirmed, and a tick once it has recovered. */
+function statusIcon(status: RowStatus) {
+  if (status === 'recovered') return <Check size={10} strokeWidth={3} />
+  if (status === 'recovering') return <span className="size-1.5 animate-ping rounded-full bg-current motion-reduce:animate-none" />
+  return <span className="size-1.5 rounded-full bg-current" />
+}
 
 interface ProblemRowProps {
   /** A monitor's id, or a probe agent's: what `onOpen` is given. */
@@ -110,8 +141,9 @@ interface ProblemRowProps {
   name: string
   /** A monitor's name is hidden where addresses are; a probe agent's is not. */
   masked: boolean
-  outage: boolean
-  ongoing: boolean
+  /** The group a monitor sits in, said quietly beside its name. */
+  group?: string
+  status: RowStatus
   reason: string
   /** Where the fault lay, said on the pill. */
   scope: string | null
@@ -122,17 +154,20 @@ interface ProblemRowProps {
 }
 
 /** One monitor or probe agent that had trouble, as a row: its status, what went wrong, and for how long. */
-const ProblemRow = memo(function ProblemRow({ id, name, masked, outage, ongoing, reason, scope, totalMs, spells, latest, onOpen }: ProblemRowProps) {
-  // Still going on: as it stands. Over: neutral, so the list does not shout about what has passed.
-  const pill = ongoing
-    ? { label: outage ? 'Down' : 'Degraded', tone: outage ? ('danger' as const) : ('warning' as const) }
-    : { label: 'Recovered', tone: 'neutral' as const }
-  const badge = <Pill label={pill.label} tone={pill.tone} />
+const ProblemRow = memo(function ProblemRow({ id, name, masked, group, status, reason, scope, totalMs, spells, latest, onOpen }: ProblemRowProps) {
+  const pill = ROW_PILL[status]
+  // The badge springs between its words and crossfades its icon, so a row going from down to recovered is seen to.
+  const badge = <Badge size="sm" tone={pill.tone} icon={statusIcon(status)}>{pill.label}</Badge>
+  const tip = [pill.note, scope].filter(Boolean).join('. ')
+  const ongoing = status === 'down' || status === 'degraded'
   return (
     <button type="button" onClick={() => onOpen(id)} className={PILL_ROW}>
-      <span className={PILL_CELL}>{scope ? <Tooltip content={scope}><span className="flex">{badge}</span></Tooltip> : badge}</span>
+      <span className={PILL_CELL}>{tip ? <Tooltip content={tip}><span className="flex">{badge}</span></Tooltip> : badge}</span>
       <span className={TEXT_CELL}>
-        <span className="block truncate text-sm font-medium text-foreground">{masked ? <Masked text value={name} /> : name}</span>
+        <span className="flex min-w-0 items-baseline gap-2">
+          <span className="truncate text-sm font-medium text-foreground">{masked ? <Masked text value={name} /> : name}</span>
+          {group && <span className="max-w-[40%] shrink-0 truncate text-xs text-muted-foreground" title={groupLabel(group)}>{groupLabel(group)}</span>}
+        </span>
         <span className="block truncate text-xs text-muted-foreground">{reason}</span>
       </span>
       <span className={cn(NOTE_CELL, 'tabular-nums')}>
@@ -140,7 +175,9 @@ const ProblemRow = memo(function ProblemRow({ id, name, masked, outage, ongoing,
           {humanDuration(totalMs)}
           {spells > 1 ? `, ${spells} times` : ''}
         </span>
-        <span className="block text-xs text-muted-foreground">{ongoing ? `since ${clock(latest)}` : `last at ${clock(latest)}`}</span>
+        <span className="block text-xs text-muted-foreground">
+          {ongoing ? `since ${clock(latest)}` : status === 'recovering' ? 'answering again' : `last at ${clock(latest)}`}
+        </span>
       </span>
     </button>
   )
@@ -204,6 +241,17 @@ export function Day({
   }
   const shown = show === 'all' ? problems : problems.filter(problem => problem.kind === show)
   const agentRows = show === 'loss' ? [] : agentsOut
+  const agentOnline = (id: string) => probeAgents.find(agent => agent.id === id)?.state === 'online'
+  // As the day has it, unless the monitor's latest reading already says otherwise.
+  const rowStatus = (problem: Problem): RowStatus => {
+    if (!problem.ongoing) return 'recovered'
+    const target = targetsById.get(problem.targetId)
+    const now = target ? monitorState(target) : null
+    if (now === 'up') return 'recovering'
+    if (now === 'down') return 'down'
+    if (now === 'degraded') return 'degraded'
+    return problem.ongoingKind === 'outage' ? 'down' : 'degraded'
+  }
   const pick = (start: number) => setPicked(was => (was === start ? null : start))
 
   // One list, probe agents first: the first few in view, the rest folded away below them.
@@ -214,8 +262,7 @@ export function Day({
           id={agent.id}
           name={`Probe agent ${agent.name}`}
           masked={false}
-          outage
-          ongoing={agent.ongoing}
+          status={!agent.ongoing ? 'recovered' : agentOnline(agent.id) ? 'recovering' : 'down'}
           reason="Could not be reached, so its monitors took no readings. Open it to list them."
           scope={null}
           totalMs={agent.totalMs}
@@ -231,8 +278,8 @@ export function Day({
           id={problem.targetId}
           name={targetsById.get(problem.targetId)?.name ?? problem.label}
           masked
-          outage={problem.kind === 'outage'}
-          ongoing={problem.ongoing}
+          group={targetsById.get(problem.targetId)?.group}
+          status={rowStatus(problem)}
           reason={`${problem.kind === 'outage' ? 'Not answering' : 'Losing packets'}${problem.reasons.length > 0 ? `: ${problem.reasons.slice(0, 2).join('; ')}` : ''}`}
           scope={scopeNote(problem.event, agentName(problem.event.probeAgentId), localProbeName)}
           totalMs={problem.totalMs}
@@ -342,6 +389,7 @@ export function Day({
               : report.briefLossSpells > 0
                 ? `No outages and no lasting loss. Just ${plural(report.briefLossSpells, 'brief blip')} of packet loss.`
                 : 'No outages and no lasting loss.'}
+          {!slice && report.fewProbeSpells > 0 && ` ${fewProbesNote(report.fewProbeSpells)}`}
         </p>
       ) : (
         <>
@@ -364,6 +412,9 @@ export function Day({
                 ]}
               />
             </div>
+          )}
+          {!slice && report.fewProbeSpells > 0 && (
+            <p className={cn(PANEL_INSET, 'border-t border-border py-2.5 text-xs text-muted-foreground')}>{fewProbesNote(report.fewProbeSpells)}</p>
           )}
         </>
       )}

@@ -3,11 +3,13 @@
 import { useCallback, useMemo } from 'react'
 import { ChartLine, Plus } from 'lucide-react'
 import type { GroupOrder, Target } from '@/types/probe'
+import type { OverviewReport } from '@/types/overview'
 import { DEFAULT_LOCAL_PROBE_NAME, type ProbeAgentSummary } from '@/types/probe-agent'
 import { Button } from '@/components/arc/button/button'
 import { EmptyState } from '@/components/arc/empty-state/empty-state'
 import { alertTitle } from '@/lib/alerts/delivery'
 import { humanDuration } from '@/lib/reports/evidence'
+import { monitorState } from '@/lib/targets/monitor-state'
 import { uptimeText } from '@/lib/targets/uptime'
 import type { AlertResponse } from '../alerts/alerts-view'
 import { PANE, PANE_HEADER, PANE_TITLE } from '../dashboard/pane-layout'
@@ -77,10 +79,25 @@ export function OverviewPage({
   reportError,
 }: OverviewPageProps) {
   // The day leaves out the checks that have never answered; so does now.
-  const report = useOverview(refreshKey, reportError)
   const targets = useMemo(() => allTargets.map(asMeasured), [allTargets])
   const now = useMemo(() => standing(targets), [targets])
   const targetsById = useMemo(() => new Map(targets.map(target => [target.id, target])), [targets])
+
+  // The day has a spell going on that the latest readings say is over: read it again soon, to have it end.
+  const isBehind = useCallback(
+    (report: OverviewReport) =>
+      report.events.some(
+        event => event.ongoing && event.targets.some(each => {
+          const target = targetsById.get(each.targetId)
+          return target !== undefined && monitorState(target) === 'up'
+        })
+      ) ||
+      Object.entries(report.probeAgentOutages).some(
+        ([id, outages]) => outages.some(outage => outage.end === null) && probeAgents.find(agent => agent.id === id)?.state === 'online'
+      ),
+    [targetsById, probeAgents]
+  )
+  const report = useOverview(refreshKey, reportError, isBehind)
   const agentsDown = probeAgents.filter(agent => agent.state !== 'online' && agent.state !== 'unpaired')
 
   const day = useMemo(() => {

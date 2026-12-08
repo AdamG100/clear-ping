@@ -72,11 +72,11 @@ export interface OverviewEvent {
 /** A slice of the day, and how many targets did what in it. */
 export interface OverviewSlice {
   start: number
-  /** Targets probed at least once in it. */
+  /** Monitors probed at least once in it. */
   watched: number
-  /** Of those, the ones with a probe that got nothing back. */
+  /** Of those, the ones where most of their probes got nothing back at least once. */
   down: number
-  /** Of the rest, the ones that lost packets, queries or requests. */
+  /** Of the rest, the ones where most of their probes lost packets, queries or requests. */
   lossy: number
 }
 
@@ -88,6 +88,11 @@ export interface OverviewReport {
   events: OverviewEvent[]
   /** Spells of loss too short to list, counted. */
   briefLossSpells: number
+  /**
+   * Spells on a monitor measured from several probes that fewer than half of
+   * them saw, counted and left out: one probe's own trouble.
+   */
+  fewProbeSpells: number
   slices: OverviewSlice[]
   sliceMs: number
   /** By probe agent id: when each could not be reached. */

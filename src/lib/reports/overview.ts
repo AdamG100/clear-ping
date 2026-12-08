@@ -2,7 +2,6 @@ import type { AddressFamily, Target } from '@/types/probe'
 import type { ProbeAgentOutage } from '@/types/probe-agent'
 import type { OverviewEvent, OverviewEventScope, OverviewReport, OverviewSlice, OverviewTarget } from '@/types/overview'
 import { getAllTargets, getNeverAnswered } from '../db/database'
-import { isMeaningfulLoss } from '../charts/packet-loss-colors'
 import { isClosedPortCheck } from '../probes/config'
 import { classifyHost, FAMILY_LABEL, isDualStack, isLocalHost, isPrivateAddress } from '../probes/host'
 import { listProbeAgentSummaries, probeAgentOutages } from '../probe-agents/store'
@@ -41,7 +40,11 @@ type Reading = ProbeReading & { family?: AddressFamily }
 export interface OverviewInput {
   start: number
   end: number
-  targets: Pick<Target, 'id' | 'name' | 'host' | 'interval' | 'ipVersion' | 'probeAgentId'>[]
+  /**
+   * One for each place a monitor is measured from. `monitor` is the monitor
+   * they are all of, where it is measured from several; else the id is.
+   */
+  targets: (Pick<Target, 'id' | 'name' | 'host' | 'interval' | 'ipVersion' | 'probeAgentId'> & { monitor?: string })[]
   /** By target id, oldest first. */
   readings: Map<string, Reading[]>
   probeAgentOutages: Record<string, ProbeAgentOutage[]>
@@ -55,6 +58,9 @@ function isLocal(host: string): boolean {
 /** One line of readings: a target, or one family of a target probed over both. */
 interface Line {
   target: OverviewInput['targets'][number]
+  /** The monitor it is of, and the probe it is seen from. */
+  monitor: string
+  probe: string
   label: string
   intervalMs: number
   timestamps: number[]
@@ -65,6 +71,8 @@ function linesOf(target: OverviewInput['targets'][number], readings: Reading[]):
   const intervalMs = target.interval * 1000
   const line = (label: string, of: Reading[]): Line => ({
     target,
+    monitor: monitorOf(target),
+    probe: probeKeyOf(target),
     label,
     intervalMs,
     timestamps: of.map(reading => reading.timestamp),
@@ -76,6 +84,9 @@ function linesOf(target: OverviewInput['targets'][number], readings: Reading[]):
     line(`${target.name} (${FAMILY_LABEL[family]})`, readings.filter(reading => reading.family === family))
   )
 }
+
+const monitorOf = (target: OverviewInput['targets'][number]) => target.monitor ?? target.id
+const probeKeyOf = (target: Pick<Target, 'probeAgentId'>) => target.probeAgentId ?? 'local'
 
 /** Worth an entry of its own: no reply at all, or loss that went on. */
 const isListed = (incident: Incident) => incident.kind === 'outage' || incident.durationMs >= LISTED_LOSS_MS
@@ -153,11 +164,52 @@ function eventOf(gathering: Gathering, lines: Line[], inputTargets: Map<string, 
   }
 }
 
+/**
+ * Whether most of a monitor's probes saw what one of them did: more than half
+ * of those taking readings at the time had trouble of their own then, the
+ * rule the monitor's status goes by now (sustained-loss.ts). A monitor
+ * measured from one probe is always seen by most. A path that drops packets
+ * from one probe agent while every other probe gets through is that probe's
+ * trouble, not the monitor's.
+ */
+function seenByMost(line: Line, incident: Incident, siblings: Line[]): boolean {
+  const from = incident.start
+  const to = until(incident)
+  const watched = new Set<string>()
+  const affected = new Set<string>()
+  for (const each of siblings) {
+    if (!anyBetween(each.timestamps, from - each.intervalMs, to + each.intervalMs)) continue
+    watched.add(each.probe)
+    if (each.incidents.some(other => isListed(other) && other.start <= to && until(other) >= from)) affected.add(each.probe)
+  }
+  // The line itself saw it, whatever its readings around it say.
+  watched.add(line.probe)
+  affected.add(line.probe)
+  return affected.size * 2 > watched.size
+}
+
+/** The listed incidents, split by whether most of their monitor's probes saw them. */
+function listedIncidents(lines: Line[]) {
+  const byMonitor = new Map<string, Line[]>()
+  for (const line of lines) byMonitor.set(line.monitor, [...(byMonitor.get(line.monitor) ?? []), line])
+  const listed: { line: Line; incident: Incident }[] = []
+  let fewProbes = 0
+  for (const line of lines) {
+    for (const incident of line.incidents.filter(isListed)) {
+      if (seenByMost(line, incident, byMonitor.get(line.monitor)!)) listed.push({ line, incident })
+      else fewProbes++
+    }
+  }
+  return { listed, fewProbes }
+}
+
 /** Incidents that started together, from the same place, as events, oldest first. */
-function gatherEvents(lines: Line[], inputTargets: Map<string, OverviewInput['targets'][number]>): OverviewEvent[] {
-  const listed = lines
-    .flatMap(line => line.incidents.filter(isListed).map(incident => ({ line, incident })))
-    .sort((a, b) => a.incident.start - b.incident.start)
+function gatherEvents(
+  listedMembers: { line: Line; incident: Incident }[],
+  lines: Line[],
+  inputTargets: Map<string, OverviewInput['targets'][number]>
+): OverviewEvent[] {
+  const listed = [...listedMembers].sort((a, b) => a.incident.start - b.incident.start)
 
   // Open gatherings, one for each place things are probed from.
   const open = new Map<string | null, Gathering>()
@@ -180,30 +232,39 @@ function gatherEvents(lines: Line[], inputTargets: Map<string, OverviewInput['ta
   return done.map(gathering => eventOf(gathering, lines, inputTargets)).sort((a, b) => a.start - b.start)
 }
 
-/** How many targets were watched, down and losing in each slice of the period. */
-function slicesOf(input: OverviewInput): OverviewSlice[] {
+/**
+ * How many monitors were watched, down and losing in each slice of the period.
+ *
+ * Coloured by the same spells the list under it gives, so every red or amber
+ * stretch leads to who it was: a monitor is down in a slice when a listed
+ * outage of it overlaps the slice, and losing when a listed spell of loss
+ * does. A stray lost packet, or one probe of several having trouble alone, is
+ * not listed and does not colour the day.
+ */
+function slicesOf(input: OverviewInput, listed: { line: Line; incident: Incident }[]): OverviewSlice[] {
   // On the quarter hours of the clock, so the hours can be marked under them.
   const first = Math.floor(input.start / SLICE_MS) * SLICE_MS
   const count = Math.max(1, Math.ceil((input.end - first) / SLICE_MS))
-  const slices = Array.from({ length: count }, (_, index) => ({
-    start: first + index * SLICE_MS,
-    watched: new Set<string>(),
-    down: new Set<string>(),
-    lossy: new Set<string>(),
-  }))
+  const slices = Array.from({ length: count }, () => ({ watched: new Set<string>(), down: new Set<string>(), lossy: new Set<string>() }))
+  const byId = new Map(input.targets.map(target => [target.id, target]))
 
-  for (const [targetId, readings] of input.readings) {
-    for (const reading of readings) {
-      const slice = slices[Math.floor((reading.timestamp - first) / SLICE_MS)]
-      if (!slice) continue
-      slice.watched.add(targetId)
-      if (!reading.success) slice.down.add(targetId)
-      else if (isMeaningfulLoss(reading.packetLoss)) slice.lossy.add(targetId)
+  for (const [id, readings] of input.readings) {
+    const target = byId.get(id)
+    const monitor = target ? monitorOf(target) : id
+    for (const reading of readings) slices[Math.floor((reading.timestamp - first) / SLICE_MS)]?.watched.add(monitor)
+  }
+
+  for (const { line, incident } of listed) {
+    const from = Math.max(0, Math.floor((incident.start - first) / SLICE_MS))
+    const to = Math.min(count - 1, Math.floor(((incident.ongoing ? input.end : incident.lastAffected) - first) / SLICE_MS))
+    for (let index = from; index <= to; index++) {
+      slices[index].watched.add(line.monitor)
+      ;(incident.kind === 'outage' ? slices[index].down : slices[index].lossy).add(line.monitor)
     }
   }
 
-  return slices.map(slice => ({
-    start: slice.start,
+  return slices.map((slice, index) => ({
+    start: first + index * SLICE_MS,
     watched: slice.watched.size,
     down: slice.down.size,
     // Down at some point in the slice is the worse of the two, and is said once.
@@ -228,13 +289,16 @@ export function buildOverview(input: OverviewInput): OverviewReport {
     }
   })
 
+  const { listed, fewProbes } = listedIncidents(lines)
+
   return {
     start: input.start,
     end: input.end,
     targets,
-    events: gatherEvents(lines, inputTargets),
+    events: gatherEvents(listed, lines, inputTargets),
+    fewProbeSpells: fewProbes,
     briefLossSpells: lines.reduce((sum, line) => sum + line.incidents.filter(incident => !isListed(incident)).length, 0),
-    slices: slicesOf(input),
+    slices: slicesOf(input, listed),
     sliceMs: SLICE_MS,
     probeAgentOutages: input.probeAgentOutages,
   }
