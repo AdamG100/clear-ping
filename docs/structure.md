@@ -77,6 +77,7 @@ installs Arc components that import it as `@/lib/utils`.
 | `dashboard/` | The dashboard frame: the page itself, its top bar, panes, skeletons. |
 | `sidebar/` | The sidebar: navigation only. Its pages (`nav-row.tsx`), the collapsed rail, the signed-in user card and the version badge. |
 | `navigation/` | Getting around: the breadcrumbs above a page (`page-crumbs.tsx`), the quick switcher, the shortcuts dialog and the one hook that hears every shortcut (`use-shortcuts.ts`). |
+| `overview/` | The Overview page: its status panel (`summary.tsx`), the last 24 hours and who had trouble (`day.tsx`), routing, groups and probes, each in the panel and row style of the Monitors page (`panel.tsx`), and placeholders shaped like them (`skeleton.tsx`). |
 | `monitors/` | The Monitors page: its table, group rows, toolbar, and what opens from it (groups, sharing, deleting, moving), with dragging a row (`use-target-drag.ts`). |
 | `game-ping/` | Game Server Ping: the page, running a test (`use-region-test.ts`), its progress and summary (`test-summary.tsx`) and the grid of readings (`region-results.tsx`). |
 | `targets/` | A target's page and form, and the panels on it, with what is shared with other pages: the checklist of targets to tick and the status light. |
