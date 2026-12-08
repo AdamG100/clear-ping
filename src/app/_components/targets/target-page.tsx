@@ -11,6 +11,7 @@ import { PANE, PANE_HEADER, PANE_TITLE } from '../dashboard/pane-layout'
 import { PAGE_CARD } from '../settings/mcp-setup'
 import { BLANK_TARGET, formValuesOf, TargetForm, type TargetFormValues } from './target-dialogs'
 import { agentIdOf } from '@/lib/targets/probes'
+import { MONITOR_KIND_INFO, type MonitorKind } from '@/lib/targets/kinds'
 
 /**
  * Adding, duplicating and editing a target, each a page of its own in the
@@ -60,8 +61,12 @@ interface AddTargetPageProps {
   template?: Target | null
   /** Where the form starts when another page sent it here with a monitor in mind (Game Server Ping's regions). */
   preset?: MonitorPreset | null
+  /** The kind picked on the Create monitor page, whose form this is. */
+  monitorKind?: MonitorKind
   onAddTarget: (target: NewTarget) => void
   onClose: () => void
+  /** Back to the cards of the Create monitor page. */
+  onChangeKind?: () => void
   probeAgents?: ProbeAgentSummary[]
   localProbeName?: string
 }
@@ -70,23 +75,27 @@ interface AddTargetPageProps {
  * Only the address is needed. A copy starts from the same settings, and none
  * of the history is copied.
  */
-export function AddTargetPage({ availableGroups, group = '', template = null, preset = null, onAddTarget, onClose, probeAgents, localProbeName }: AddTargetPageProps) {
+export function AddTargetPage({ availableGroups, group = '', template = null, preset = null, monitorKind, onAddTarget, onClose, onChangeKind, probeAgents, localProbeName }: AddTargetPageProps) {
+  const kind = monitorKind ? MONITOR_KIND_INFO[monitorKind] : null
   return (
     <PageFrame
-      title={template ? `Duplicate ${template.name}` : preset ? preset.title : 'Add a monitor'}
+      title={template ? `Duplicate ${template.name}` : preset ? preset.title : kind ? kind.formTitle : 'Add a monitor'}
       description={
         template
           ? 'A new monitor that starts with the same settings. Change what is different about this one. None of the history is copied.'
           : preset
             ? preset.description
-            : 'Only the address is needed. Everything else starts with a sensible default.'
+            : kind ? kind.subtitle : 'Only the address is needed. Everything else starts with a sensible default.'
       }
       onBack={onClose}
       wide
     >
       <TargetForm
         idPrefix="add"
-        initial={template ? { ...formValuesOf(template), name: `${template.name} copy` } : preset ? { ...BLANK_TARGET, ...preset.values } : { ...BLANK_TARGET, group }}
+        kindChosen={!template && (!!preset || !!kind)}
+        kind={template ? undefined : monitorKind}
+        onChangeKind={onChangeKind}
+        initial={template ? { ...formValuesOf(template), name: `${template.name} copy` } : preset ? { ...BLANK_TARGET, ...preset.values } : kind ? { ...BLANK_TARGET, probeType: kind.probeType, probeConfig: kind.probeConfig, group } : { ...BLANK_TARGET, group }}
         availableGroups={availableGroups}
         probeAgents={probeAgents}
         localProbeName={localProbeName}

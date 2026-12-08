@@ -1,6 +1,9 @@
-import type { DnsRecordType, IpVersion, ProbeConfig, ProbeType, Target, GameQuery } from '@/types/probe'
+import type { DnsRecordType, HttpHeader, HttpMethod, IpVersion, JsonCheck, JsonCheckOperator, ProbeConfig, ProbeType, Target, GameQuery } from '@/types/probe'
 import { validateResolvers } from './dns/resolvers'
 import { classifyHost, isIpv6, normalizeHost, resolverDomain } from './host'
+import { jsonCheckProblem, MAX_JSON_CHECKS } from './http/json-check'
+import { STARTTLS_PROTOCOLS, type StartTlsProtocol } from './ssl/starttls'
+import { DEFAULT_HEARTBEAT_GRACE, DEFAULT_HEARTBEAT_PERIOD, MAX_HEARTBEAT_GRACE, MAX_HEARTBEAT_PERIOD, MIN_HEARTBEAT_PERIOD, formatDuration } from '../heartbeat/timing'
 
 /**
  * Per-probe settings: reading them out of what the user typed, checking them,
@@ -15,7 +18,7 @@ import { classifyHost, isIpv6, normalizeHost, resolverDomain } from './host'
  * Pure, with no Node imports: the add-target dialog runs this as you type.
  */
 
-export const PROBE_TYPES: readonly ProbeType[] = ['ping', 'arp', 'tcp', 'game', 'http', 'dns']
+export const PROBE_TYPES: readonly ProbeType[] = ['ping', 'arp', 'tcp', 'game', 'http', 'dns', 'heartbeat', 'ssl', 'domainExpiry']
 
 /**
  * Whether a probe counts packets of its own, so a target can ask for how many:
@@ -312,7 +315,49 @@ export function validateProbeConfig(probeType: ProbeType, host: string, raw: unk
       if (keyword.length > 200) return { ok: false, error: 'Keyword must be 200 characters or fewer' }
       if (keyword) config.keyword = keyword
 
+      const request = validateRequest(input)
+      if (!request.ok) return request
+      Object.assign(config, request.config)
+      if (config.method === 'HEAD' && (config.keyword || config.jsonChecks)) {
+        return { ok: false, error: 'A HEAD request gets no body back, so there is nothing for a keyword or a JSON check to look at' }
+      }
+
       return { ok: true, config }
+    }
+
+    case 'domainExpiry': {
+      // A name that is registered, not an address, and with a top-level domain above it.
+      if (classifyHost(host) !== 'hostname' || !host.includes('.')) {
+        return { ok: false, error: 'Enter a domain name, such as example.com' }
+      }
+      return { ok: true, config: {} }
+    }
+
+    case 'ssl': {
+      const port = input.port ?? DEFAULT_PORT.https
+      if (!isPort(port)) return { ok: false, error: 'The port must be between 1 and 65535' }
+      const config: ProbeConfig = { port }
+      const starttls = input.starttls
+      if (starttls !== undefined && starttls !== null && starttls !== '' && starttls !== 'none') {
+        if (!STARTTLS_PROTOCOLS.includes(starttls as StartTlsProtocol)) {
+          return { ok: false, error: `STARTTLS must be one of: ${STARTTLS_PROTOCOLS.join(', ')}` }
+        }
+        config.starttls = starttls as StartTlsProtocol
+      }
+      return { ok: true, config }
+    }
+
+    case 'heartbeat': {
+      const period = input.period ?? DEFAULT_HEARTBEAT_PERIOD
+      if (typeof period !== 'number' || !Number.isInteger(period) || period < MIN_HEARTBEAT_PERIOD || period > MAX_HEARTBEAT_PERIOD) {
+        return { ok: false, error: `How often the job runs must be from ${formatDuration(MIN_HEARTBEAT_PERIOD)} to ${formatDuration(MAX_HEARTBEAT_PERIOD)}` }
+      }
+      const grace = input.grace ?? DEFAULT_HEARTBEAT_GRACE
+      if (typeof grace !== 'number' || !Number.isInteger(grace) || grace < 0 || grace > MAX_HEARTBEAT_GRACE) {
+        return { ok: false, error: `The grace time must be from 0 to ${formatDuration(MAX_HEARTBEAT_GRACE)}` }
+      }
+      // Always said, so what a job is held to does not move if the usual one does.
+      return { ok: true, config: { period, grace } }
     }
 
     case 'dns': {
@@ -374,6 +419,110 @@ export function validateProbeConfig(probeType: ProbeType, host: string, raw: unk
   }
 }
 
+export const HTTP_METHODS: readonly HttpMethod[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']
+
+/** The methods that may carry a body. */
+const BODY_METHODS: ReadonlySet<HttpMethod> = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+
+export function methodHasBody(method: HttpMethod | undefined): boolean {
+  return BODY_METHODS.has(method ?? 'GET')
+}
+
+/** A body's content types as the form offers them. The first is what a body is sent as when none is said. */
+export const BODY_TYPES: readonly { value: string; label: string }[] = [
+  { value: 'application/json', label: 'JSON' },
+  { value: 'application/x-www-form-urlencoded', label: 'Form fields' },
+  { value: 'text/plain', label: 'Plain text' },
+  { value: 'application/xml', label: 'XML' },
+]
+export const DEFAULT_BODY_TYPE = BODY_TYPES[0].value
+
+export const MAX_HEADERS = 20
+export const MAX_HEADER_VALUE = 2048
+export const MAX_BODY_LENGTH = 10_000
+
+/** A header name is a token: what HTTP allows in one, and nothing that could start a second header. */
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,100}$/
+/** Headers the request line or the connection decide, which setting by hand could only break. */
+const OWN_HEADERS = new Set(['host', 'content-length', 'transfer-encoding', 'connection', 'upgrade', 'te', 'trailer', 'expect'])
+const CONTENT_TYPE = /^[A-Za-z0-9!#$&^_.+-]+\/[A-Za-z0-9!#$&^_.+-]+(; ?charset=[A-Za-z0-9_-]+)?$/
+
+/** Whether a monitor sends more than a plain GET, so a probe agent has to be one that knows how. */
+export function isApiRequest(config: ProbeConfig | undefined): boolean {
+  return !!config && ((config.method !== undefined && config.method !== 'GET') || !!config.headers?.length || !!config.body || !!config.jsonChecks?.length)
+}
+
+/**
+ * The request an API monitor sends and what it checks of the answer: method,
+ * headers, body and JSON checks. A value left blank in a header is kept as
+ * "no value given", which an edit takes to mean the stored one stays.
+ */
+function validateRequest(input: Record<string, unknown>): { ok: true; config: ProbeConfig } | { ok: false; error: string } {
+  const config: ProbeConfig = {}
+
+  if (input.api === true) config.api = true
+
+  const method = input.method ?? 'GET'
+  if (!HTTP_METHODS.includes(method as HttpMethod)) {
+    return { ok: false, error: `Method must be one of: ${HTTP_METHODS.join(', ')}` }
+  }
+  if (method !== 'GET') config.method = method as HttpMethod
+
+  if (input.headers !== undefined && input.headers !== null) {
+    if (!Array.isArray(input.headers)) return { ok: false, error: 'Headers must be a list' }
+    if (input.headers.length > MAX_HEADERS) return { ok: false, error: `A monitor can send ${MAX_HEADERS} headers at most` }
+    const seen = new Set<string>()
+    const headers: HttpHeader[] = []
+    for (const [index, entry] of input.headers.entries()) {
+      const row = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>
+      const name = typeof row.name === 'string' ? row.name.trim() : ''
+      if (!name) return { ok: false, error: `Header ${index + 1} needs a name` }
+      if (!HEADER_NAME.test(name)) return { ok: false, error: `"${name}" is not a header name: use letters, digits and - only` }
+      if (OWN_HEADERS.has(name.toLowerCase())) return { ok: false, error: `${name} is set by ClearPing itself and cannot be changed` }
+      if (seen.has(name.toLowerCase())) return { ok: false, error: `${name} is given twice` }
+      seen.add(name.toLowerCase())
+      const value = row.value
+      if (value !== undefined && value !== null && typeof value !== 'string') return { ok: false, error: `The value of ${name} must be text` }
+      if (typeof value === 'string') {
+        if (value.length > MAX_HEADER_VALUE) return { ok: false, error: `The value of ${name} can be ${MAX_HEADER_VALUE} characters at most` }
+        // eslint-disable-next-line no-control-regex
+        if (/[\u0000-\u0008\u000a-\u001f\u007f]/.test(value)) return { ok: false, error: `The value of ${name} cannot hold a line break` }
+      }
+      headers.push(typeof value === 'string' && value !== '' ? { name, value } : { name })
+    }
+    if (headers.length > 0) config.headers = headers
+  }
+
+  if (typeof input.body === 'string' && input.body !== '') {
+    if (!BODY_METHODS.has(method as HttpMethod)) {
+      return { ok: false, error: `A ${method} request has no body: leave it empty, or use POST, PUT, PATCH or DELETE` }
+    }
+    if (input.body.length > MAX_BODY_LENGTH) return { ok: false, error: `The body can be ${MAX_BODY_LENGTH.toLocaleString('en')} characters at most` }
+    config.body = input.body
+    const type = typeof input.bodyType === 'string' ? input.bodyType.trim() : ''
+    if (type) {
+      if (!CONTENT_TYPE.test(type)) return { ok: false, error: `"${type}" is not a content type, such as application/json` }
+      if (type !== DEFAULT_BODY_TYPE) config.bodyType = type
+    }
+  }
+
+  if (input.jsonChecks !== undefined && input.jsonChecks !== null) {
+    if (!Array.isArray(input.jsonChecks)) return { ok: false, error: 'JSON checks must be a list' }
+    if (input.jsonChecks.length > MAX_JSON_CHECKS) return { ok: false, error: `A monitor can have ${MAX_JSON_CHECKS} JSON checks at most` }
+    const checks: JsonCheck[] = []
+    for (const [index, entry] of input.jsonChecks.entries()) {
+      const row = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>
+      const problem = jsonCheckProblem(row)
+      if (problem) return { ok: false, error: `JSON check ${index + 1}: ${problem}` }
+      const operator = row.operator as JsonCheckOperator
+      checks.push(operator === 'exists' ? { path: (row.path as string).trim(), operator } : { path: (row.path as string).trim(), operator, value: row.value as string })
+    }
+    if (checks.length > 0) config.jsonChecks = checks
+  }
+
+  return { ok: true, config }
+}
+
 /** A host as it has to be written inside a URL or before a port. */
 function bracketIfIpv6(host: string): string {
   return isIpv6(host) ? `[${host}]` : host
@@ -393,7 +542,9 @@ export function httpUrlFor(host: string, config: ProbeConfig = {}): string {
 export function targetAddressLabel(target: Pick<Target, 'host' | 'probeType' | 'probeConfig'>): string {
   const config = target.probeConfig ?? {}
 
+  if (target.probeType === 'heartbeat') return `Cron job, every ${formatDuration(config.period ?? DEFAULT_HEARTBEAT_PERIOD)}`
   if (target.probeType === 'http') return httpUrlFor(target.host, config)
+  if (target.probeType === 'ssl') return `${bracketIfIpv6(target.host)}:${config.port ?? DEFAULT_PORT.https}`
   if ((target.probeType === 'tcp' || target.probeType === 'game') && config.port) return `${bracketIfIpv6(target.host)}:${config.port}`
   return target.host
 }

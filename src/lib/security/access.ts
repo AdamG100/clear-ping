@@ -138,6 +138,14 @@ export function mayChange(actor: Actor | null): boolean {
 /** How a path is guarded. */
 export type RouteKind = 'open' | 'api' | 'page'
 
+/**
+ * A cron job's ping address: /api/heartbeat/<token>, with /start or /fail after
+ * it. The token is the whole of what it asks for, so this is the one place in
+ * /api that needs no session, and only this exact shape is let through: a
+ * token's characters and nothing after them but those two words.
+ */
+const HEARTBEAT_PATH = /^\/api\/heartbeat\/[A-Za-z0-9_-]{1,100}(\/(start|fail))?$/;
+
 const OPEN_PATHS = new Set(['/login', '/api/health', '/api/mcp', '/api/mcp/info', '/upgrading', '/api/upgrade', '/api/upgrade/retry'])
 
 /** Where an account sent to add second factors is let through to: the page that does it, and what it calls. */
@@ -152,7 +160,7 @@ function setupRoute(pathname: string): boolean {
  * has rules of its own about keys.
  */
 export function routeKind(pathname: string): RouteKind {
-  if (OPEN_PATHS.has(pathname) || pathname.startsWith('/api/auth/')) return 'open'
+  if (OPEN_PATHS.has(pathname) || pathname.startsWith('/api/auth/') || HEARTBEAT_PATH.test(pathname)) return 'open'
   if (pathname === '/api' || pathname.startsWith('/api/')) return 'api'
   return 'page'
 }

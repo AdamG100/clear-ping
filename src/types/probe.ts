@@ -1,13 +1,13 @@
 import type { ProbeAgentSummary, ProbeId } from './probe-agent';
 import type { AlertRuleSettings, ConditionResult, ProbeVerdict } from './alert-rules';
 
-export type ProbeType = 'ping' | 'arp' | 'dns' | 'tcp' | 'game' | 'http';
+export type ProbeType = 'ping' | 'arp' | 'dns' | 'tcp' | 'game' | 'http' | 'heartbeat' | 'ssl' | 'domainExpiry';
 
 export type ProbeStatus = 'active' | 'paused' | 'error';
 
 export type TimeRange = '1h' | '3h' | '6h' | '12h' | '24h' | '2d' | '7d' | '30d' | '90d';
 
-export type TargetType = 'ip' | 'domain' | 'arp' | 'dns' | 'tcp' | 'game' | 'http';
+export type TargetType = 'ip' | 'domain' | 'arp' | 'dns' | 'tcp' | 'game' | 'http' | 'heartbeat' | 'ssl' | 'domainExpiry';
 
 /**
  * How a game server probe asks the server how it is: in the game's own query,
@@ -28,6 +28,34 @@ export type GameQuery = 'source' | 'minecraft' | 'bedrock' | 'quake' | 'echo' | 
 export type UdpGameQuery = Exclude<GameQuery, 'minecraft' | 'unreachable'>;
 
 export type DnsRecordType = 'A' | 'AAAA' | 'CNAME' | 'MX' | 'NS' | 'TXT';
+
+/** The methods an API monitor can send. */
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD';
+
+/**
+ * A request header an HTTP monitor sends. Its value can hold a secret
+ * (Authorization, an API key), so it is kept apart from the monitor's other
+ * settings and never sent back out: what is stored, shown, exported and
+ * returned has the name alone. `value` is only ever present on the way in
+ * (blank or absent leaves the stored value as it is), and on the way to a
+ * probe.
+ */
+export interface HttpHeader {
+  name: string;
+  value?: string;
+}
+
+/** What a JSON check compares the value at its path with. */
+export type JsonCheckOperator = 'equals' | 'notEquals' | 'contains' | 'exists' | 'lessThan' | 'greaterThan';
+
+/** One check of the JSON an API answered: the value at `path` against `value`. */
+export interface JsonCheck {
+  /** Where to look, as `data.items[0].status`. */
+  path: string;
+  operator: JsonCheckOperator;
+  /** What to compare with, as text. Not used by `exists`. */
+  value?: string;
+}
 
 /**
  * How a resolver is asked. `system` is whatever this machine uses for every
@@ -97,6 +125,8 @@ export interface ProbeConfig {
   port?: number;
   /** game: which query the server speaks. */
   gameQuery?: GameQuery;
+  /** ssl: the mail protocol to ask to start TLS in before the handshake. Left out for a port that is TLS from the first byte. */
+  starttls?: 'smtp' | 'imap' | 'pop3';
   /** http */
   scheme?: 'http' | 'https';
   /** http: path and query, starting with `/`. */
@@ -105,6 +135,22 @@ export interface ProbeConfig {
   expectedStatus?: number;
   /** http: text the response body must contain. */
   keyword?: string;
+  /** http: made as an API monitor, which has the settings below. Unset for a website. */
+  api?: boolean;
+  /** http: the method to send. Unset is GET. */
+  method?: HttpMethod;
+  /** http: headers to send. Only their names are stored here; see HttpHeader. */
+  headers?: HttpHeader[];
+  /** http: the request body, for a method that has one. */
+  body?: string;
+  /** http: the body's content type. Unset is application/json. */
+  bodyType?: string;
+  /** http: checks of the JSON the response is, each of which has to hold. */
+  jsonChecks?: JsonCheck[];
+  /** heartbeat: how often the job is meant to report in, in seconds. */
+  period?: number;
+  /** heartbeat: how long past its period a report may be before the run counts as missed, in seconds. */
+  grace?: number;
   /** dns, server targets: the name to ask the server for. */
   queryName?: string;
   /**
@@ -138,12 +184,53 @@ export interface ProbeDetails {
   waitMs?: number;
   /** https: when the server's certificate stops being valid, in epoch milliseconds. */
   certExpiresAt?: number;
+  /** ssl: the certificate the server presented. */
+  certificate?: CertificateReading;
+  /** ssl: the TLS version the connection used, such as TLSv1.3. */
+  tlsProtocol?: string;
+  /** domainExpiry: what the registry says of the domain. */
+  domain?: DomainReading;
   /** dns: the answer to the last query that got one. */
   answers?: string[];
   /** dns, with several resolvers: how each of them did, in the order they are listed. */
   resolvers?: DnsResolverReading[];
   /** game: what the server said about itself. */
   gameServer?: GameServerInfo;
+  /** heartbeat: how the reading came about, and how long the run took when the job said when it started. */
+  heartbeat?: { event: 'ping' | 'fail' | 'missed'; runMs?: number };
+}
+
+/** What a registry says of a domain, or why it could not be asked. */
+export interface DomainReading {
+  /** The registered name that was looked up, which for a subdomain is the one above it. */
+  name: string;
+  expiresAt?: number;
+  registeredAt?: number;
+  /** Days of registration left when it was read, negative once it has run out. */
+  daysLeft?: number;
+  registrar?: string;
+  /** What the registry marks it as: "client transfer prohibited" and the like. */
+  status: string[];
+  /**
+   * Set when nothing was learned of the domain's registration: its registry has
+   * no RDAP service ("unsupported"), the lookup did not work ("error"), or no
+   * registration exists ("unregistered").
+   */
+  lookup?: 'unsupported' | 'error' | 'unregistered';
+}
+
+/** What is known of a certificate a server presented. */
+export interface CertificateReading {
+  /** Whom it was issued to: its common name, as a visitor would see it. */
+  subject?: string;
+  /** Who issued it: the organisation, or the common name where there is none. */
+  issuer?: string;
+  validFrom?: number;
+  validTo?: number;
+  /** Days of validity left when it was read, negative once it has run out. */
+  daysLeft?: number;
+  /** The names it is valid for. */
+  altNames: string[];
 }
 
 /** What a game server says about itself in answer to a query. Each field only if it said it. */
@@ -521,7 +608,7 @@ export const TIME_RANGE_CONFIG: Record<TimeRange, { label: string; hours: number
   '90d': { label: '90 Days', hours: 2160 },
 };
 
-export type AlertMetric = 'packetLoss' | 'latency' | 'jitter' | 'unreachable' | 'certExpiry';
+export type AlertMetric = 'packetLoss' | 'latency' | 'jitter' | 'unreachable' | 'certExpiry' | 'domainExpiry';
 
 export type AlertState = 'ok' | 'firing';
 
@@ -668,4 +755,5 @@ export const ALERT_METRIC_LABELS: Record<
   jitter: { label: 'Jitter', unit: 'ms', comparison: 'above' },
   unreachable: { label: 'Unreachable', unit: '', comparison: 'above' },
   certExpiry: { label: 'Certificate expires in', unit: ' days', comparison: 'below' },
+  domainExpiry: { label: 'Domain expires in', unit: ' days', comparison: 'below' },
 };

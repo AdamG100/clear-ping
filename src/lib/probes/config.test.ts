@@ -5,6 +5,7 @@ import {
   dnsQueryNameFor,
   httpUrlFor,
   ipVersionProblem,
+  isApiRequest,
   isProbeType,
   nameRecordType,
   parseAddressInput,
@@ -309,5 +310,161 @@ describe('ARP targets', () => {
     expect(countsPackets('arp')).toBe(true)
     expect(countsPackets('ping')).toBe(true)
     expect(countsPackets('tcp')).toBe(false)
+  })
+})
+
+describe('an API monitor\'s settings', () => {
+  const ok = (raw: unknown) => {
+    const checked = validateProbeConfig('http', 'api.example.com', raw)
+    if (!checked.ok) throw new Error(checked.error)
+    return checked.config
+  }
+  const refused = (raw: unknown) => {
+    const checked = validateProbeConfig('http', 'api.example.com', raw)
+    if (checked.ok) throw new Error('should have been refused')
+    return checked.error
+  }
+
+  it('leaves a plain GET with nothing to say about it', () => {
+    expect(ok({ method: 'GET', headers: [], jsonChecks: [] })).toEqual({ scheme: 'https', path: '/' })
+  })
+
+  it('takes a method, headers, a body and checks', () => {
+    const config = ok({
+      api: true,
+      method: 'POST',
+      headers: [{ name: 'Authorization', value: 'Bearer token' }, { name: 'X-Request-Source', value: 'clearping' }],
+      body: '{"ping":true}',
+      bodyType: 'text/plain',
+      jsonChecks: [{ path: ' data.status ', operator: 'equals', value: 'ok' }, { path: 'data.id', operator: 'exists', value: 'ignored' }],
+    })
+    expect(config).toMatchObject({
+      api: true,
+      method: 'POST',
+      body: '{"ping":true}',
+      bodyType: 'text/plain',
+      headers: [{ name: 'Authorization', value: 'Bearer token' }, { name: 'X-Request-Source', value: 'clearping' }],
+      jsonChecks: [{ path: 'data.status', operator: 'equals', value: 'ok' }, { path: 'data.id', operator: 'exists' }],
+    })
+  })
+
+  it('leaves the usual content type unsaid', () => {
+    expect(ok({ method: 'POST', body: '{}', bodyType: 'application/json' }).bodyType).toBeUndefined()
+  })
+
+  it('keeps a header given without a value, which is how an edit leaves its stored one', () => {
+    expect(ok({ headers: [{ name: 'X-Key' }, { name: 'X-Other', value: '' }] }).headers).toEqual([{ name: 'X-Key' }, { name: 'X-Other' }])
+  })
+
+  it('refuses a method it does not send', () => {
+    expect(refused({ method: 'TRACE' })).toContain('Method must be one of')
+    expect(refused({ method: 'get' })).toContain('Method must be one of')
+  })
+
+  it('refuses a body where the method has none', () => {
+    expect(refused({ method: 'GET', body: 'x' })).toContain('has no body')
+    expect(refused({ method: 'HEAD', body: 'x' })).toContain('has no body')
+    expect(refused({ body: 'x' })).toContain('has no body')
+  })
+
+  it('refuses what is not a header', () => {
+    expect(refused({ headers: [{ name: '', value: 'x' }] })).toBe('Header 1 needs a name')
+    expect(refused({ headers: [{ name: 'Bad Name', value: 'x' }] })).toContain('not a header name')
+    expect(refused({ headers: [{ name: 'X-A: b\r\nX-B', value: 'x' }] })).toContain('not a header name')
+    expect(refused({ headers: [{ name: 'X-A', value: 'one\r\nX-Injected: yes' }] })).toContain('line break')
+    expect(refused({ headers: [{ name: 'Host', value: 'other.example.com' }] })).toContain('set by ClearPing')
+    expect(refused({ headers: [{ name: 'content-length', value: '3' }] })).toContain('set by ClearPing')
+    expect(refused({ headers: [{ name: 'X-A', value: 'a' }, { name: 'x-a', value: 'b' }] })).toBe('x-a is given twice')
+    expect(refused({ headers: [{ name: 'X-A', value: 5 }] })).toContain('must be text')
+    expect(refused({ headers: 'Authorization: x' })).toBe('Headers must be a list')
+  })
+
+  it('limits how many headers, how long a value and how long a body', () => {
+    expect(refused({ headers: Array.from({ length: 21 }, (_, i) => ({ name: `X-${i}`, value: 'a' })) })).toContain('20 headers at most')
+    expect(refused({ headers: [{ name: 'X-A', value: 'a'.repeat(2049) }] })).toContain('2048 characters')
+    expect(refused({ method: 'POST', body: 'a'.repeat(10_001) })).toContain('10,000 characters')
+  })
+
+  it('says which JSON check is wrong, and why', () => {
+    expect(refused({ jsonChecks: [{ path: 'a', operator: 'exists' }, { path: 'a.', operator: 'exists' }] })).toBe('JSON check 2: The path "a." ends with a dot')
+    expect(refused({ jsonChecks: [{ path: 'a', operator: 'equals' }] })).toBe('JSON check 1: Give the value that a equals')
+    expect(refused({ jsonChecks: [{ path: 'a', operator: 'bigger', value: '1' }] })).toContain('operator')
+    expect(refused({ jsonChecks: Array.from({ length: 11 }, () => ({ path: 'a', operator: 'exists' })) })).toContain('10 JSON checks at most')
+  })
+
+  it('has nothing for a HEAD to look at in its answer', () => {
+    expect(refused({ method: 'HEAD', keyword: 'ok' })).toContain('no body back')
+    expect(refused({ method: 'HEAD', jsonChecks: [{ path: 'a', operator: 'exists' }] })).toContain('no body back')
+    expect(ok({ method: 'HEAD' }).method).toBe('HEAD')
+  })
+
+  it('is not kept for another kind of probe', () => {
+    const tcp = validateProbeConfig('tcp', 'example.com', { port: 443, method: 'POST', headers: [{ name: 'X-A', value: 'a' }] })
+    expect(tcp).toEqual({ ok: true, config: { port: 443 } })
+  })
+})
+
+describe('isApiRequest', () => {
+  it('is whether a probe agent has to know how to send it', () => {
+    expect(isApiRequest(undefined)).toBe(false)
+    expect(isApiRequest({ scheme: 'https', path: '/' })).toBe(false)
+    expect(isApiRequest({ method: 'GET' })).toBe(false)
+    expect(isApiRequest({ method: 'POST' })).toBe(true)
+    expect(isApiRequest({ headers: [{ name: 'X-A' }] })).toBe(true)
+    expect(isApiRequest({ jsonChecks: [{ path: 'a', operator: 'exists' }] })).toBe(true)
+  })
+})
+
+describe('validateProbeConfig for a cron job', () => {
+  it('always says its period and grace, the usual ones when not given', () => {
+    expect(validateProbeConfig('heartbeat', 'cron-abcd1234', {})).toEqual({ ok: true, config: { period: 3600, grace: 300 } })
+    expect(validateProbeConfig('heartbeat', 'cron-abcd1234', { period: 86400, grace: 0 })).toEqual({ ok: true, config: { period: 86400, grace: 0 } })
+  })
+
+  it('turns down a period or a grace that makes no sense', () => {
+    expect(validateProbeConfig('heartbeat', 'cron-abcd1234', { period: 30 })).toMatchObject({ ok: false, error: expect.stringContaining('How often the job runs') })
+    expect(validateProbeConfig('heartbeat', 'cron-abcd1234', { period: 40 * 86400 })).toMatchObject({ ok: false })
+    expect(validateProbeConfig('heartbeat', 'cron-abcd1234', { period: '3600' })).toMatchObject({ ok: false })
+    expect(validateProbeConfig('heartbeat', 'cron-abcd1234', { grace: -1 })).toMatchObject({ ok: false, error: expect.stringContaining('grace') })
+  })
+
+  it('has no address to show, so it shows when it expects the job', () => {
+    expect(targetAddressLabel({ host: 'cron-abcd1234', probeType: 'heartbeat', probeConfig: { period: 3600 } })).toBe('Cron job, every 1 hour')
+  })
+})
+
+describe('validateProbeConfig for an SSL certificate', () => {
+  it('always says its port, 443 unless told', () => {
+    expect(validateProbeConfig('ssl', 'example.com', {})).toEqual({ ok: true, config: { port: 443 } })
+    expect(validateProbeConfig('ssl', 'example.com', { port: 8443 })).toEqual({ ok: true, config: { port: 8443 } })
+  })
+
+  it('takes STARTTLS for a mail protocol, and nothing else', () => {
+    expect(validateProbeConfig('ssl', 'mail.example.com', { port: 587, starttls: 'smtp' })).toEqual({ ok: true, config: { port: 587, starttls: 'smtp' } })
+    expect(validateProbeConfig('ssl', 'mail.example.com', { port: 993, starttls: 'none' })).toEqual({ ok: true, config: { port: 993 } })
+    expect(validateProbeConfig('ssl', 'mail.example.com', { starttls: 'ftp' })).toMatchObject({ ok: false })
+  })
+
+  it('turns down a port that is not one', () => {
+    expect(validateProbeConfig('ssl', 'example.com', { port: 0 })).toMatchObject({ ok: false })
+    expect(validateProbeConfig('ssl', 'example.com', { port: '443' })).toMatchObject({ ok: false })
+  })
+
+  it('shows its host and port as its address', () => {
+    expect(targetAddressLabel({ host: 'example.com', probeType: 'ssl', probeConfig: { port: 443 } })).toBe('example.com:443')
+    expect(targetAddressLabel({ host: '2001:db8::1', probeType: 'ssl', probeConfig: { port: 8443 } })).toBe('[2001:db8::1]:8443')
+  })
+})
+
+describe('validateProbeConfig for a domain', () => {
+  it('takes a domain name and nothing else', () => {
+    expect(validateProbeConfig('domainExpiry', 'example.com', {})).toEqual({ ok: true, config: {} })
+    expect(validateProbeConfig('domainExpiry', 'www.example.co.uk', undefined)).toEqual({ ok: true, config: {} })
+  })
+
+  it('turns down an address and a name with no ending', () => {
+    expect(validateProbeConfig('domainExpiry', '192.0.2.1', {})).toMatchObject({ ok: false, error: 'Enter a domain name, such as example.com' })
+    expect(validateProbeConfig('domainExpiry', '2001:db8::1', {})).toMatchObject({ ok: false })
+    expect(validateProbeConfig('domainExpiry', 'localhost', {})).toMatchObject({ ok: false })
   })
 })

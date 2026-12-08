@@ -76,7 +76,7 @@ function PhaseBar({ phases }: { phases: Phase[] }) {
   )
 }
 
-function Certificate({ expiresAt, asOf }: { expiresAt: number; asOf: Date }) {
+function Certificate({ expiresAt, asOf, label = 'Certificate' }: { expiresAt: number; asOf: Date; label?: string }) {
   // Counted from the probe that saw the certificate, not from the clock: the
   // figure is then the same one a certificate alert is judged on.
   const daysLeft = Math.floor((expiresAt - asOf.getTime()) / DAY_MS)
@@ -84,7 +84,7 @@ function Certificate({ expiresAt, asOf }: { expiresAt: number; asOf: Date }) {
 
   return (
     <div>
-      <p className="text-xs text-muted-foreground">Certificate</p>
+      <p className="text-xs text-muted-foreground">{label}</p>
       <p className={cn('mt-0.5 text-sm font-medium', tone)}>
         {daysLeft < 0
           ? `Expired ${-daysLeft} day${daysLeft === -1 ? '' : 's'} ago`
@@ -307,7 +307,10 @@ export function ProbeDetailsPanel({ probeType, latest, label, resolverList = [],
 
   const details = latest.details ?? {}
   const failure = !latest.success ? latest.errorMessage : undefined
-  const phases = phasesOf(details)
+  // A certificate check is only the handshake: its one phase is the reading's own time.
+  const phases = probeType === 'ssl' ? [] : phasesOf(details)
+  const certificate = probeType === 'ssl' ? details.certificate : undefined
+  const domain = probeType === 'domainExpiry' && details.domain?.lookup === undefined ? details.domain : undefined
   const resolvers = probeType === 'dns' ? details.resolvers ?? [] : []
   // With a row for each resolver saying what it answered, one answer picked
   // out above them would be a second copy of the first row.
@@ -318,6 +321,8 @@ export function ProbeDetailsPanel({ probeType, latest, label, resolverList = [],
     details.statusCode !== undefined ||
     phases.length > 0 ||
     details.certExpiresAt !== undefined ||
+    certificate !== undefined ||
+    domain !== undefined ||
     answers.length > 0 ||
     resolvers.length > 0 ||
     gameServer !== undefined
@@ -347,6 +352,26 @@ export function ProbeDetailsPanel({ probeType, latest, label, resolverList = [],
           {details.certExpiresAt !== undefined && (
             <Certificate expiresAt={details.certExpiresAt} asOf={latest.timestamp} />
           )}
+
+          {domain && (
+            <>
+              {domain.expiresAt !== undefined
+                ? <Certificate label="Domain" expiresAt={domain.expiresAt} asOf={latest.timestamp} />
+                : <Fact label="Domain">It is registered. Its registry does not say when it expires.</Fact>}
+              {domain.registrar && <Fact label="Registrar">{domain.registrar}</Fact>}
+              {domain.registeredAt !== undefined && (
+                <Fact label="Registered">{new Date(domain.registeredAt).toLocaleDateString('en-US', inDisplayZone({ month: 'short', day: 'numeric', year: 'numeric' }))}</Fact>
+              )}
+              {domain.name && <Fact label="Looked up as" mono>{domain.name}</Fact>}
+              {domain.status.length > 0 && <Fact label="Status">{domain.status.join(', ')}</Fact>}
+            </>
+          )}
+          {certificate?.issuer && <Fact label="Issued by">{certificate.issuer}</Fact>}
+          {certificate?.subject && <Fact label="Issued to">{certificate.subject}</Fact>}
+          {certificate && certificate.altNames.length > 0 && (
+            <Fact label="Valid for">{certificate.altNames.slice(0, 4).join(', ') + (certificate.altNames.length > 4 ? ` and ${certificate.altNames.length - 4} more` : '')}</Fact>
+          )}
+          {probeType === 'ssl' && details.tlsProtocol && <Fact label="Protocol" mono>{details.tlsProtocol}</Fact>}
 
           {answers.length > 0 && (
             <div className="min-w-0">

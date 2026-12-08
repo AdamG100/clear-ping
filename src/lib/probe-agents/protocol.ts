@@ -1,6 +1,6 @@
 import type { ProbeIpVersion, ProbeResult, Traceroute } from '@/types/probe';
 import { isIpVersion, isValidHost, normalizeHost } from '../probes/host';
-import { isProbeType, validateProbeConfig } from '../probes/config';
+import { isApiRequest, isProbeType, validateProbeConfig } from '../probes/config';
 import type { ProbeTarget } from '../probes/probe';
 
 /**
@@ -15,8 +15,34 @@ import type { ProbeTarget } from '../probes/probe';
  * no Next.js, no sign-in.
  */
 
-/** Raised when what the routes take or give changes, so each end can tell the other is out of date. */
-export const PROBE_AGENT_PROTOCOL = 1;
+/**
+ * Raised when what the routes take or give changes, so each end can tell the other is out of date.
+ *
+ * 1: ping, ARP, TCP, game servers, web pages and DNS.
+ * 2: what an API monitor sends and checks (method, headers, body, JSON checks).
+ * 3: SSL certificate monitors.
+ */
+export const PROBE_AGENT_PROTOCOL = 3;
+
+/**
+ * The oldest protocol the dashboard still works with. A change that only adds
+ * (as 2 did) leaves an agent that speaks the one before able to do everything
+ * it could: what it cannot do is asked of it by name, and its readings say
+ * to update it (`protocolNeededBy`), rather than every monitor it measures
+ * going dark until it is.
+ */
+export const MIN_PROBE_AGENT_PROTOCOL = 1;
+
+/**
+ * The protocol a probe agent has to speak to take this monitor's readings as
+ * they are set up. An older one would leave out what it does not know (a
+ * header, a JSON check) without a word, so it is not asked at all.
+ */
+export function protocolNeededBy(target: Pick<ProbeTarget, 'probeType' | 'probeConfig'>): number {
+  if (target.probeType === 'ssl') return 3;
+  if (target.probeType === 'http' && isApiRequest(target.probeConfig)) return 2;
+  return 1;
+}
 
 export const PROBE_AGENT_DEFAULT_PORT = 7380;
 
@@ -67,6 +93,8 @@ export function readProbeRequest(raw: unknown): Checked<ProbeAgentProbeRequest> 
   if (typeof id !== 'string' || !id || id.length > 100) return { ok: false, error: 'Invalid target id' };
   if (typeof host !== 'string' || !isValidHost(host)) return { ok: false, error: 'Invalid host' };
   if (!isProbeType(probeType)) return { ok: false, error: 'Invalid probe type' };
+  // Registries are asked from the dashboard, and a cron job calls it: neither is a reading a probe agent takes.
+  if (probeType === 'domainExpiry' || probeType === 'heartbeat') return { ok: false, error: 'Not taken from a probe agent' };
   if (ipVersion !== undefined && !isIpVersion(ipVersion)) return { ok: false, error: 'Invalid IP version' };
 
   const config = validateProbeConfig(probeType, host, target.probeConfig);

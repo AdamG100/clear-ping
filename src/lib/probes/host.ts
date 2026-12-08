@@ -224,6 +224,24 @@ export function isPrivateAddress(address: string): boolean {
   return false
 }
 
+/**
+ * Whether an address is one only the machine's own network stack answers: a
+ * link-local address, where cloud providers keep the service that hands out
+ * the machine's credentials. No monitor has any business there, and a
+ * request that can carry a method, headers and a body, and show what came
+ * back, must not be a way to reach it.
+ */
+export function isMachineOnlyAddress(address: string): boolean {
+  const lower = normalizeHost(address).toLowerCase()
+  const kind = classifyHost(lower)
+  if (kind === 'ipv4') return lower.startsWith('169.254.')
+  if (kind === 'ipv6') {
+    // ::ffff:169.254.x.x as the two groups it is stored as, and AWS's IPv6 metadata address.
+    return /^fe[89ab]/.test(lower) || lower.startsWith('::ffff:a9fe:') || lower.startsWith('::ffff:169.254.') || lower === 'fd00:ec2::254'
+  }
+  return lower === 'metadata.google.internal' || lower === 'metadata.goog'
+}
+
 /** Names that only mean anything on the network they are used on. */
 const LOCAL_SUFFIXES = ['.localhost', '.local', '.lan', '.home', '.internal', '.home.arpa', '.test']
 

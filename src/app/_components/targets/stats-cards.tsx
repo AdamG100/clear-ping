@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react"
 import type { TargetStatistics } from "@/types/probe"
-import type { ProbeVocabulary } from "@/lib/probes/labels"
+import type { Outcomes, ProbeVocabulary } from "@/lib/probes/labels"
 import { cn } from "@/lib/utils"
 import { getLatencyColor, getPacketLossLabel, getPacketLossVar, isMeaningfulLoss, NO_DATA_COLOR, NO_REPLY_COLOR, PACKET_LOSS_BANDS } from "@/lib/charts/packet-loss-colors"
 import { AnimatePresence, motion } from "motion/react"
@@ -194,14 +194,24 @@ function SpreadBar({ spread, color, describe, what }: {
  * chart's loss lane. A band any probe fell into keeps a sliver however few
  * did, so the one bad minute in a thousand good ones can still be seen.
  */
-function LossBar({ bands, unit }: { bands: number[]; unit: string }) {
+function LossBar({ bands, unit, outcomes }: { bands: number[]; unit: string; outcomes?: Outcomes }) {
   const total = bands.reduce((sum, count) => sum + count, 0)
-  const shown = PACKET_LOSS_BANDS.map((band, index) => ({ ...band, count: bands[index] ?? 0 })).filter(band => band.count > 0)
+  const bySeverity = PACKET_LOSS_BANDS.map((band, index) => ({ ...band, count: bands[index] ?? 0 }))
+  // Where a reading came or did not, two ends are all there is: no loss worth
+  // acting on, and everything else.
+  const shown = (outcomes
+    ? [
+        { ...bySeverity[0], label: outcomes.good, range: '', description: '', count: bySeverity[0].count },
+        { ...bySeverity[bySeverity.length - 1], label: outcomes.bad, range: '', description: '', count: bySeverity.slice(1).reduce((sum, band) => sum + band.count, 0) },
+      ]
+    : bySeverity
+  ).filter(band => band.count > 0)
   const share = (count: number) => {
     const value = (count / total) * 100
     return `${value >= 10 ? value.toFixed(0) : value.toFixed(1)}%`
   }
   const probes = (count: number) => `${count.toLocaleString()} reading${count === 1 ? "" : "s"}`
+  const heading = (band: (typeof shown)[number]) => (outcomes ? band.label : `${band.label} loss: ${band.range} of ${unit}`)
 
   return (
     <div className="space-y-2">
@@ -211,16 +221,16 @@ function LossBar({ bands, unit }: { bands: number[]; unit: string }) {
             key={band.label}
             content={
               <span className="block space-y-1 text-left">
-                <span className="block font-medium">{band.label} loss: {band.range} of {unit}</span>
-                <TipRow label="Probes" value={probes(band.count)} />
+                <span className="block font-medium">{heading(band)}</span>
+                <TipRow label={outcomes ? "Readings" : "Probes"} value={probes(band.count)} />
                 <TipRow label="Of all readings" value={share(band.count)} />
-                <span className="block pt-1 text-xs opacity-70">{band.description}</span>
+                {band.description && <span className="block pt-1 text-xs opacity-70">{band.description}</span>}
               </span>
             }
           >
             <div
               tabIndex={0}
-              aria-label={`${band.label}, ${band.range} of ${unit} lost: ${probes(band.count)}, ${share(band.count)} of all`}
+              aria-label={`${outcomes ? band.label : `${band.label}, ${band.range} of ${unit} lost`}: ${probes(band.count)}, ${share(band.count)} of all`}
               className="h-full min-w-1.5 cursor-default outline-none hover:brightness-125 focus-visible:brightness-125"
               style={{ flexGrow: band.count, flexBasis: 0, backgroundColor: band.cssVar }}
             />
@@ -230,14 +240,14 @@ function LossBar({ bands, unit }: { bands: number[]; unit: string }) {
       {/* Probes counted by how much of what they sent was lost: a probe of 20
           packets that lost one is in "Minor", at 5%. */}
       <p className="text-[11px] text-muted-foreground">
-        {total > 0 ? `Readings by the share of their ${unit} lost` : `No ${unit} sent`}
+        {outcomes ? (total > 0 ? outcomes.barNote : outcomes.barEmpty) : total > 0 ? `Readings by the share of their ${unit} lost` : `No ${unit} sent`}
       </p>
       <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground" aria-hidden="true">
         {shown.map(band => (
           <li key={band.label} className="flex items-center gap-1.5">
             <span className="size-2 rounded-full" style={{ backgroundColor: band.cssVar }} />
             {band.label}
-            <span className="text-faint">{band.range}</span>
+            {band.range && <span className="text-faint">{band.range}</span>}
             <span className="font-mono tabular-nums text-foreground">{band.count.toLocaleString()}</span>
           </li>
         ))}
@@ -353,6 +363,8 @@ function StatCard({ title, icon, main, mainLabel, visual, figures, trend, trendV
  * shape or the page jumps when the figures arrive.
  */
 export const STAT_GRID = "grid gap-4 @2xl/main:grid-cols-2 @2xl/main:gap-6 @5xl/main:grid-cols-3"
+/** Two cards, where there is no jitter to show. */
+export const STAT_GRID_PAIR = "grid gap-4 @2xl/main:grid-cols-2 @2xl/main:gap-6"
 /** The first of the three, which spans both columns while there are only two. */
 export const STAT_GRID_LEAD = "@2xl/main:col-span-2 @5xl/main:col-span-1"
 
@@ -457,7 +469,8 @@ export default function StatsCards({
   // nothing is being calculated: by the time they are drawn the period has
   // been loaded and found empty.
   const latencyTrendValue = !hasData ? "No data" : (isCurrentlyOffline ? "Offline" :
-    avgLatency === null ? "No replies" :
+    // A cron job is not timed unless it says when a run starts.
+    avgLatency === null ? (vocabulary.method === "Cron" || vocabulary.method === "Domain" ? "Not timed" : "No replies") :
     avgLatency <= 50 ? "Excellent" :
     avgLatency <= 100 ? "Good" :
     avgLatency <= 200 ? "Fair" :
@@ -498,6 +511,8 @@ export default function StatsCards({
   const affected = (statistics?.lossyProbes ?? 0) + (statistics?.failedProbes ?? 0)
   const lossLabel = !hasData
     ? vocabulary.lossLabel
+    : vocabulary.outcomes
+      ? affected === 0 ? vocabulary.outcomes.allGood(probes) : vocabulary.outcomes.someBad(affected, probes)
     : affected === 0
       ? probes === 1 ? "The one reading came back in full" : `All ${probes.toLocaleString()} readings came back in full`
       : `${affected.toLocaleString()} of ${probes.toLocaleString()} readings lost ${vocabulary.unit}`
@@ -508,10 +523,10 @@ export default function StatsCards({
     // One card to a row on a phone, three abreast where each still has room
     // for its figures. Between the two, the latency card takes a row to itself
     // and the other two share the next: three in two columns leaves a hole.
-    <div className={cn(STAT_GRID, quiet && "grayscale")}>
+    <div className={cn(vocabulary.noJitter ? STAT_GRID_PAIR : STAT_GRID, quiet && "grayscale")}>
       {/* The headline is a true median: one slow reply must not move it. */}
       <StatCard
-        className={STAT_GRID_LEAD}
+        className={vocabulary.noJitter ? undefined : STAT_GRID_LEAD}
         title={vocabulary.latencyTitle}
         icon={<Gauge size={20} strokeWidth={1.75} />}
         main={{ value: hasData ? medianLatency : null, suffix: " ms", decimals: 1 }}
@@ -554,11 +569,11 @@ export default function StatsCards({
         trendValue={quiet ? quietLabel : lossTrendValue}
         still={quiet}
         lastUpdated={lastUpdated}
-        visual={<LossBar bands={statistics?.lossBands ?? []} unit={vocabulary.unit} />}
+        visual={<LossBar bands={statistics?.lossBands ?? []} unit={vocabulary.unit} outcomes={vocabulary.outcomes} />}
         figures={[
           { label: "Worst reading", value: pct(maxPacketLoss), spin: spinPct(maxPacketLoss), loss: maxPacketLoss },
           {
-            label: "No reply at all",
+            label: vocabulary.outcomes?.badFigure ?? "No reply at all",
             value: hasData ? `${(statistics?.failedProbes ?? 0).toLocaleString()} readings` : "—",
             spin: hasData ? spinCount(statistics?.failedProbes ?? 0, (statistics?.failedProbes ?? 0) === 1 ? " reading" : " readings") : undefined,
             loss: (statistics?.failedProbes ?? 0) > 0 ? 100 : 0,
@@ -567,7 +582,7 @@ export default function StatsCards({
         ]}
       />
 
-      <StatCard
+      {!vocabulary.noJitter && <StatCard
         title="Jitter"
         icon={<Zap size={20} strokeWidth={1.75} />}
         main={{ value: hasData ? jitter : null, suffix: " ms", decimals: 1 }}
@@ -597,7 +612,7 @@ export default function StatsCards({
           { label: "Usually", value: usual(statistics?.jitterP10, statistics?.jitterP90), spin: spinUsual(statistics?.jitterP10, statistics?.jitterP90) },
           { label: "Latest", value: ms(current.jitter), spin: spinMs(current.jitter), variant: current.jitter === null || current.jitter <= 50 ? "default" : current.jitter <= 100 ? "warning" : "danger" },
         ]}
-      />
+      />}
     </div>
   )
 }

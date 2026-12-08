@@ -115,3 +115,23 @@ describe('measurementKey', () => {
     expect(measurementKey({ ...literal, ipVersion: undefined })).toBe(measurementKey({ ...literal, ipVersion: 'auto' }))
   })
 })
+
+describe('a cron job', () => {
+  it('needs no address, and is given a name of its own to be kept apart by', () => {
+    const checked = validateTargetDefinition({ name: 'Nightly backup', probeType: 'heartbeat', interval: 300, probeConfig: { period: 86400 } })
+    expect(checked.ok).toBe(true)
+    if (checked.ok) {
+      expect(checked.target.host).toMatch(/^cron-[a-z0-9]{8}$/)
+      expect(checked.target.probeConfig).toEqual({ period: 86400, grace: 300 })
+    }
+  })
+
+  it('keeps the name it has when edited', () => {
+    const checked = validateTargetDefinition({ name: 'Nightly backup', host: 'cron-abcd1234', probeType: 'heartbeat', interval: 300 })
+    expect(checked.ok && checked.target.host).toBe('cron-abcd1234')
+  })
+
+  it('still needs an address for anything else', () => {
+    expect(validateTargetDefinition({ name: 'Router', probeType: 'ping', interval: 60 }).ok).toBe(false)
+  })
+})

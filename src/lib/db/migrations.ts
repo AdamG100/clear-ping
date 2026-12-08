@@ -784,6 +784,52 @@ async function readingsTogether(database: Database): Promise<void> {
   );
 }
 
+/**
+ * The protocol version each probe agent last said it speaks, so a request that
+ * needs more than an older one knows can be answered in words ("update the
+ * probe agent") instead of being sent to a program that would quietly leave
+ * part of it out. Unknown (null) until it is next asked how it is.
+ */
+async function probeAgentProtocol(database: Database): Promise<void> {
+  const columns = await all<{ name: string }>(database, 'PRAGMA table_info(probe_agents)');
+  if (!columns.some(column => column.name === 'protocol')) {
+    await run(database, 'ALTER TABLE probe_agents ADD COLUMN protocol INTEGER');
+  }
+}
+
+/**
+ * Values a monitor's settings hold that are secret, kept apart from the
+ * settings: a request header's value (an Authorization header, an API key).
+ * The settings keep the header's name alone, so nothing that shows, shares or
+ * exports a monitor has a value in it to leave out.
+ */
+async function monitorSecrets(database: Database): Promise<void> {
+  await run(database, `CREATE TABLE IF NOT EXISTS target_secrets (
+    target_id TEXT NOT NULL REFERENCES targets(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('header')),
+    name TEXT NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY (target_id, kind, name)
+  )`);
+}
+
+/**
+ * Cron job monitors: the token each one's URL carries, kept with when the job
+ * last reported in, started a run, and a missed run was last noted. Looked up
+ * by the hash of the token, which is never the way the token itself is held.
+ */
+async function heartbeats(database: Database): Promise<void> {
+  await run(database, `CREATE TABLE IF NOT EXISTS heartbeats (
+    target_id TEXT PRIMARY KEY REFERENCES targets(id) ON DELETE CASCADE,
+    token TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    last_ping_at INTEGER,
+    last_start_at INTEGER,
+    last_miss_at INTEGER,
+    created_at INTEGER NOT NULL
+  )`);
+}
+
 const MIGRATIONS: Migration[] = [
   { name: 'nested groups', up: nestedGroups },
   { name: 'shared alerts', up: sharedAlerts },
@@ -802,6 +848,9 @@ const MIGRATIONS: Migration[] = [
   { name: 'alert rules', up: alertRules },
   { name: 'alert spread', up: alertSpread },
   { name: 'readings kept together', up: readingsTogether },
+  { name: 'probe agent protocol', up: probeAgentProtocol },
+  { name: 'monitor secrets', up: monitorSecrets },
+  { name: 'cron jobs', up: heartbeats },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

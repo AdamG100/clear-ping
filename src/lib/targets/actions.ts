@@ -3,6 +3,7 @@ import type { ProbeMeasurement, ProbeResult, Target, TargetDefinition } from '@/
 import { createTarget, getAllTargets, setResolvedAddress, storeMeasurement } from '../db/database';
 import { runProbes } from '../probe-agents/client';
 import { measurementFrom, worstOf } from '../probes/result';
+import { isNotRecorded } from '../probes/domain';
 import { getScheduler } from '../scheduler';
 import { agentIdOf, primaryProbeOf, probeOf } from './probes';
 import { recordPairRound } from './store';
@@ -65,7 +66,34 @@ export interface ProbedNow {
  * other. From its probe agent if it has one; a ProbeAgentUnavailableError
  * means nothing was taken or kept.
  */
+/** Asked to take a reading of something that reports in and is not measured. */
+export class NotMeasuredError extends Error {}
+
+/** Asked again for a registry lookup sooner than one is worth. */
+export class TooSoonError extends Error {}
+
+/** A domain is looked up by a registry that is not ours: one manual lookup of it a minute is plenty. */
+export const DOMAIN_LOOKUP_GAP_MS = 60_000;
+const lastDomainLookup = new Map<string, number>();
+
+/** For the tests: forget the lookups made. */
+export function forgetDomainLookups(): void {
+  lastDomainLookup.clear();
+}
+
 export function probeNow(target: Target, probes: ProbeId[] = [primaryProbeOf(target)]): Promise<ProbedNow> {
+  if (target.probeType === 'heartbeat') {
+    return Promise.reject(new NotMeasuredError('A cron job is not measured: it is heard when the job calls its URL'));
+  }
+  if (target.probeType === 'domainExpiry') {
+    const now = Date.now();
+    const last = lastDomainLookup.get(target.id);
+    const running = [...roundsRunning.keys()].some(key => key.startsWith(`${target.id}:`));
+    if (!running && last !== undefined && now - last < DOMAIN_LOOKUP_GAP_MS) {
+      return Promise.reject(new TooSoonError(`The registration was looked up ${Math.max(1, Math.round((now - last) / 1000))} seconds ago. Wait a minute before asking again`));
+    }
+    if (!running) lastDomainLookup.set(target.id, now);
+  }
   // The same round asked for again while it runs is that round, not another.
   const key = `${target.id}:${[...probes].sort().join(',')}`;
   const running = roundsRunning.get(key);
@@ -92,7 +120,8 @@ async function takeRound(target: Target, probes: ProbeId[]): Promise<ProbedNow> 
   for (const { probe, startedAt, results } of rounds) {
     // Counts as this interval's reading, so the scheduled one is not taken too.
     getScheduler().noteProbed(target.id, startedAt, probe);
-    const stored = results.map(result => measurementFrom(randomUUID(), result));
+    // What a lookup could not find out is told to whoever asked and not kept, as a scheduled one is not.
+    const stored = results.filter(result => !isNotRecorded(result)).map(result => measurementFrom(randomUUID(), result));
     for (const measurement of stored) await storeMeasurement(measurement);
     await recordPairRound(
       target.id,

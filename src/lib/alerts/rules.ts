@@ -34,6 +34,13 @@ export function observedValue(rule: { metric: AlertMetric }, result: ProbeResult
       return result.jitter ?? null;
     case 'unreachable':
       return result.success ? 0 : 1;
+    case 'domainExpiry': {
+      // Days of registration left, as the registry said when it was asked. Null for a monitor that
+      // is not a domain, and for a registry that does not say when a domain expires.
+      const expiresAt = result.details?.domain?.expiresAt;
+      if (expiresAt === undefined) return null;
+      return Math.round(((expiresAt - result.timestamp.getTime()) / DAY_MS) * 10) / 10;
+    }
     case 'certExpiry': {
       // Days of validity left, as of the probe that saw the certificate. Null
       // for anything that is not HTTPS, and for a probe that never got as far
@@ -180,7 +187,7 @@ export function stepProbe(
     const size = Math.max(1, condition.window ?? 1);
     recent[index] = [...recent[index], value].slice(-size);
     const judged = recent[index].reduce((sum, each) => sum + each, 0) / recent[index].length;
-    const rounded = condition.metric === 'certExpiry' ? judged : Math.round(judged * 100) / 100;
+    const rounded = condition.metric === 'certExpiry' || condition.metric === 'domainExpiry' ? judged : Math.round(judged * 100) / 100;
 
     if (condition.metric === 'unreachable') return { condition, observed: value, held: value === 1 };
     const over = pastThreshold(condition.metric, rounded, condition.threshold);
