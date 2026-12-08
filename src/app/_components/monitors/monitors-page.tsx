@@ -667,7 +667,10 @@ export function MonitorsPage({
                             the air, and otherwise how the group gets filled. */}
                         {/* Not for a group whose monitors are all in the groups inside it: it is not empty, and its header says so. */}
                         {!collapsed && ids.length === 0 && !filtering && (!!drag.active || subgroups(layout, group).length === 0) && (
-                          <div className="flex min-h-12 flex-wrap items-center justify-center gap-x-1 border-t border-border px-3 py-2 text-center text-xs text-muted-foreground">
+                          <div
+                            className="flex min-h-12 flex-wrap items-center gap-x-1 border-t border-border py-2 pr-3 text-xs text-muted-foreground"
+                            style={{ paddingLeft: 48 + (filtering || onlyUngrouped ? 0 : depth * 20 + 20) }}
+                          >
                             {readOnly ? (
                               'Empty'
                             ) : group === UNGROUPED ? (

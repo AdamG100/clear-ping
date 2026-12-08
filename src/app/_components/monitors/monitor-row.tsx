@@ -1,6 +1,6 @@
 'use client'
 
-import { memo } from 'react'
+import { memo, type CSSProperties } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { Activity } from 'lucide-react'
 import { Checkbox } from '@/components/arc/checkbox/checkbox'
@@ -110,7 +110,7 @@ export const MonitorRow = memo(function MonitorRow({
         )}
       </div>
 
-      <div role="cell" className="flex min-w-0 items-center gap-2.5" style={{ paddingLeft: indent }}>
+      <div role="cell" className="flex min-w-0 items-center gap-2.5 pl-[calc(var(--indent)/2)] @md/main:pl-(--indent)" style={{ '--indent': `${indent}px` } as CSSProperties}>
         {draggable && (
           <button
             type="button"
@@ -133,7 +133,7 @@ export const MonitorRow = memo(function MonitorRow({
         )}
         <span
           className={cn(
-            'flex size-9 shrink-0 items-center justify-center rounded-xl',
+            'hidden size-9 shrink-0 items-center justify-center rounded-xl @md/main:flex',
             paused ? 'bg-muted text-muted-foreground' : 'bg-primary/15 text-primary'
           )}
         >

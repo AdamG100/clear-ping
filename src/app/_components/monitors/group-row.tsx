@@ -77,6 +77,8 @@ export function GroupRow({ group, label, depth, members, counts, collapsed, tick
       className={cn(
         ROW_GRID,
         'min-h-11 border-t border-border bg-muted/40 py-1.5 transition-colors',
+        // A top-level group is told from the last row of the one above it by a stronger line.
+        depth === 0 && 'border-t-2',
         dropDestination && 'bg-primary/10 ring-1 ring-inset ring-primary/40'
       )}
     >
@@ -113,6 +115,7 @@ export function GroupRow({ group, label, depth, members, counts, collapsed, tick
           </button>
         )}
         <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">{members}</span>
+        {members === 0 && <span className="hidden shrink-0 text-xs text-muted-foreground @md/main:inline">No monitors yet</span>}
         {trouble && (
           <span className="shrink-0">
             <Badge size="sm" tone={counts.down > 0 ? 'danger' : 'warning'}>{trouble}</Badge>

@@ -93,7 +93,7 @@ export const MONITOR_KIND_INFO: Record<MonitorKind, MonitorKindInfo> = {
     title: 'DNS',
     description: 'Does a resolver answer a name with the record you expect?',
     formTitle: 'Add a DNS monitor',
-    subtitle: 'The name to look up is needed, and optionally the resolvers to ask and the answer you expect.',
+    subtitle: 'A DNS server to ask or a name to look up, and optionally the answer you expect.',
     probeType: 'dns',
     probeConfig: {},
   },
