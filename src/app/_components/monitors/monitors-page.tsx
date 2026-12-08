@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FolderPlus, Plus, X } from 'lucide-react'
-import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react'
+import { AnimatePresence, MotionConfig, motion, useReducedMotion, type Transition } from 'motion/react'
 import { motionTokens } from '@/components/arc/lib/motion-tokens'
 import type { GroupOrder, SparklinePoint, Target, TargetDefinition } from '@/types/probe'
 import { DEFAULT_LOCAL_PROBE_NAME, type ProbeAgentSummary } from '@/types/probe-agent'
@@ -47,6 +47,9 @@ import { Toolbar } from './toolbar'
 import { CREATE_GROUP_EVENT, readMonitorsPlace, rememberMonitorsPlace, takeCreateGroupRequest } from './page-memory'
 import { useIncomingShareCode } from './use-incoming-share-code'
 import { DRAG_SPRING, useTargetDrag } from './use-target-drag'
+
+/** Folding a group: a short fade and slide of its height, in place of a spring that keeps the page laying itself out for most of a second. */
+const FOLD_TWEEN: Transition = { duration: motionTokens.duration.fast, ease: [...motionTokens.ease.standard] }
 
 const ICON = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const
 
@@ -478,7 +481,7 @@ export function MonitorsPage({
     initial: { height: 0, opacity: 0, overflow: 'hidden' },
     animate: { height: 'auto', opacity: 1, transitionEnd: { overflow: 'visible' } },
     exit: { height: 0, opacity: 0, overflow: 'hidden' },
-    transition: animateFold ? motionTokens.spring.smooth : { duration: 0 },
+    transition: animateFold ? FOLD_TWEEN : { duration: 0 },
   } as const
   const empty = !loading && targets.length === 0
 
