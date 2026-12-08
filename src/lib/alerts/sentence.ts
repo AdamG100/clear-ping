@@ -47,6 +47,16 @@ export function serviceNames(urls: string[]): string[] {
   return [...new Set(urls.map(serviceName))];
 }
 
+/** A service name as it reads when shown on its own, in a column or a list: "Email", not "email". */
+export function titledService(name: string): string {
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+/** The distinct services of a list of notification URLs, each starting with a capital, for showing on their own. */
+export function serviceTitles(urls: string[]): string[] {
+  return serviceNames(urls).map(titledService);
+}
+
 /** "Discord, email" or "Discord and email"; the list as a phrase. */
 function listed(names: string[]): string {
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : (names[0] ?? '');

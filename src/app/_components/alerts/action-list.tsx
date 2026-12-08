@@ -1,6 +1,7 @@
 'use client'
 
-import { ArrowDown, ArrowUp, Bell, BellRing, FileText, Plus, Route, X } from 'lucide-react'
+import { useState } from 'react'
+import { ArrowDown, ArrowUp, Bell, BellRing, FileText, Plus, Route, Send, X } from 'lucide-react'
 import { Button } from '@/components/arc/button/button'
 import { Checkbox } from '@/components/arc/checkbox/checkbox'
 import { ConfirmMorph } from '@/components/arc/confirm-morph/confirm-morph'
@@ -9,10 +10,12 @@ import { Input } from '@/components/arc/input/input'
 import { NumberField } from '@/components/arc/number-field/number-field'
 import { Textarea } from '@/components/arc/textarea/textarea'
 import { Tooltip } from '@/components/arc/tooltip/tooltip'
+import { useToast } from '@/components/notifications'
 import { parseNotifyUrls } from '@/lib/alerts/delivery'
 import { MAX_ACTIONS, MAX_ESCALATIONS } from '@/lib/alerts/actions'
 import { renderTemplate, SAMPLE_VALUES, TEMPLATE_PLACEHOLDERS } from '@/lib/alerts/template'
 import type { AlertAction } from '@/types/alert-rules'
+import type { AlertMetric } from '@/types/probe'
 import {
   DEFAULT_TRACE_COOLDOWN_MINUTES,
   DEFAULT_TRACE_KEEP_COUNT,
@@ -24,6 +27,13 @@ import {
 
 const ICON = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const
 const APPRISE_SERVICES = 'https://appriseit.com/services/'
+/** What a test sent from the form is worded as, and which alert's redacted URLs it may restore. */
+export interface TestContext {
+  alertId?: string
+  metric: AlertMetric
+  threshold: number
+}
+
 const MONO = { fontFamily: 'var(--font-plex-mono), ui-monospace, monospace' }
 
 /** An action as the form edits it: URLs are the text of a box, a repeat is a switch and a number. */
@@ -142,6 +152,7 @@ function ActionCard({
   onRemove,
   onPurgeTraces,
   saving,
+  testContext,
 }: {
   draft: ActionDraft
   first: boolean
@@ -151,7 +162,29 @@ function ActionCard({
   onRemove: () => void
   onPurgeTraces?: () => Promise<void>
   saving: boolean
+  testContext?: TestContext
 }) {
+  const { notify, reportError } = useToast()
+  const [testing, setTesting] = useState(false)
+  const hasUrls = draft.type === 'notify' && (parseNotifyUrls(draft.text)?.length ?? 0) > 0
+  const sendTest = async () => {
+    if (draft.type !== 'notify') return
+    setTesting(true)
+    try {
+      const response = await fetch('/api/alerts/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ notifyUrls: parseNotifyUrls(draft.text) ?? [], ...testContext }),
+      })
+      const result = await response.json().catch(() => ({}))
+      if (response.ok && result.ok) notify({ tone: 'success', title: 'Test sent', detail: 'Check wherever these notification URLs deliver to.' })
+      else reportError('The test was not delivered', result.detail ?? result.error ?? `Server responded ${response.status}`)
+    } catch (error) {
+      reportError('The test was not delivered', error)
+    } finally {
+      setTesting(false)
+    }
+  }
   const Icon = ICONS[draft.type]
   const id = `alert-action-${draft.key}`
   return (
@@ -170,9 +203,15 @@ function ActionCard({
           <p className="text-xs text-muted-foreground">
             One <a href={APPRISE_SERVICES} target="_blank" rel="noreferrer" className="text-primary underline-offset-2 hover:underline">Apprise URL</a> to a line. Sent when it fires. A web hook is json:// or jsons://.
           </p>
-          <Checkbox label="Also send when it clears" checked={draft.onClear} onCheckedChange={on => onChange({ ...draft, onClear: on === true })} />
-          <Checkbox label="Repeat while it is still firing" checked={draft.repeat} onCheckedChange={on => onChange({ ...draft, repeat: on === true })} />
-          {draft.repeat && (
+          <div>
+            <Button type="button" variant="secondary" size="sm" loading={testing} disabled={!hasUrls} onClick={() => void sendTest()}>
+              <Send {...ICON} />
+              Send test
+            </Button>
+          </div>
+          <Checkbox label="Also send when it clears" description={hasUrls ? undefined : 'Add a notification URL first.'} disabled={!hasUrls} checked={draft.onClear} onCheckedChange={on => onChange({ ...draft, onClear: on === true })} />
+          <Checkbox label="Repeat while it is still firing" description={hasUrls ? undefined : 'Add a notification URL first.'} disabled={!hasUrls} checked={draft.repeat} onCheckedChange={on => onChange({ ...draft, repeat: on === true })} />
+          {draft.repeat && hasUrls && (
             <div className="max-w-xs"><NumberField label="Repeat every" suffix=" minutes" min={1} max={10080} value={draft.repeatMinutes} onValueChange={value => onChange({ ...draft, repeatMinutes: value })} /></div>
           )}
         </div>
@@ -227,12 +266,14 @@ export function ActionList({
   traceable,
   onPurgeTraces,
   saving,
+  testContext,
 }: {
   drafts: ActionDraft[]
   onChange: (drafts: ActionDraft[]) => void
   traceable: boolean
   onPurgeTraces?: () => Promise<void>
   saving: boolean
+  testContext?: TestContext
 }) {
   const shown = drafts.filter(draft => draft.type !== 'trace' || traceable)
   const count = (type: AlertAction['type']) => drafts.filter(draft => draft.type === type).length
@@ -270,6 +311,7 @@ export function ActionList({
               first={index === 0}
               last={index === shown.length - 1}
               saving={saving}
+              testContext={testContext}
               onPurgeTraces={onPurgeTraces}
               onChange={next => onChange(drafts.map(each => (each.key === draft.key ? next : each)))}
               onMove={by => move(draft.key, by)}
