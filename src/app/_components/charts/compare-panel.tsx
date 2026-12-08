@@ -17,6 +17,7 @@ import { Badge } from '@/components/arc/badge/badge'
 import { Button } from '@/components/arc/button/button'
 import { Checkbox } from '@/components/arc/checkbox/checkbox'
 import { SortableDataTable } from '@/components/arc/sortable-data-table/sortable-data-table'
+import type { DropdownItem } from '@/components/arc/dropdown-menu/dropdown-menu'
 import { Tooltip } from '@/components/arc/tooltip/tooltip'
 import { ErrorBoundary } from '@/components/error-boundary'
 import { cn } from '@/lib/utils'
@@ -29,6 +30,7 @@ import { RangeLoading, rangeLoadingLabel } from './range-loading'
 import { LossFigure } from './loss-figure'
 import { LossKey } from './loss-key'
 import { TraceSkeleton } from '../dashboard/skeleton'
+import { RightClickMenu } from '../monitors/menu'
 import { Masked } from '../privacy/masked'
 import { useMask } from '../privacy/use-privacy'
 
@@ -255,6 +257,8 @@ interface ComparePanelProps {
   showAddress?: boolean
   /** When given, a row's name opens that target's own page. */
   onSelectTarget?: (id: string) => void
+  /** What can be done to a monitor, opened by a right-click on its line in the table. */
+  menuFor?: (target: Target) => DropdownItem[]
   reportError: (title: string, error?: unknown) => void
 }
 
@@ -305,6 +309,7 @@ export function ComparePanel({
   note,
   showAddress = true,
   onSelectTarget,
+  menuFor,
   reportError,
 }: ComparePanelProps) {
   const { snapshot, pending, initialLoad } = useComparison(targets, timeRange, zoom, refreshKey, reportError, split, splitFamily, probes, drawn)
@@ -497,7 +502,7 @@ export function ComparePanel({
                     label: 'Line',
                     render: (_, { line, name, tag, target }) => {
                       const off = hidden.has(line.key)
-                      return (
+                      const legend = (
                         <span
                           className="flex items-center gap-2"
                           onMouseEnter={() => { if (!off) setHighlighted(line.key) }}
@@ -549,6 +554,14 @@ export function ComparePanel({
                             </span>
                           )}
                         </span>
+                      )
+                      // A right-click on a monitor's line opens what can be done to the monitor.
+                      return menuFor ? (
+                        <RightClickMenu label={`Actions for ${target.name}`} items={menuFor(target)}>
+                          {legend}
+                        </RightClickMenu>
+                      ) : (
+                        legend
                       )
                     },
                   },

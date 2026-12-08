@@ -2,7 +2,7 @@
 
 import { memo } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import { Activity, ClipboardCopy, Copy, ExternalLink, Pause, Pencil, Play, Share2, Trash2 } from 'lucide-react'
+import { Activity } from 'lucide-react'
 import { Checkbox } from '@/components/arc/checkbox/checkbox'
 import { Tooltip } from '@/components/arc/tooltip/tooltip'
 import { useToast } from '@/components/notifications'
@@ -15,28 +15,19 @@ import { probeIdsOf } from '@/lib/targets/probes'
 import { uptimeText, uptimeTone } from '@/lib/targets/uptime'
 import { cn } from '@/lib/utils'
 import type { OverviewTarget } from '@/types/overview'
-import type { ProbeType, SparklinePoint, Target } from '@/types/probe'
+import type { SparklinePoint, Target } from '@/types/probe'
 import { Masked } from '../privacy/masked'
 import { DualStackBadge, Ipv6Badge } from '../targets/target-badges'
 import { ProbeCount } from '../targets/probed-from'
 import { KIND_ICON } from './kind-icon'
 import { ROW_GRID, SHOW_FROM_2XL, SHOW_FROM_4XL } from './columns'
 import { LastCheck } from './last-check'
+import { monitorMenuItems, RightClickMenu, type MonitorActions } from './menu'
 import { RowMenu } from './row-menu'
 import { Sparkline } from './sparkline'
 import { StatusPill } from './status-pill'
 
 const ICON = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const
-
-/** What can be done to a monitor from its row. Each is left out where the account may not do it. */
-export interface MonitorActions {
-  open: (id: string) => void
-  edit?: (target: Target) => void
-  duplicate?: (target: Target) => void
-  share?: (target: Target) => void
-  togglePaused?: (target: Target) => void
-  remove?: (id: string) => void
-}
 
 export interface MonitorRowProps {
   target: Target
@@ -88,39 +79,21 @@ export const MonitorRow = memo(function MonitorRow({
       error => reportError('Could not copy the address', error)
     )
 
-  const items = [
-    { label: 'Open', icon: <ExternalLink {...ICON} />, onSelect: () => actions.open(target.id) },
-    { label: 'Copy address', icon: <ClipboardCopy {...ICON} />, onSelect: copyAddress },
-    actions.togglePaused && {
-      label: paused ? 'Resume' : 'Pause',
-      icon: paused ? <Play {...ICON} /> : <Pause {...ICON} />,
-      onSelect: () => actions.togglePaused?.(target),
-    },
-    actions.edit && { label: 'Edit', icon: <Pencil {...ICON} />, onSelect: () => actions.edit?.(target) },
-    actions.duplicate && { label: 'Duplicate', icon: <Copy {...ICON} />, onSelect: () => actions.duplicate?.(target) },
-    actions.share && { label: 'Share', icon: <Share2 {...ICON} />, onSelect: () => actions.share?.(target) },
-    actions.remove && {
-      label: 'Delete',
-      icon: <Trash2 {...ICON} />,
-      destructive: true,
-      separatorBefore: true,
-      onSelect: () => actions.remove?.(target.id),
-    },
-  ].filter((item): item is Exclude<typeof item, false | undefined> => !!item)
+  const items = monitorMenuItems(target, { ...actions, copyAddress })
 
-  return (
+  const row = (
     <div
       role="row"
       tabIndex={floating || deleting ? -1 : 0}
       aria-selected={checked}
       aria-busy={deleting || undefined}
-      onClick={() => actions.open(target.id)}
+      onClick={() => actions.open?.(target.id)}
       onKeyDown={event => {
         // Only a key pressed on the row itself: one pressed on a control in it is that control's.
         if (event.target !== event.currentTarget) return
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault()
-          actions.open(target.id)
+          actions.open?.(target.id)
         }
       }}
       className={cn(
@@ -210,4 +183,8 @@ export const MonitorRow = memo(function MonitorRow({
       <div role="cell">{!floating && !deleting && <RowMenu label={`Actions for ${target.name}`} items={items} />}</div>
     </div>
   )
+
+  // A right-click on the row opens the same menu as its "…".
+  if (floating || deleting) return row
+  return <RightClickMenu label={`Actions for ${target.name}`} items={items}>{row}</RightClickMenu>
 })

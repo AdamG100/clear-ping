@@ -9,6 +9,7 @@ import { motionTokens } from '@/components/arc/lib/motion-tokens'
 import { describeTrouble, type StateCounts } from '@/lib/targets/monitor-state'
 import { cn } from '@/lib/utils'
 import { ROW_GRID } from './columns'
+import { RightClickMenu } from './menu'
 import { RowMenu } from './row-menu'
 
 const ICON = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const
@@ -67,8 +68,9 @@ export function GroupRow({ group, label, depth, members, counts, collapsed, tick
   // Several monitors open as one chart; a group of one has nothing to compare, so its name only folds it.
   const opensChart = !!actions?.compare && members > 1
   const nameClass = 'min-w-0 truncate text-left text-sm font-medium text-foreground'
+  const items = actions ? groupMenuItems(group, members, actions) : []
 
-  return (
+  const row = (
     <div
       role="row"
       data-group-header={group}
@@ -123,7 +125,10 @@ export function GroupRow({ group, label, depth, members, counts, collapsed, tick
       <div role="cell" className="hidden @4xl/main:block" />
       <div role="cell" className="hidden @4xl/main:block" />
       <div role="cell" className="hidden @4xl/main:block" />
-      <div role="cell">{actions && <RowMenu label={`Actions for the group ${label}`} items={groupMenuItems(group, members, actions)} />}</div>
+      <div role="cell">{actions && <RowMenu label={`Actions for the group ${label}`} items={items} />}</div>
     </div>
   )
+
+  // A right-click on the row opens the same menu as its "…".
+  return <RightClickMenu label={`Actions for the group ${label}`} items={items}>{row}</RightClickMenu>
 }

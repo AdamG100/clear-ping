@@ -22,6 +22,8 @@ interface Notification {
   tone: Tone
   title: string
   detail?: string
+  /** A button on it, such as Open for something just added: pressing it closes the notification. */
+  action?: { label: string; onClick: () => void }
 }
 
 interface Notifier {
@@ -43,8 +45,15 @@ export function useToast(): Notifier {
   const { toast } = useToastStack()
 
   const notify = useCallback(
-    ({ id, tone, title, detail }: Notification) => {
-      toast({ id, type: tone, title, description: detail, duration: tone === 'error' ? Infinity : undefined })
+    ({ id, tone, title, detail, action }: Notification) => {
+      toast({
+        id,
+        type: tone,
+        title,
+        description: detail,
+        duration: tone === 'error' ? Infinity : undefined,
+        action: action ? { label: action.label, onClick: () => action.onClick() } : undefined,
+      })
     },
     [toast]
   )
