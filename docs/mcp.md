@@ -119,7 +119,7 @@ names (`monitor`, `monitors`, `monitorId`).
 ### Letting it change things
 
 Give an assistant a **read and write** key (Settings → Keys, see
-[security.md](security.md)) and it gets five more tools:
+[Security](security.md)) and it gets five more tools:
 
 | Tool | What it does |
 |---|---|
@@ -245,7 +245,7 @@ is taken only if it is one of:
 
 - **over HTTPS**, from anywhere. ClearPing in a datacentre and an assistant at
   home is this case: put it behind a proxy that does TLS
-  ([reverse-proxy.md](reverse-proxy.md)), and give the assistant the
+  ([Behind a reverse proxy](reverse-proxy.md)), and give the assistant the
   `https://` address;
 - **at an address on its own network**, over plain HTTP: `localhost`, a private
   address (`192.168…`, `10…`), or a local name (`clearping.lan`, `nas.local`).
@@ -265,14 +265,14 @@ address, set `CLEARPING_MCP_ALLOW_HTTP=1` to say so.
 This is a guard against sending a key in the clear by mistake, not what keeps
 a stranger out: the key does that. A ClearPing reachable from the internet
 should also have sign-in on, or a sign-in proxy in front; see
-[security.md](security.md).
+[Security](security.md).
 
 A web page is only let through from the address ClearPing itself was reached
 at. Any other is refused, so that a website cannot have a visitor's browser
 read a ClearPing on their private network. A page of your own on another
 address can be added under Settings → Access → **Websites that may call the
 API**; it then has to send a key, like any assistant (see
-[security.md](security.md#websites-that-may-call-the-api-cors)).
+[Websites that may call the API (CORS)](security.md#websites-that-may-call-the-api-cors)).
 
 The levels, in short: an assistant with no key reads, unless **Require a key
 for AI assistants** is on; with a read-only key it reads; with a read and write

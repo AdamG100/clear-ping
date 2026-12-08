@@ -241,10 +241,10 @@ Everywhere a monitor appears, it says where it is probed from:
   probe and each probe agent, with how it is doing and how many monitors it probes. A
   probe agent that could not be reached has a row in the day's problems, listing
   its monitors, and a fault among its monitors is judged by what else it was
-  probing ([overview.md](overview.md)).
+  probing ([The overview](overview.md)).
 - **Routing.** Each probe agent traces into a watched prefix from where it is,
   and its network is picked out across the page, unless you leave it out with
-  its chip ([bgp-monitoring.md](bgp-monitoring.md)).
+  its chip ([BGP monitoring](bgp-monitoring.md)).
 - **Assistant answers.** Monitors from an agent come back with `probedFrom`,
   and the ISP report says those were measured from another machine.
 

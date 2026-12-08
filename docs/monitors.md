@@ -4,7 +4,7 @@ A **monitor** is one thing ClearPing measures: an address, a web page, a game
 server, a DNS lookup or a port, or waits for: a cron job. Every monitor has a name, a way of checking it,
 an interval, and a group on the Monitors page. It is measured from one probe, or from
 several (the local probe and any [probe agents](probe-agents.md)). What each
-kind of check measures is in [automatic-probing.md](automatic-probing.md).
+kind of check measures is in [Automatic probing](automatic-probing.md).
 
 ## Adding one
 
@@ -162,7 +162,7 @@ not:
 The address of a cron job is open to the world, with the URL itself as the key.
 Those who try other URLs are told only "Not found", whatever they tried, and
 too many tries from one address, or too many calls for one monitor, are told to
-wait. See [security.md](security.md#cron-job-urls).
+wait. See [Cron job URLs](security.md#cron-job-urls).
 
 ## A monitor's page
 
@@ -189,7 +189,7 @@ Click a monitor on the Monitors page to open it.
   them, and **Compare** draws every probe's line on one chart, which is how
   you tell a problem near one probe from a problem at the monitor itself.
 - **IPv4 and IPv6**: a name measured over both has a line for each
-  ([automatic-probing.md](automatic-probing.md#ipv4-and-ipv6)).
+  ([IPv4 and IPv6](automatic-probing.md#ipv4-and-ipv6)).
 - **What the latest reading learned** beyond its timings: the status a web
   server answered with and where the time went, how long its certificate has
   left, what a DNS lookup answered, who is playing on a game server, and, when
@@ -203,13 +203,13 @@ Click a monitor on the Monitors page to open it.
   IPinfo), the name it is registered under, and the internet exchange it is
   on, when it is on one. Turned off with **Look up who runs each address** under
   Settings → Privacy, and never asked for a private address
-  ([security.md](security.md#privacy)).
+  ([Privacy](security.md#privacy)).
 - **Traceroutes**: the saved routes to it, hop by hop, with the hop where
   replies stopped. **Trace** takes one now; an alert can take one by itself
-  when it fires ([automatic-probing.md](automatic-probing.md#traceroute)).
+  when it fires ([Traceroute](automatic-probing.md#traceroute)).
 - **DNS monitors** that ask several resolvers show a row for each, so the same
   lookup can be compared resolver by resolver
-  ([automatic-probing.md](automatic-probing.md#dns-settings)).
+  ([DNS settings](automatic-probing.md#dns-settings)).
 
 A closed-port check that has never had an answer is shown grey rather than
 down: some firewalls drop packets to closed ports without a word, so the check
@@ -256,7 +256,7 @@ Open a monitor from the table and the breadcrumbs above it lead back through
 its groups to Monitors, which is as you left it: the search, the filter and
 the scroll position are kept. `[` and `]`, or the arrows beside the
 breadcrumbs, go to the previous and next monitor in the table's order. The
-other ways of getting around are in [getting-around.md](getting-around.md).
+other ways of getting around are in [Getting around](getting-around.md).
 
 ## Changing, pausing and deleting
 
@@ -281,8 +281,8 @@ a filter is narrowing the table.
 Every monitor sits in a group, and groups can sit inside each other
 (`Home/Network`). A group can be compared on one chart, given a probe across
 all its monitors, and told which probes ask which DNS resolvers. See
-[automatic-probing.md](automatic-probing.md#groups) and
-[automatic-probing.md](automatic-probing.md#comparing-monitors).
+[Groups](automatic-probing.md#groups) and
+[Comparing Monitors](automatic-probing.md#comparing-monitors).
 
 ## Sharing monitors with another ClearPing
 
@@ -308,7 +308,7 @@ not have is pointed out, by the probe's name, so it can be set up there.
 ## Several probes for one monitor
 
 A monitor can be measured from several probes at once: the local probe and any
-probe agents ([probe-agents.md](probe-agents.md)). Two tools in Settings help:
+probe agents ([Probe agents](probe-agents.md)). Two tools in Settings help:
 
 - **Add a probe to monitors** (Settings → Probes) measures monitors that
   already exist from one more probe, such as a probe agent just set up: every
@@ -322,7 +322,7 @@ probe agents ([probe-agents.md](probe-agents.md)). Two tools in Settings help:
 ## From a script or an assistant
 
 Everything here can be done through the HTTP API, under `/api/monitors`
-([api.md](api.md)), and most of it by an AI assistant with the
+([API](api.md)), and most of it by an AI assistant with the
 `list_monitors`, `add_monitors`, `update_monitor`, `set_monitor_paused`,
-`probe_now` and `run_traceroute` tools ([mcp.md](mcp.md)). Nothing an
+`probe_now` and `run_traceroute` tools ([Connecting an AI assistant](mcp.md)). Nothing an
 assistant does can delete a monitor.

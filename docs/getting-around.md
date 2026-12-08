@@ -58,12 +58,12 @@ page shows.
   sign-on**, **Accounts** and **Privacy**.
 - **Monitoring**: **Probes** (the local probe and [probe
   agents](probe-agents.md)), **Routing** ([BGP monitoring](bgp-monitoring.md))
-  and **Maintenance** ([running.md](running.md#maintenance)).
+  and **Maintenance** ([Maintenance](running.md#maintenance)).
 - **More**: **Activity** (a record of every change and who made it) and **AI
-  assistant** ([mcp.md](mcp.md)).
+  assistant** ([Connecting an AI assistant](mcp.md)).
 
 An admin sees every section; editors and viewers see only their own sign-in and
-keys. See [security.md](security.md).
+keys. See [Security](security.md).
 
 ## The documentation
 

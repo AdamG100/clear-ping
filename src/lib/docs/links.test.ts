@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { docLink } from './links'
 
@@ -33,5 +34,19 @@ describe('docLink', () => {
     expect(docLink('javascript:alert(1)', guides)).toBeNull()
     expect(docLink('//example.net/x', guides)).toBeNull()
     expect(docLink('../../outside.md', guides)).toBeNull()
+  })
+})
+
+describe('the guides', () => {
+  it('never use a file name as the words of a link', () => {
+    const files = readdirSync('docs').filter(name => name.endsWith('.md') && name !== 'structure.md')
+    const found: string[] = []
+    for (const file of files) {
+      const source = readFileSync(`docs/${file}`, 'utf8').replace(/^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1[ \t]*$/gm, '')
+      for (const [, text] of source.matchAll(/(?<!!)\[([^\]\n]*)\]\([^)\s]+\)/g)) {
+        if (/\.md$/i.test(text)) found.push(`${file}: [${text}]`)
+      }
+    }
+    expect(found).toEqual([])
   })
 })
