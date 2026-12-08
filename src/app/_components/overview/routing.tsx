@@ -39,8 +39,8 @@ const PrefixRow = memo(function PrefixRow({
   onOpen: (id: string) => void
 }) {
   return (
-    <li>
-      <button type="button" onClick={() => onOpen(id)} className={PILL_ROW}>
+    <li className="@2xl/main:col-span-full @2xl/main:grid @2xl/main:grid-cols-subgrid">
+      <button type="button" onClick={() => onOpen(id)} className={cn(PILL_ROW, '@2xl/main:col-span-full @2xl/main:grid-cols-subgrid')}>
         <span className={PILL_CELL}><Pill label={STATE_LABEL[state]} tone={STATE_TONE[state]} /></span>
         <span className={TEXT_CELL}>
           <span className="block truncate font-mono text-sm font-medium text-foreground">{prefix}</span>
@@ -74,7 +74,8 @@ export function RoutingGlance({ onOpenRouting, onOpenPrefix }: { onOpenRouting: 
           </Button>
         }
       />
-      <ul>
+      {/* With room the pills share one column as wide as the widest, so the names line up and follow closely. */}
+      <ul className="@2xl/main:grid @2xl/main:grid-cols-[auto_minmax(0,1fr)_auto]">
         {shown.map(prefix => {
           const { status } = prefix
           const origin = prefix.baseline?.origins[0] ?? status.origins[0]

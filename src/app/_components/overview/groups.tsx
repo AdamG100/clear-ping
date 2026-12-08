@@ -136,7 +136,7 @@ export function Groups({
         <span>Group</span>
         <span>Status</span>
         <span>Online</span>
-        <span>Uptime, 24h</span>
+        <span>Uptime (24h)</span>
       </div>
       <ul>
         {lines.map(line => (

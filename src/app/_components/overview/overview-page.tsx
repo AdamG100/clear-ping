@@ -121,7 +121,7 @@ export function OverviewPage({
   }
 
   const sourcesLine =
-    probeAgents.length === 0 ? 'measured by the local probe' : `measured by ${localProbeName} and ${plural(probeAgents.length, 'probe agent')}`
+    probeAgents.length === 0 ? 'measured by the local probe' : `measured by the local probe and ${plural(probeAgents.length, 'probe agent')}`
 
   // Until the targets are in, the page has nothing true to say: its figures
   // would read 0 of 0 and its headline that it waits for the first readings.
@@ -210,7 +210,7 @@ export function OverviewPage({
         onSelectGroup={onSelectGroup}
       />
 
-      <Probes targets={targets} probeAgents={probeAgents} localProbeName={localProbeName} report={report} onShowTargetsFrom={onShowTargetsFrom} />
+      <Probes targets={targets} probeAgents={probeAgents} localProbeName={localProbeName} onShowTargetsFrom={onShowTargetsFrom} />
     </div>
   )
 }

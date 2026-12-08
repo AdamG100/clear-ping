@@ -36,7 +36,7 @@ export function PanelHeader({ id, title, note, action }: { id: string; title: st
  */
 export const PILL_ROW = cn(
   PANEL_ROW,
-  'grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 text-left @2xl/main:grid-cols-[6.5rem_minmax(0,1fr)_auto]'
+  'grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 text-left @2xl/main:grid-cols-[5.5rem_minmax(0,1fr)_auto]'
 )
 export const PILL_CELL = 'col-start-1 row-start-1 flex justify-self-start'
 export const TEXT_CELL = 'col-start-1 row-start-2 min-w-0 @2xl/main:col-start-2 @2xl/main:row-start-1'

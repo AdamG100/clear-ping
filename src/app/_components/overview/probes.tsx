@@ -5,10 +5,9 @@ import { MapPin, Server } from 'lucide-react'
 import type { BadgeTone } from '@/components/arc/badge/badge'
 import type { Target } from '@/types/probe'
 import { LOCAL_PROBE, type ProbeAgentSummary } from '@/types/probe-agent'
-import type { OverviewReport } from '@/types/overview'
 import { probeIdsOf } from '@/lib/targets/probes'
 import { countStates } from '@/lib/targets/monitor-state'
-import { inDisplayZone } from '@/lib/time-zone'
+import { formatInZone } from '@/lib/time-zone'
 import { cn } from '@/lib/utils'
 import { PROBE_AGENT_STATE } from '../settings/probe-agent-labels'
 import { Pill } from '../monitors/status-pill'
@@ -28,7 +27,7 @@ interface ProbeLine {
   where: string
   state: { label: string; tone: BadgeTone } | null
   monitors: string
-  day: string
+  seen: string
 }
 
 /** "12 monitors, 11 up, 1 down": how many, then the bad news first. */
@@ -70,7 +69,7 @@ const ProbeRow = memo(function ProbeRow({ line, onOpen }: { line: ProbeLine; onO
         </span>
         <span className="flex">{line.state ? <Pill label={line.state.label} tone={line.state.tone} /> : null}</span>
         <span className="hidden truncate text-sm tabular-nums text-foreground @2xl/main:block">{line.monitors}</span>
-        <span className="hidden truncate text-sm text-muted-foreground @2xl/main:block">{line.day}</span>
+        <span className="hidden truncate text-sm text-muted-foreground @2xl/main:block">{line.seen}</span>
       </button>
     </li>
   )
@@ -85,13 +84,11 @@ export function Probes({
   targets,
   probeAgents,
   localProbeName,
-  report,
   onShowTargetsFrom,
 }: {
   targets: Target[]
   probeAgents: ProbeAgentSummary[]
   localProbeName: string
-  report: OverviewReport | null
   onShowTargetsFrom: (from: string) => void
 }) {
   if (probeAgents.length === 0) return null
@@ -102,13 +99,12 @@ export function Probes({
       name: localProbeName,
       local: true,
       where: '',
-      state: null,
+      state: { label: 'Online', tone: 'success' },
       monitors: describeMonitors(targets.filter(target => probeIdsOf(target).includes(LOCAL_PROBE))),
-      day: '',
+      seen: 'Now',
     },
     ...probeAgents.map(agent => {
-      const outages = report?.probeAgentOutages[agent.id] ?? []
-      const down = agent.state !== 'online' && agent.state !== 'unpaired'
+      // Online, it is being heard from now; otherwise when it was last heard from.
       return {
         id: agent.id,
         name: agent.name,
@@ -116,12 +112,12 @@ export function Probes({
         where: [agent.hostname, agent.address].filter(Boolean).join(' · '),
         state: PROBE_AGENT_STATE[agent.state],
         monitors: describeMonitors(targets.filter(target => probeIdsOf(target).includes(agent.id))),
-        day:
-          down && agent.lastSeenAt
-            ? `Last seen ${new Date(agent.lastSeenAt).toLocaleString(undefined, inDisplayZone({ dateStyle: 'short', timeStyle: 'short' }))}`
-            : outages.length === 0
-              ? 'Reachable all day'
-              : `${plural(outages.length, 'outage')} in the last 24 hours`,
+        seen:
+          agent.state === 'online'
+            ? 'Now'
+            : agent.lastSeenAt
+              ? formatInZone(new Date(agent.lastSeenAt), undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+              : 'Never',
       }
     }),
   ]
@@ -133,7 +129,7 @@ export function Probes({
         <span>Probe</span>
         <span>Status</span>
         <span>Monitors</span>
-        <span>Last 24 hours</span>
+        <span>Last seen</span>
       </div>
       <ul>
         {lines.map(line => (

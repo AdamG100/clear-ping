@@ -126,7 +126,7 @@ const ProblemRow = memo(function ProblemRow({ id, name, masked, outage, ongoing,
   // Still going on: as it stands. Over: neutral, so the list does not shout about what has passed.
   const pill = ongoing
     ? { label: outage ? 'Down' : 'Degraded', tone: outage ? ('danger' as const) : ('warning' as const) }
-    : { label: outage ? 'Was down' : 'Was degraded', tone: 'neutral' as const }
+    : { label: 'Recovered', tone: 'neutral' as const }
   const badge = <Pill label={pill.label} tone={pill.tone} />
   return (
     <button type="button" onClick={() => onOpen(id)} className={PILL_ROW}>
@@ -348,7 +348,7 @@ export function Day({
           <ul>{items.slice(0, PROBLEM_ROWS)}</ul>
           {folded > 0 && (
             // Folded again whenever what is listed changes: another stretch of the day, or another kind of problem.
-            <div key={`${picked}:${show}`} className="border-t border-border">
+            <div key={`${picked}:${show}`} className={cn(PANEL_INSET, 'border-t border-border')}>
               <Accordion
                 defaultOpen={-1}
                 items={[
@@ -356,9 +356,9 @@ export function Day({
                     title: plural(folded, 'more problem'),
                     content: (
                       // The panel keeps room on its right for its chevron, and greys its text: the rows have their own.
-                      <ul className="text-foreground" style={{ marginRight: 'calc(-1 * var(--space-8))' }}>
-                        {items.slice(PROBLEM_ROWS)}
-                      </ul>
+                      <div style={{ marginRight: 'calc(-1 * var(--space-8))' }}>
+                        <ul className="-mx-3 text-foreground @3xl/main:-mx-4">{items.slice(PROBLEM_ROWS)}</ul>
+                      </div>
                     ),
                   },
                 ]}
