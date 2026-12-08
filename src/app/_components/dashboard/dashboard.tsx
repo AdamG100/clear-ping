@@ -67,7 +67,7 @@ import { agentDown, holdReason, type ProbeFromFilter } from '../targets/probed-f
 import { TraceroutePanel } from '../targets/traceroute-panel'
 import { CopyAddress } from './copy-address'
 import { ComparePanel } from '../charts/compare-panel'
-import { OverviewPage } from './overview'
+import { OverviewPage } from '../overview/overview-page'
 import { AddTargetPage, AlertsView, EditTargetPage, GamePingPage, PatchNotesPage, PrefixPage, RoutingPage, SettingsPage, usePreloadPages } from './lazy-pages'
 import { useRoutingStatus } from '../routing/use-bgp'
 import { FamilySection } from './family-section'
