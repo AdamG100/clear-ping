@@ -17,17 +17,26 @@ every problem on it is one click from the monitor it was on.
   day* with the average uptime, *Outages, last 24h* with the longest, and
   *Alerts firing*.
 - **Last 24 hours.** A strip of quarter hours: green when every monitor probed
-  in it answered, amber when some lost packets, queries or requests, red when
-  some got no reply at all, and grey when nothing was probed. Click a red or
-  amber stretch to list only who had trouble then.
+  in it answered, amber when a monitor lost packets, queries or requests for
+  10 minutes or more, red when one got no reply at all, and grey when nothing
+  was probed. A stray lost packet does not colour it. Each colour comes from a
+  problem listed under it, so clicking a red or amber stretch always lists who
+  had trouble then.
 - **Problems in the last 24 hours.** Every monitor that had trouble, whether it
   stopped answering or lost packets, why, for how long, how many times, and
-  whether it is still going on: what is going on now comes first, marked
-  *Now*. The first two are in view and the rest are one press away, under
-  *N more problems*. A probe agent that could not be reached has a row of its
-  own, listing its monitors: they took no readings meanwhile, so they are not
-  counted as down. Filter by *Not answering* or *Losing packets*. Click one to
-  go to that monitor.
+  where it stands: *Down* or *Degraded* while it is still going on, which
+  come first; *Recovering* once the monitor's latest reading is good again,
+  while the day is read again to confirm it; and *Recovered* once it is over.
+  Each row says the group the monitor is in. The first two are in view and
+  the rest are one press away, under *N more problems*. A probe agent that
+  could not be reached has a row of its own, listing its monitors: they took
+  no readings meanwhile, so they are not counted as down. Filter by *Not
+  answering* or *Losing packets*. Click one to go to that monitor.
+- **One probe is not the monitor.** A monitor measured from several probes
+  has a problem only when more than half of the probes taking readings at the
+  time had it, the same rule its status goes by. One probe agent losing a few
+  packets while the others get through is that probe's own trouble: it is
+  left out, and counted under the list.
 - **Your groups**, each as a tile with how many of its monitors are online and
   its uptime today, and how many monitors there are of each kind.
 - **Where readings are taken from.** This server and each probe agent, with

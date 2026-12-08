@@ -119,19 +119,50 @@ describe('buildOverview', () => {
     expect(report.events[0].targets[0].label).toBe('site (IPv6)')
   })
 
-  it('counts the targets down and losing in each slice', () => {
+  it('colours each slice by the spells the list gives', () => {
+    const lossy = Math.ceil(LISTED_LOSS_MS / MINUTE) + 2
     const report = overview(
       [target('a', '8.8.8.8'), target('b', '1.0.0.1'), target('c', '9.9.9.9')],
       {
         a: minutely(between(0, 1)),
+        // A stray lost packet is not listed, so it does not colour the day.
         b: minutely(minute => (minute === 2 ? 10 : null)),
-        c: minutely(),
+        c: minutely(minute => (minute >= 30 && minute < 30 + lossy ? 10 : null)),
       }
     )
     expect(report.sliceMs).toBe(SLICE_MS)
     expect(report.slices).toHaveLength(8)
-    expect(report.slices[0]).toEqual({ start: START, watched: 3, down: 1, lossy: 1 })
+    expect(report.slices[0]).toEqual({ start: START, watched: 3, down: 1, lossy: 0 })
     expect(report.slices[1]).toEqual({ start: START + SLICE_MS, watched: 3, down: 0, lossy: 0 })
+    expect(report.slices[2]).toMatchObject({ down: 0, lossy: 1 })
+  })
+
+  it("leaves out what fewer than half of a monitor's probes saw", () => {
+    const lossy = Math.ceil(LISTED_LOSS_MS / MINUTE) + 2
+    const ofProbe = (probe: string | null) =>
+      target(probe ? `m|${probe}` : 'm', '8.8.8.8', { monitor: 'm', probeAgentId: probe })
+    const report = overview([ofProbe(null), ofProbe('agent-1'), ofProbe('agent-2')], {
+      m: minutely(),
+      'm|agent-1': minutely(minute => (minute >= 20 && minute < 20 + lossy ? 2 : null)),
+      'm|agent-2': minutely(),
+    })
+    expect(report.events).toHaveLength(0)
+    expect(report.fewProbeSpells).toBe(1)
+    // Each monitor once, however many probes it is measured from.
+    expect(report.slices[1]).toEqual({ start: START + SLICE_MS, watched: 1, down: 0, lossy: 0 })
+  })
+
+  it("lists what most of a monitor's probes saw", () => {
+    const ofProbe = (probe: string | null) =>
+      target(probe ? `m|${probe}` : 'm', '8.8.8.8', { monitor: 'm', probeAgentId: probe })
+    const report = overview([ofProbe(null), ofProbe('agent-1'), ofProbe('agent-2')], {
+      m: minutely(between(40, 45)),
+      'm|agent-1': minutely(between(41, 45)),
+      'm|agent-2': minutely(),
+    })
+    expect(report.events.map(event => event.probeAgentId)).toEqual([null, 'agent-1'])
+    expect(report.fewProbeSpells).toBe(0)
+    expect(report.slices[2]).toMatchObject({ watched: 1, down: 1 })
   })
 
   it('sums up each target over the period', () => {
