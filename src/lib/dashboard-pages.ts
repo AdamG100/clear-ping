@@ -8,6 +8,8 @@
  * left with the browser's back button.
  */
 
+import { isMonitorKind, type MonitorKind } from '@/lib/targets/kinds'
+
 /** The sections of Settings, in the order its menu lists them. */
 export const SETTINGS_SECTIONS = ['access', 'sign-in', 'keys', 'sso', 'accounts', 'privacy', 'probes', 'notifications', 'routing', 'activity', 'maintenance', 'assistant'] as const
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]
@@ -45,7 +47,7 @@ export type DashboardPage =
   | { kind: 'alert-edit'; id: string }
   | { kind: 'settings'; section: SettingsSection }
   /** A blank form for a new target, started in `group` or as a copy of the target `from`. */
-  | { kind: 'target-new'; group?: string; from?: string }
+  | { kind: 'target-new'; group?: string; from?: string; monitorKind?: MonitorKind }
   | { kind: 'target-edit'; id: string }
   /** What changed in each version, opened from the version badge. */
   | { kind: 'patch-notes' }
@@ -72,9 +74,10 @@ function decodeSegment(segment: string): string {
 /**
  * The page at an address, or null for the dashboard itself (a target or a group).
  *
- * All the monitors are /monitors. Adding one is /monitors/new, /monitors/new/in/<group> to start in a group
- * (the group's own path, so /monitors/new/in/Home/Network) and
- * /monitors/new/copy/<id> to duplicate one. Editing is /monitors/<id>/edit.
+ * All the monitors are /monitors. Adding one is /monitors/new, which asks what kind; /monitors/new/as/<kind> is
+ * the form for a kind (website, api, cron, ssl, domain, port, ping, dns, arp or game). Either can go on with
+ * /in/<group> to start in a group (the group's own path, so /monitors/new/in/Home/Network), and
+ * /monitors/new/copy/<id> duplicates one. Editing is /monitors/<id>/edit.
  * The same under /targets, which is what they were called, still reads.
  * Alerts are the same: /alerts/new, and /alerts/<id>/edit.
  */
@@ -91,8 +94,17 @@ export function pageFromPath(pathname: string): DashboardPage | null {
   if ((first === 'monitors' || first === 'targets') && second) {
     if (second === 'new') {
       if (rest.length === 0) return { kind: 'target-new' }
-      const [how, ...value] = rest
-      if (how === 'in' && value.length > 0) return { kind: 'target-new', group: value.map(decodeSegment).join('/') }
+      let [how, ...value] = rest
+      let monitorKind: MonitorKind | undefined
+      if (how === 'as') {
+        const name = value[0] === undefined ? undefined : decodeSegment(value[0])
+        if (!isMonitorKind(name)) return null
+        monitorKind = name
+        ;[how, ...value] = value.slice(1)
+        if (how === undefined) return { kind: 'target-new', monitorKind }
+      }
+      if (how === 'in' && value.length > 0) return { kind: 'target-new', group: value.map(decodeSegment).join('/'), ...(monitorKind ? { monitorKind } : {}) }
+      if (monitorKind) return null
       if (how === 'copy' && value.length === 1) return { kind: 'target-new', from: decodeSegment(value[0]) }
       return null
     }
@@ -140,11 +152,12 @@ export function pathOf(page: DashboardPage | null): string {
   if (page.kind === 'alert-edit') return `/alerts/${encodeURIComponent(page.id)}/edit`
   if (page.kind === 'target-new') {
     if (typeof page.from === 'string' && page.from) return `/monitors/new/copy/${encodeURIComponent(page.from)}`
+    const as = isMonitorKind(page.monitorKind) ? `/as/${page.monitorKind}` : ''
     // Only a group given as a path: anything else (a click event, say) is not one.
     if (typeof page.group === 'string' && page.group) {
-      return `/monitors/new/in/${page.group.split('/').map(encodeURIComponent).join('/')}`
+      return `/monitors/new${as}/in/${page.group.split('/').map(encodeURIComponent).join('/')}`
     }
-    return '/monitors/new'
+    return `/monitors/new${as}`
   }
   return `/${page.kind}`
 }

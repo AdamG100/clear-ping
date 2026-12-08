@@ -45,7 +45,8 @@ src/
 
 | Folder | Subject |
 |--------|---------|
-| `probes/` | Taking one reading: the probe of each kind (`ping.ts`, `arp.ts`, `tcp.ts`, `http.ts`, `dns.ts`, `game.ts`), what they share (`result.ts`, `config.ts`, `labels.ts`, `host.ts`, `resolve.ts`, `metrics.ts`, `log.ts`) and the dispatcher (`probe.ts`). A probe with helpers of its own gets a folder beside its file: `arp/`, `dns/`, `game/`. |
+| `probes/` | Taking one reading: the probe of each kind (`ping.ts`, `arp.ts`, `tcp.ts`, `http.ts`, `dns.ts`, `game.ts`, `ssl.ts`, `domain.ts`), what they share (`result.ts`, `config.ts`, `labels.ts`, `host.ts`, `resolve.ts`, `metrics.ts`, `log.ts`) and the dispatcher (`probe.ts`). A probe with helpers of its own gets a folder beside its file: `arp/`, `dns/`, `game/`, `domain/`, `http/`, `ssl/`. `ssl/` holds the certificate an SSL monitor judges (`certificate.ts`) and STARTTLS (`starttls.ts`), and `http/` the JSON checks of an API monitor (`json-check.ts`). |
+| `heartbeat/` | Cron jobs, which are waited for and not probed: when a run counts as missed (`timing.ts`, pure), the token each keeps (`store.ts`), taking a call to the monitor's URL (`ping.ts`) and slowing down whoever guesses (`limits.ts`). |
 | `networks/` | Who runs an address: the network that holds it and the exchange it is on (`lookup.ts`), for a monitor's page. |
 | `traceroute/` | Running (`run.ts`), reading (`parse.ts`), keeping (`store.ts`) and exporting (`export.ts`) traceroutes. |
 | `probe-agents/` | The dashboard's side of probe agents: the protocol both ends share (`protocol.ts`), talking to one (`client.ts`), keeping them (`store.ts`), and checking and installing one. |
@@ -61,7 +62,7 @@ src/
 | `privacy/` | Settings → Privacy (`settings.ts`, with what is in force held in memory in `current.ts`), hiding addresses (`mask.ts`, pure) and hiding them from AI assistants (`assistant.ts`). |
 | `docs/` | The guides at `/docs`: which there are and in what order (`guides.ts`), their headings and anchors (`outline.ts`, pure) and where a link in one goes (`links.ts`, pure). |
 | `navigation/` | Getting around, as pure logic: breadcrumbs from the page on show (`crumbs.ts`), fuzzy matching and what the quick switcher lists (`fuzzy.ts`, `switcher.ts`), the recent places (`recent.ts`), the shortcuts (`shortcuts.ts`) and the order of monitors (`monitor-order.ts`). |
-| `__fixtures__/` | Captured output that tests read: ping, arping, traceroute and DNS messages. |
+| `__fixtures__/` | Captured output that tests read: ping, arping, traceroute and DNS messages, what registries answered over RDAP, and the public halves of test certificates. |
 
 A few modules are about the app as a whole and sit directly in `lib/`:
 `init.ts`, `scheduler.ts`, `version.ts`, `time-zone.ts`, `dashboard-pages.ts`,

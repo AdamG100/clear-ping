@@ -19,6 +19,7 @@ import type {
 import { DEFAULT_LOCAL_PROBE_NAME, LOCAL_PROBE } from '@/types/probe-agent'
 import type { ResolverProbeChange } from '@/lib/targets/resolver-probes'
 import { probeIdsOf } from '@/lib/targets/probes'
+import { kindOfProbe } from '@/lib/targets/kinds'
 import { keepUnchanged } from '@/lib/keep-unchanged'
 import { probeSummaries } from '../targets/probe-checklist'
 import { COMPARE_PROBES, ProbeSwitch } from '../targets/probe-switch'
@@ -53,12 +54,15 @@ import { useToast } from '@/components/notifications'
 import { ErrorBoundary } from '@/components/error-boundary'
 import type { AlertResponse } from '../alerts/alerts-view'
 import { MaintenanceToast } from '../settings/maintenance-toast'
+import { KindPicker } from '../targets/kind-picker'
 import type { MonitorPreset } from '../targets/target-page'
 import { SetupAdvice } from './setup-advice'
 import { useDashboardPage } from './use-dashboard-page'
 import { useSignedIn } from './use-signed-in'
 import { ADMIN_ONLY_SETTINGS, DEFAULT_SETTINGS_SECTION, isSettingsSection, pathOf, SETTINGS_SECTION_LABELS, SETTINGS_SECTIONS, type DashboardPage } from '@/lib/dashboard-pages'
 import { ProbeDetailsPanel } from '../targets/probe-details'
+import { CronJobPanel } from '../targets/cron-job-panel'
+import { DomainNotice } from '../targets/domain-notice'
 import { agentDown, holdReason, type ProbeFromFilter } from '../targets/probed-from'
 import { TraceroutePanel } from '../targets/traceroute-panel'
 import { CopyAddress } from './copy-address'
@@ -1417,6 +1421,7 @@ export function Dashboard() {
       items.push({
         key: `monitor:${target.id}`,
         kind: 'monitor',
+        monitorKind: kindOfProbe(target.probeType, target.probeConfig),
         label: target.name,
         detail: targetAddressLabel(target),
         state: monitorState(target),
@@ -1754,18 +1759,27 @@ export function Dashboard() {
               ) : !isLoaded ? (
                 <PaneSkeleton />
               ) : targetPage.kind === 'target-new' ? (
+                !targetPage.monitorKind && !targetPage.from && !monitorPreset ? (
+                <KindPicker
+                  onChoose={monitorKind => goTo({ kind: 'target-new', monitorKind, group: targetPage.group })}
+                  onClose={closeTargetPage}
+                />
+                ) : (
                 <AddTargetPage
                   availableGroups={availableGroups}
                   probeAgents={probeAgents}
                   localProbeName={localProbeName}
                   group={targetPage.group ?? ''}
                   template={targetPage.from ? targets.find(target => target.id === targetPage.from) ?? null : null}
-                  preset={targetPage.from || targetPage.group ? null : monitorPreset}
+                  monitorKind={targetPage.monitorKind}
+                  onChangeKind={() => goTo({ kind: 'target-new', group: targetPage.group })}
+                  preset={targetPage.from || targetPage.group || targetPage.monitorKind ? null : monitorPreset}
                   onAddTarget={copy =>
                     handleAddTarget(targetPage.from ? targets.find(target => target.id === targetPage.from) ?? null : null, copy)
                   }
                   onClose={closeTargetPage}
                 />
+                )
               ) : (
                 <EditTargetPage
                   target={targets.find(target => target.id === targetPage.id) ?? null}
@@ -1864,10 +1878,15 @@ export function Dashboard() {
                 <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
                   {/* Each with a way to copy it. The domain or IP alone, not
                       the URL or port the label may wrap it in. */}
+                  {selectedTarget.probeType === 'heartbeat' ? (
+                    // A cron job has no address: its host is only a name to file it under.
+                    <span className="text-muted-foreground">{targetAddressLabel(selectedTarget)}</span>
+                  ) : (
                   <span className="flex min-w-0 items-center gap-0.5">
                     <span className="break-all font-mono text-muted-foreground"><Masked text value={targetAddressLabel(selectedTarget)} /></span>
                     <CopyAddress value={selectedTarget.host} />
                   </span>
+                  )}
                   {/* Where a domain pointed on its last probe: the address the
                       readings below were actually taken against. */}
                   {selectedTarget.resolvedAddress && (
@@ -1880,11 +1899,13 @@ export function Dashboard() {
                       <CopyAddress value={selectedTarget.resolvedAddress} />
                     </span>
                   )}
-                  <Badge size="sm">{methodLabel}</Badge>
+                  {selectedTarget.probeType !== 'heartbeat' && <Badge size="sm">{methodLabel}</Badge>}
                   {(addressFamily || dualStack) && <Badge size="sm">{dualStack ? 'IPv4 + IPv6' : `IPv${addressFamily}`}</Badge>}
                   {selectedTarget.status === 'paused' && <Badge size="sm" tone="warning">Paused</Badge>}
                 </p>
                 {/* Who runs the address the readings on screen were taken against. */}
+                {/* Nothing to look up for a cron job, which has no address, or a domain's registration. */}
+                {selectedTarget.probeType !== 'heartbeat' && selectedTarget.probeType !== 'domainExpiry' && (
                 <div className="mt-1.5">
                   <NetworkLine
                     targetId={selectedTarget.id}
@@ -1893,6 +1914,7 @@ export function Dashboard() {
                     refreshKey={selectedTarget.resolvedAddress ?? ''}
                   />
                 </div>
+                )}
                 {/* Said only once there is somewhere else it could be from. */}
                 {probeAgents.length > 0 && (
                   <ProbeChips
@@ -1903,7 +1925,7 @@ export function Dashboard() {
               </div>
               <div className={PANE_ACTIONS}>
                 <TimeRangeSelector value={timeRange} onChange={handleTimeRangeChange} busy={pending} />
-                {!readOnly && (
+                {!readOnly && selectedTarget.probeType !== 'heartbeat' && (
                   <span className={PANE_ACTION}>
                     <Button variant="secondary" size="sm" className="w-full" onClick={handleProbe} loading={probing}>
                       Measure now
@@ -1912,6 +1934,9 @@ export function Dashboard() {
                 )}
               </div>
             </header>
+
+            {/* Setting up a cron job is the first thing to do, so its URL comes before the charts. */}
+            {selectedTarget.probeType === 'heartbeat' && !readOnly && <CronJobPanel key={selectedTarget.id} target={selectedTarget} />}
 
             {selectedOnHold && selectedTarget.status !== 'paused' && (
               <Alert tone="warning" title="No readings are being taken">
@@ -2131,8 +2156,8 @@ export function Dashboard() {
                 />
               )}
 
-              {/* Only when there is loss to find the cause of. */}
-              {!showSpinner && statistics && statistics.lossyProbes + statistics.failedProbes > 0 && !selectedTarget.neverAnswered && (
+              {/* Only when there is loss to find the cause of: a missed call or a registration is not packets lost on a path. */}
+              {!showSpinner && statistics && statistics.lossyProbes + statistics.failedProbes > 0 && !selectedTarget.neverAnswered && selectedTarget.probeType !== 'heartbeat' && selectedTarget.probeType !== 'domainExpiry' && (
                 <LossBreakdown
                   targetId={selectedTarget.id}
                   zoom={zoom}
@@ -2143,6 +2168,8 @@ export function Dashboard() {
                   vocabulary={vocabulary}
                 />
               )}
+
+              {selectedTarget.probeType === 'domainExpiry' && <DomainNotice key={selectedTarget.id} target={selectedTarget} />}
 
               <ProbeDetailsPanel
                 probeType={selectedTarget.probeType}
@@ -2247,7 +2274,8 @@ export function Dashboard() {
               )}
               </ViewSwap>
 
-                {/* Where the loss breakdown's "Trace the route" goes. */}
+                {/* Where the loss breakdown's "Trace the route" goes. A cron job has no address to trace, nor does a registration. */}
+                {selectedTarget.probeType !== 'heartbeat' && selectedTarget.probeType !== 'domainExpiry' && (
                 <div id="route" className="scroll-mt-4">
                   <ErrorBoundary label="Route">
                     <TraceroutePanel
@@ -2263,6 +2291,7 @@ export function Dashboard() {
                     />
                   </ErrorBoundary>
                 </div>
+                )}
 
                 <TargetAlerts
                   alerts={alerts}

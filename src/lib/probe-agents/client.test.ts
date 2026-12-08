@@ -17,7 +17,7 @@ import { createProbeAgentServer, type ProbeAgentWork } from '../../../probe-agen
 const dbFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'clearping-agents-')), 'test.db')
 process.env.CLEARPING_DB_PATH = dbFile
 
-const { initDatabase, closeDatabase, createTarget, getDatabase } = await import('../db/database')
+const { initDatabase, closeDatabase, createTarget, getDatabase, getHeaderSecrets, getTargetById, updateTarget } = await import('../db/database')
 const agents = await import('./store')
 const { checkProbeAgent, connectProbeAgent, ProbeAgentUnavailableError, runProbes } = await import('./client')
 const { listActivity } = await import('../security/settings-store')
@@ -198,6 +198,113 @@ describe('taking readings through a probe agent', () => {
     const gameQuery = 'hologram' as GameQuery
     await expect(runProbes({ id: 'target-echo', host: '192.0.2.1', probeType: 'game', ipVersion: 'auto', probeConfig: { port: 7770, gameQuery }, probeAgentId: probeAgent.id }))
       .rejects.toThrow(/too old for this kind of monitor/)
+  })
+
+  it('says in its readings that a probe agent is too old for an API monitor, rather than leaving the settings out', async () => {
+    const { probeAgent, token } = await newAgent('Version 1', 1)
+    const running = await startAgent(token)
+    await agents.updateProbeAgent(probeAgent.id, { port: running.port })
+    await connectProbeAgent(probeAgent.id)
+    // What one from before API monitors told the dashboard.
+    const database = await getDatabase()
+    await new Promise<void>((resolve, reject) =>
+      database.run('UPDATE probe_agents SET protocol = 1 WHERE id = ?', [probeAgent.id], error => (error ? reject(error) : resolve()))
+    )
+
+    vi.mocked(work.probe).mockClear()
+    const api = { id: 'old-api', host: 'api.example.com', probeType: 'http' as const, ipVersion: 'auto' as const, probeAgentId: probeAgent.id }
+    const [reading] = await runProbes({ ...api, probeConfig: { method: 'POST', jsonChecks: [{ path: 'ok', operator: 'exists' }] } })
+    expect(reading).toMatchObject({ success: false, targetId: 'old-api', probe: probeAgent.id })
+    expect(reading.errorMessage).toBe("Probe agent Version 1 is too old for this monitor's settings. Update the probe agent")
+    expect(work.probe).not.toHaveBeenCalled()
+
+    // A web page is what it always did, and is still asked.
+    const [page] = await runProbes({ ...api, probeConfig: { scheme: 'https', path: '/' } })
+    expect(page.success).toBe(true)
+    expect(work.probe).toHaveBeenCalledTimes(1)
+  })
+
+  it('says in its readings that a probe agent from before SSL certificate monitors is too old for one', async () => {
+    const { probeAgent, token } = await newAgent('Version 2 old', 1)
+    const running = await startAgent(token)
+    await agents.updateProbeAgent(probeAgent.id, { port: running.port })
+    await connectProbeAgent(probeAgent.id)
+    const database = await getDatabase()
+    await new Promise<void>((resolve, reject) =>
+      database.run('UPDATE probe_agents SET protocol = 2 WHERE id = ?', [probeAgent.id], error => (error ? reject(error) : resolve()))
+    )
+
+    vi.mocked(work.probe).mockClear()
+    const [reading] = await runProbes({ id: 'old-ssl', host: 'example.com', probeType: 'ssl', ipVersion: 'auto', probeConfig: { port: 443 }, probeAgentId: probeAgent.id })
+    expect(reading).toMatchObject({ success: false, targetId: 'old-ssl', errorMessage: 'Probe agent Version 2 old is too old for SSL certificate monitors. Update the probe agent' })
+    expect(work.probe).not.toHaveBeenCalled()
+  })
+
+  it("sends the values of a monitor's headers to its probe agent, and keeps them out of what is stored", async () => {
+    const { probeAgent, token } = await newAgent('Version 2', 1)
+    const running = await startAgent(token)
+    await agents.updateProbeAgent(probeAgent.id, { port: running.port })
+    await connectProbeAgent(probeAgent.id)
+
+    const created = await createTarget({
+      id: 'secret-api', name: 'API', host: 'api.example.com', probeType: 'http', interval: 60, status: 'active', probeAgentId: probeAgent.id,
+      probeConfig: { method: 'POST', headers: [{ name: 'Authorization', value: 'Bearer s3cret' }] },
+    })
+    expect(JSON.stringify(created)).not.toContain('s3cret')
+    expect(JSON.stringify(await getTargetById('secret-api'))).not.toContain('s3cret')
+
+    vi.mocked(work.probe).mockClear()
+    await runProbes(created)
+    const sent = vi.mocked(work.probe).mock.calls[0][0]
+    expect(sent.probeConfig?.headers).toEqual([{ name: 'Authorization', value: 'Bearer s3cret' }])
+    expect(sent.probeConfig?.method).toBe('POST')
+  })
+
+  it('says a header has no value rather than sending it empty', async () => {
+    const created = await createTarget({
+      id: 'no-value', name: 'Imported', host: 'api.example.com', probeType: 'http', interval: 60, status: 'active',
+      probeConfig: { headers: [{ name: 'X-Api-Key' }] },
+    })
+    const [reading] = await runProbes(created)
+    expect(reading).toMatchObject({ success: false, errorMessage: 'The header X-Api-Key has no value. Edit the monitor and enter it' })
+  })
+
+  it("keeps a header's value when the monitor is saved without it, and drops it with the header", async () => {
+    const created = await createTarget({
+      id: 'edited', name: 'Edited', host: 'api.example.com', probeType: 'http', interval: 60, status: 'active',
+      probeConfig: { headers: [{ name: 'X-One', value: 'one' }, { name: 'X-Two', value: 'two' }] },
+    })
+    await updateTarget(created.id, { probeConfig: { headers: [{ name: 'X-One' }, { name: 'X-Three', value: 'three' }] } })
+    expect([...(await getHeaderSecrets(created.id))].sort()).toEqual([['x-one', 'one'], ['x-three', 'three']])
+    await updateTarget(created.id, { probeConfig: { scheme: 'https' } })
+    expect((await getHeaderSecrets(created.id)).size).toBe(0)
+  })
+
+  it('does not send stored header values to a new address unless they are given again', async () => {
+    const headers = [{ name: 'Authorization' }]
+    const created = await createTarget({
+      id: 'moved', name: 'Moved', host: 'api.example.com', probeType: 'http', interval: 60, status: 'active',
+      probeConfig: { scheme: 'https', headers: [{ name: 'Authorization', value: 'Bearer s3cret' }] },
+    })
+
+    // Saved again as it was: the value stays.
+    await updateTarget(created.id, { host: 'api.example.com', probeConfig: { scheme: 'https', headers } })
+    expect((await getHeaderSecrets(created.id)).size).toBe(1)
+
+    // A plain-HTTP or other-port version of the same host is somewhere else.
+    await updateTarget(created.id, { probeConfig: { scheme: 'http', headers } })
+    expect((await getHeaderSecrets(created.id)).size).toBe(0)
+
+    await updateTarget(created.id, { probeConfig: { scheme: 'https', headers: [{ name: 'Authorization', value: 'Bearer s3cret' }] } })
+    await updateTarget(created.id, { host: 'collector.example.net', probeConfig: { scheme: 'https', headers } })
+    expect((await getHeaderSecrets(created.id)).size).toBe(0)
+
+    // Given again with the new address: kept.
+    await updateTarget(created.id, { host: 'api.example.org', probeConfig: { scheme: 'https', headers: [{ name: 'Authorization', value: 'Bearer new' }] } })
+    expect([...(await getHeaderSecrets(created.id))]).toEqual([['authorization', 'Bearer new']])
+
+    await updateTarget(created.id, { host: 'collector.example.net' })
+    expect((await getHeaderSecrets(created.id)).size).toBe(0)
   })
 
   it('stamps them with the dashboard’s clock and the target they are for', async () => {

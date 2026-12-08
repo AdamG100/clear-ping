@@ -451,7 +451,7 @@ jobs:
             exit 1
           fi
 
-          if ! curl -fsSk -H "Authorization: Bearer $token" https://localhost:7380/v1/info | jq -e --arg v "$VERSION" '.version == $v and .protocol == 1 and .tools.ping and .tools.traceroute'; then
+          if ! curl -fsSk -H "Authorization: Bearer $token" https://localhost:7380/v1/info | jq -e --arg v "$VERSION" '.version == $v and .protocol >= 1 and .tools.ping and .tools.traceroute'; then
             echo "::error::The probe agent does not report version $VERSION with ping and traceroute"
             exit 1
           fi

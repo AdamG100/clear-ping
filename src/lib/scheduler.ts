@@ -21,6 +21,10 @@ import { randomUUID } from 'crypto';
 import { cleanOldAlertEvents } from './alerts/history';
 import { asksForTrace, evaluateAlerts, getAlerts, shouldTraceOnAlert } from './alerts/store';
 import { flushAlerts, queueAlert } from './alerts/outbox';
+import { graceOf, missedMessage, missIsDue, periodOf } from './heartbeat/timing';
+import { isNotRecorded } from './probes/domain';
+import { heartbeatStates, noteMissedRun } from './heartbeat/store';
+import { failedProbe } from './probes/result';
 import { cleanOldTraceroutes, ensureTracerouteSchema, lastAlertTraceAt, traceAndStore, trimAlertTraces } from './traceroute/store';
 
 /**
@@ -36,6 +40,9 @@ const PROBE_CONCURRENCY = 8;
  * handed every target at once either.
  */
 const AGENT_CONCURRENCY = 4;
+
+/** How often cron job monitors are looked at for a run that did not happen. Their own pings are taken as they arrive. */
+const HEARTBEAT_CHECK_INTERVAL_MS = 15_000;
 
 /** How often each probe agent is asked how it is, whether or not it has targets due. */
 const AGENT_CHECK_INTERVAL_MS = 60_000;
@@ -154,6 +161,12 @@ interface ScheduledTarget {
   hasAnswered?: boolean;
   /** Waiting in its lane or being probed: either way, not to be handed over again. */
   isProbing: boolean;
+  /**
+   * A cron job: when it began to be waited for, which is when it was loaded
+   * here (the dashboard starting, or the monitor made or resumed). A job is
+   * not held to a run that came due while nothing was watching.
+   */
+  armedAt?: number;
 }
 
 class ProbeScheduler {
@@ -163,6 +176,8 @@ class ProbeScheduler {
   private retentionIntervalId: NodeJS.Timeout | null = null;
   private agentCheckIntervalId: NodeJS.Timeout | null = null;
   private agentCheckInFlight: boolean = false;
+  private heartbeatCheckIntervalId: NodeJS.Timeout | null = null;
+  private heartbeatCheckInFlight: boolean = false;
   private retentionDays: number = Number(process.env.CLEARPING_RETENTION_DAYS ?? 90);
   private isRunning: boolean = false;
   // Pings and the rest are worked through side by side, a few at a time
@@ -216,6 +231,12 @@ class ProbeScheduler {
       void this.checkProbeAgents();
     }, AGENT_CHECK_INTERVAL_MS);
 
+    // Cron jobs report in by themselves; what is looked for here is the run
+    // that never came.
+    this.heartbeatCheckIntervalId = setInterval(() => {
+      void this.checkHeartbeats();
+    }, HEARTBEAT_CHECK_INTERVAL_MS);
+
     console.log('[Scheduler] Probe scheduler started successfully');
   }
 
@@ -240,6 +261,10 @@ class ProbeScheduler {
     if (this.agentCheckIntervalId) {
       clearInterval(this.agentCheckIntervalId);
       this.agentCheckIntervalId = null;
+    }
+    if (this.heartbeatCheckIntervalId) {
+      clearInterval(this.heartbeatCheckIntervalId);
+      this.heartbeatCheckIntervalId = null;
     }
     this.isRunning = false;
     console.log('[Scheduler] Probe scheduler stopped');
@@ -295,6 +320,7 @@ class ProbeScheduler {
               ...settings,
               lastProbeTime: lastProbeTimes.get(key) ?? 0,
               isProbing: false,
+              ...(target.probeType === 'heartbeat' ? { armedAt: Date.now() } : {}),
             });
           }
         }
@@ -327,12 +353,66 @@ class ProbeScheduler {
   queueDueTargets(now: number = Date.now()): void {
     for (const [key, target] of this.scheduledTargets) {
       if (target.isProbing) continue;
+      // A cron job is not asked: it reports in, and is looked at for what is overdue.
+      if (target.probeType === 'heartbeat') continue;
       if (!isDue(now, target.lastProbeTime, target.intervalMs, target.phase)) continue;
 
       // Claimed now, so the next look does not hand it over a second time
       // while it waits.
       target.isProbing = true;
       this.laneFor(target).add(() => this.probeTarget(key));
+    }
+  }
+
+  /**
+   * A cron job reported in (or said it failed): a reading, kept and alerted on
+   * like any other. Nothing is recorded for a monitor that is paused, or not
+   * known here yet and not found when the targets are read again.
+   */
+  async recordHeartbeat(targetId: string, result: ProbeResult): Promise<boolean> {
+    let pair = this.pairsOf(targetId, LOCAL_PROBE)[0];
+    if (!pair) {
+      await this.loadTargets();
+      pair = this.pairsOf(targetId, LOCAL_PROBE)[0];
+    }
+    if (!pair) return false;
+    pair.lastProbeTime = Math.max(pair.lastProbeTime, result.timestamp.getTime());
+    await this.recordResults(pair, [{ ...result, probe: LOCAL_PROBE }]);
+    return true;
+  }
+
+  /** Note a run that did not come for each cron job overdue. One pass at a time. */
+  async checkHeartbeats(now: number = Date.now()): Promise<void> {
+    if (this.heartbeatCheckInFlight) return;
+    this.heartbeatCheckInFlight = true;
+    try {
+      const jobs = [...this.scheduledTargets.values()].filter(target => target.probeType === 'heartbeat' && target.probe === LOCAL_PROBE);
+      if (jobs.length === 0) return;
+      const states = await heartbeatStates();
+      for (const job of jobs) {
+        const state = states.get(job.id);
+        const lastPing = state?.lastPingAt ?? null;
+        const clock = {
+          now,
+          heardAt: Math.max(lastPing ?? 0, job.armedAt ?? 0),
+          missedAt: state?.lastMissAt ?? null,
+          period: periodOf(job.probeConfig),
+          grace: graceOf(job.probeConfig),
+        };
+        if (!missIsDue(clock)) continue;
+        // Claimed first, so a slow write is not noted a second time by the next look.
+        await noteMissedRun(job.id, now);
+        const result: ProbeResult = {
+          ...failedProbe(job.id, new Date(now), missedMessage(clock, lastPing !== null && lastPing >= (job.armedAt ?? 0))),
+          details: { heartbeat: { event: 'missed' } },
+        };
+        job.lastProbeTime = Math.max(job.lastProbeTime, now);
+        await this.recordResults(job, [{ ...result, probe: LOCAL_PROBE }]);
+      }
+    } catch (error) {
+      console.error('[Scheduler] Cron job check failed:', error);
+    } finally {
+      this.heartbeatCheckInFlight = false;
     }
   }
 
@@ -372,6 +452,12 @@ class ProbeScheduler {
     target: ScheduledTarget,
     results: ProbeResult[]
   ): Promise<void> {
+    // What a lookup could not find out (a domain whose registry has no RDAP service, or one that did
+    // not answer) is not a reading: nothing is kept and nothing is alerted on, but it was tried.
+    if (results.every(isNotRecorded)) {
+      await recordPairRound(target.id, target.probe, target.lastProbeTime, [], { updatedAt: Date.now(), address: null });
+      return;
+    }
     const round = worstOf(results);
 
     try {
@@ -538,7 +624,8 @@ class ProbeScheduler {
    * all of them.
    */
   async forceProbe(targetId: string, probe?: ProbeId): Promise<void> {
-    const pairs = this.pairsOf(targetId, probe);
+    // A cron job is not measured: it is waited for.
+    const pairs = this.pairsOf(targetId, probe).filter(pair => pair.probeType !== 'heartbeat');
     if (pairs.length === 0) {
       console.warn(`[Scheduler] Target ${targetId} not found in scheduler`);
       return;

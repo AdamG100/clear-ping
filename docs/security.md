@@ -68,6 +68,30 @@ reaches it. These close what that leaves:
 - **Pages cannot be framed by other sites,** and run only the scripts ClearPing
   wrote for them. Over HTTPS, browsers are told to keep using it.
 
+## Cron job URLs
+
+A cron job monitor (see [monitors.md](monitors.md#cron-jobs)) has a URL that a
+job calls from wherever it runs, with no account and no key. It is the one
+address ClearPing answers without sign-in apart from the ones above, and only
+exactly `/api/heartbeat/<token>`, `…/<token>/start` and `…/<token>/fail`: nothing
+else under `/api/heartbeat` is open.
+
+- The token is 256 random bits. It is a secret like a probe agent's pairing
+  token and has nothing to do with sign-in or Better Auth. It is found by its
+  hash and compared in constant time.
+- Every wrong request, a token that does not exist, one of the wrong shape or
+  one that belongs to a monitor that is not a cron job, is answered with the same
+  404 `Not found`, so the answer cannot be used to learn which tokens exist.
+- Guessing is slowed: 30 wrong tokens a minute from one address, then 429.
+  Without `CLEARPING_TRUST_PROXY` ([reverse-proxy.md](reverse-proxy.md)) every
+  caller is one address, so the 30 are shared; a right token is never held back
+  by them. One monitor takes 60 calls a minute, so a leaked URL cannot be used
+  to fill the readings.
+- Whoever may change the monitor sees the URL, and makes a new one
+  (`GET` and `POST /api/targets/:id/heartbeat`). It is never in an export, a
+  share link, an assistant's answer or the activity record. A new URL is
+  recorded as a change, without the URL.
+
 ## Roles
 
 ![Settings, Accounts: an admin, an editor and two viewers](screenshots/accounts.jpg)
@@ -121,7 +145,7 @@ With **Require sign-in** on:
 
 - The MCP address needs a key too: an open MCP address would hand out what
   sign-in protects.
-- Left open: `/login` and `/api/auth/*`, `/api/health` (for the container's
+- Left open: `/login` and `/api/auth/*`, `/api/heartbeat/<token>` (see [Cron job URLs](#cron-job-urls)), `/api/health` (for the container's
   health check; it says nothing about what is monitored), `/api/mcp/info`, and
   the icons, manifest and offline page the sign-in page needs.
 

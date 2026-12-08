@@ -140,7 +140,7 @@ export function RuleOptionsPanel({
   const several = probes.length > 1
   const unit = options.byMinutes ? ' minutes' : ' readings'
   const metrics = Object.keys(ALERT_METRIC_LABELS) as AlertMetric[]
-  const clearable = firstMetric !== 'unreachable' && firstMetric !== 'certExpiry'
+  const clearable = firstMetric !== 'unreachable' && firstMetric !== 'certExpiry' && firstMetric !== 'domainExpiry'
 
   const conditionsPanel = (
     <div className="space-y-4 text-foreground">
@@ -315,4 +315,4 @@ export function RuleOptionsPanel({
   )
 }
 
-const DEFAULTS: Record<AlertMetric, string> = { packetLoss: '5', latency: '200', jitter: '50', unreachable: '0', certExpiry: '14' }
+const DEFAULTS: Record<AlertMetric, string> = { packetLoss: '5', latency: '200', jitter: '50', unreachable: '0', certExpiry: '14', domainExpiry: '30' }

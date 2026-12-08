@@ -1,17 +1,21 @@
 # Monitors
 
 A **monitor** is one thing ClearPing measures: an address, a web page, a game
-server, a DNS lookup or a port. Every monitor has a name, a way of checking it,
+server, a DNS lookup or a port, or waits for: a cron job. Every monitor has a name, a way of checking it,
 an interval, and a group on the Monitors page. It is measured from one probe, or from
 several (the local probe and any [probe agents](probe-agents.md)). What each
 kind of check measures is in [automatic-probing.md](automatic-probing.md).
 
 ## Adding one
 
-![The add monitor page, in numbered sections](screenshots/add-target.jpg)
-
-**Create monitor** (top right of **Monitors** in the sidebar) opens the add monitor page. Its sections are
-numbered in the order the questions come up:
+**Create monitor** (top right of **Monitors** in the sidebar, or in the quick switcher) first asks what you
+want to monitor, with a card for each kind: **Website**, **API**, **Cron job**,
+**SSL certificate**, **Domain expiry**, **Port**, **Ping**, **DNS**, **ARP** and
+**Game server**. Each card has the same icon in the Monitors list and the quick
+switcher. Choosing one opens the add monitor page with that kind already set and
+shown as one line with a **Change** link back to the cards, so pasting an address
+does not change it. A cron job has no address: the page gives it a URL to call. Duplicating a monitor goes straight to the form. The page's
+sections are numbered in the order the questions come up:
 
 1. **Address.** A hostname, an IP address, `host:port` or a whole URL. The
    address is all it needs: a URL becomes a web page check, `host:port` a TCP
@@ -19,7 +23,7 @@ numbered in the order the questions come up:
    check's settings.
 2. **Name.** Optional. Left blank, it is called by its address.
 3. **Check**: Ping, ARP, TCP port, Web page (HTTP or HTTPS), DNS
-   lookup or Game server, with the settings of that kind, and how often to
+   lookup, Game server, SSL certificate, Domain expiry or Cron job, with the settings of that kind, and how often to
    measure it (every 30 seconds up to every hour; 5 minutes unless you change
    it).
 4. **Probes**: the probes that measure it. The first one ticked is its
@@ -34,6 +38,132 @@ probe is not added twice.
 in from that one, for a monitor that differs only in its address or its
 settings.
 
+## API monitors
+
+A web page monitor can be made as an **API**: choose **API** under **Made as**
+in the Check section. It requests the address as a web page does, and also:
+
+- **Method**: GET, POST, PUT, PATCH, DELETE or HEAD. A request that changes
+  something (anything but GET or HEAD) is sent once a probe, not three times, so
+  a POST every few minutes makes one record, not three.
+- **Headers**: a name and a value each. Values can be secrets (`Authorization`,
+  an API key), so they are kept where nothing can read them back: the page,
+  the API, a share link, the export file, the logs and the assistant tools all
+  show a header's name and never its value. In the edit form a header that has
+  a value says so, and **leave blank to keep** it; typing one replaces it.
+  A monitor imported from a file or share link has its headers' names without
+  values, and its readings say which one to enter.
+- **Body** and its content type (JSON, form fields, plain text or XML), for
+  methods that have one. Unlike a header, the body is shown and shared with the
+  monitor, so put credentials in a header.
+- **JSON checks**: a path into the answer (`data.items[0].status`), an operator
+  (equals, does not equal, contains, exists, is less than, is greater than) and
+  a value. Every check has to hold. A reading that fails says which did not:
+  `JSON check failed: data.status is "error", expected "ok"`. The status and
+  keyword checks still apply.
+
+An API monitor runs from probe agents as well, which need to be updated first:
+one from before API monitors says so in the readings (*Probe agent … is too old
+for this monitor's settings*) rather than leaving the settings out. ClearPing
+does not make requests to link-local addresses, where cloud providers keep the
+service that hands out the machine's credentials.
+
+## SSL certificates
+
+An **SSL certificate** monitor connects to a host and port (443 unless you say),
+finishes the TLS handshake and checks the certificate the server presents. It
+sends no request, so it says nothing of the service behind the port: only
+whether a visitor would trust what it presents, and for how much longer.
+
+- It is **up** while the certificate is valid for the name you gave, from an
+  issuer ClearPing trusts, and inside its dates. It is **down**, with the
+  reason, when it is expired (and since when), not yet valid, self-signed, from
+  an issuer that is not trusted (or whose intermediate certificate the server
+  did not send), or valid for other names (it says which).
+- Each reading keeps the days left, the issuer, whom it was issued to, the names
+  it is valid for and the TLS version. The monitor's page shows them, and the
+  **Certificate expires in** [alert](alerting.md) uses the days left, so it can
+  warn weeks before the certificate runs out.
+- The time is the handshake. A name is asked for by name, so a server holding
+  several certificates answers with the right one.
+- **TLS starts**: for a mail server that begins in the clear and is then asked to
+  secure the connection, pick SMTP, IMAP or POP3 (usually ports 587, 143 and 110;
+  the port is filled in for you). Ports that are secure from the first byte
+  (443, 465, 993, 995) need nothing.
+- Trust is the list of authorities that comes with Node.js, not the one of the
+  machine, so a private authority's certificates are reported as not trusted. A
+  probe agent needs to be updated to measure one (it says so in the readings
+  otherwise). Nothing is sent to a link-local address.
+
+## Domain expiry
+
+A **domain expiry** monitor asks the registry of a domain whether it is
+registered and until when, so a domain is not lost to a renewal nobody made.
+Give it the domain itself, such as `example.com`.
+
+- It asks over RDAP, the successor of WHOIS, at the server IANA lists for the
+  domain's ending (IANA's list is kept for a day). A name below a domain
+  (`www.example.com`) is looked up under the domain above it that is
+  registered, and the reading says which.
+- It is **up** while the domain is registered and has not run out, and **down**,
+  with the reason, when no registration is found or it has expired. The days
+  left and the registrar are kept in each reading and shown on the monitor's
+  page, and the **Domain expires in** [alert](alerting.md) warns before it
+  happens. Some registries do not say when a domain expires: it is then up,
+  and the alert has nothing to judge.
+- It is looked up **twice a day**, whatever the monitor's interval. There is no
+  interval to choose, because a registration does not change faster, and
+  registries throttle those who ask often. It has no probe to choose either: it
+  is asked from the dashboard, never from a probe agent.
+- A top-level domain whose registry has no RDAP service (many country
+  domains) **can't be looked up**. That is shown on its page, it stays grey
+  with no readings, and nothing alerts: it is not the same as down. A lookup
+  that failed because a registry or IANA could not be reached is not kept as a
+  reading either, and is tried again at the next one.
+- Nothing is sent to a registry beyond the name of the domain. Requests go
+  only to https servers with a name on the internet, which is also checked for
+  what the name resolves to, for the servers IANA's list names and for any
+  redirect they send.
+
+## Cron jobs
+
+A **cron job** monitor turns the check round: it does not measure anything.
+The job calls a URL of its own each time it runs, and ClearPing watches for
+the call. Choose **Cron job** as the check; it has no address and no probe,
+only how often the job runs and how late it may be (**Allow it to be late
+by**, five minutes unless you change it).
+
+Once it is saved, its page shows the URL, with buttons to copy it or a `curl`
+command, and a crontab line to start from. Only someone who may change the
+monitor sees it, so a viewer, a read-only key or someone not signed in does
+not:
+
+```bash
+0 * * * * /path/to/job.sh && curl -fsS -m 10 --retry 3 https://ping.example.com/api/heartbeat/hb_… > /dev/null
+```
+
+- `GET` or `POST` to the URL says the job ran. Add `/start` before the job
+  and the run is timed, so its length is the reading's latency; add `/fail` to
+  say it went wrong, which is a down reading at once.
+- When no call has come for the period plus the grace time, the run counts as
+  missed and a **down** reading is made, with how long it has been quiet. It is
+  noted again every period (at least a minute, at most an hour) until the job
+  calls, so alerts, uptime and the Overview treat it like any other monitor
+  that is down. A call after that makes it up again.
+- A new monitor, a resumed one, and ClearPing starting up each begin waiting
+  from that moment, so a job is never blamed for the time ClearPing was not
+  watching.
+- The readings have no latency, and show it as a dash, unless the job says when
+  it starts.
+- **Make a new URL** on the page replaces the URL, and the old one stops
+  working at once. The URL is not part of an export, a share link or what an
+  assistant is told; an imported cron job gets a new one.
+
+The address of a cron job is open to the world, with the URL itself as the key.
+Those who try other URLs are told only "Not found", whatever they tried, and
+too many tries from one address, or too many calls for one monitor, are told to
+wait. See [security.md](security.md#cron-job-urls).
+
 ## A monitor's page
 
 ![A monitor's page: median, loss and jitter, with the latency spread underneath](screenshots/target.jpg)
@@ -44,7 +174,8 @@ Click a monitor on the Monitors page to open it.
   7, 30 or 90 days. Drag across a chart to zoom in on part of it.
 - **Measure now** takes a reading straight away, from the probe in view (or
   from every probe while they are being compared), without waiting for the
-  interval.
+  interval. A cron job has no button, as it is heard and not measured, and a
+  domain is looked up at most once a minute.
 - **The cards**: median latency, packet loss and jitter over the period, and
   how long ago the last reading was.
 - **The chart**: each reading's median as a line, with the spread of its

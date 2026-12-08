@@ -7,6 +7,7 @@ import { SearchResults } from '@/components/search-results'
 import { arrangeSwitcher, flatten, stepThrough, type SwitcherItem } from '@/lib/navigation/switcher'
 import { cn } from '@/lib/utils'
 import { useMask } from '../privacy/use-privacy'
+import { KIND_ICON } from '../monitors/kind-icon'
 import { Kbd } from './modifier-key'
 import { readRecent } from './recent-places'
 
@@ -153,6 +154,10 @@ function Switcher({ items, onChoose }: { items: SwitcherItem[]; onChoose: (item:
                     {item.state && (
                       <span className={cn('size-2 shrink-0 rounded-full', STATE_DOT[item.state])} role="img" aria-label={STATE_WORD[item.state]} />
                     )}
+                    {item.monitorKind && (() => {
+                      const Icon = KIND_ICON[item.monitorKind]
+                      return <Icon size={14} strokeWidth={1.75} aria-hidden className="shrink-0 text-muted-foreground" />
+                    })()}
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-foreground">{item.kind === 'monitor' ? mask.text(item.label) : item.label}</span>
                       {(item.detail || item.off) && (

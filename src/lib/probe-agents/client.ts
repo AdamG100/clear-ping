@@ -5,12 +5,18 @@ import tls from 'tls';
 import type { ProbeIpVersion, ProbeResult, Target, Traceroute } from '@/types/probe';
 import { LOCAL_PROBE, type ProbeAgentExposure, type ProbeAgentState, type ProbeId } from '@/types/probe-agent';
 import { executeProbes, type ProbeTarget } from '../probes/probe';
+import { probeRuns } from '../probes/host';
+import { failedProbe } from '../probes/result';
+import { getHeaderSecrets } from '../db/database';
+import { withSecrets } from '../targets/secrets';
 import { configForProbe } from '../targets/resolver-probes';
 import { primaryProbeOf } from '../targets/probes';
 import { exposureOfAddress, isTailnetAddress } from './exposure';
 import {
+  MIN_PROBE_AGENT_PROTOCOL,
   PROBE_AGENT_PROTOCOL,
   isProbeAgentInfo,
+  protocolNeededBy,
   reviveResults,
   reviveTrace,
   type ProbeAgentInfo,
@@ -302,10 +308,12 @@ async function noting<T>(agent: ProbeAgentConnection, work: () => Promise<T>): P
 async function info(agent: ProbeAgentConnection): Promise<ProbeAgentInfo> {
   const body = await call(agent, 'GET', '/v1/info', undefined, INFO_TIMEOUT_MS);
   if (!isProbeAgentInfo(body)) throw new ProbeAgentUnavailableError(agent.name, 'It did not answer as a ClearPing probe agent', 'offline');
-  if (body.protocol !== PROBE_AGENT_PROTOCOL) {
+  // An agent that speaks an older protocol still takes what it understood; what
+  // it does not is said in the readings of the monitors that need it.
+  if (body.protocol < MIN_PROBE_AGENT_PROTOCOL || body.protocol > PROBE_AGENT_PROTOCOL) {
     throw new ProbeAgentUnavailableError(
       agent.name,
-      body.protocol < PROBE_AGENT_PROTOCOL
+      body.protocol < MIN_PROBE_AGENT_PROTOCOL
         ? `It is version ${body.version}, too old for this dashboard. Update the probe agent.`
         : `It is version ${body.version}, newer than this dashboard understands. Update ClearPing.`,
       'outdated'
@@ -413,12 +421,34 @@ export async function runProbes(
   probe: ProbeId = primaryProbeOf(target)
 ): Promise<ProbeResult[]> {
   // Without the resolvers this probe does not ask, and with no word of them to a probe agent.
-  const probeConfig = configForProbe(target.probeConfig, probe);
+  const asked = configForProbe(target.probeConfig, probe) ?? {};
+
+  // The values of its headers are held apart from it, and put back only here,
+  // on the way to a probe. A header with no value is said in the reading.
+  let probeConfig = asked;
+  if (asked.headers?.length) {
+    const put = withSecrets(asked, await getHeaderSecrets(target.id));
+    if (!put.ok) return failedRound(target, `The header ${put.missing} has no value. Edit the monitor and enter it`, probe);
+    probeConfig = put.config;
+  }
   if (probe === LOCAL_PROBE) return (await executeProbes({ ...target, probeConfig })).map(result => ({ ...result, probe }));
 
-  const agent = await getProbeAgentConnection(probe);
+  let agent = await getProbeAgentConnection(probe);
   if (!agent) throw new ProbeAgentUnavailableError('(removed)', 'Its probe agent no longer exists');
   if (agent.state !== 'online') throw new ProbeAgentUnavailableError(agent.name, notWorking(agent.state));
+
+  // An agent that speaks an older protocol leaves out what it does not know
+  // (a header, a JSON check) without saying so, so it is not asked: the reading
+  // says why. Its protocol is only unknown until it has been asked how it is.
+  const needed = protocolNeededBy({ probeType: target.probeType, probeConfig });
+  if (needed > 1 && agent.protocol === null) {
+    await checkProbeAgent(agent);
+    agent = (await getProbeAgentConnection(probe)) ?? agent;
+  }
+  if (needed > (agent.protocol ?? 1)) {
+    const what = target.probeType === 'ssl' ? 'SSL certificate monitors' : "this monitor's settings";
+    return failedRound(target, `Probe agent ${agent.name} is too old for ${what}. Update the probe agent`, probe);
+  }
 
   const startedAt = new Date();
   const results = await noting(agent, async () => {
@@ -434,6 +464,16 @@ export async function runProbes(
     return revived;
   });
   return results.map(result => ({ ...result, targetId: target.id, timestamp: startedAt, probe }));
+}
+
+/** A round that was not taken, said in its readings: one for each address family it would have been taken over. */
+function failedRound(target: ProbeTarget, reason: string, probe: ProbeId): ProbeResult[] {
+  const at = new Date();
+  return probeRuns(target.host, target.ipVersion).map(run => ({
+    ...failedProbe(target.id, at, reason),
+    ...(run.family ? { family: run.family } : {}),
+    probe,
+  }));
 }
 
 /**

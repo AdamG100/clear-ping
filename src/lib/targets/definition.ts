@@ -1,7 +1,8 @@
-import type { IpVersion, ProbeConfig, Target, TargetDefinition } from '@/types/probe'
+import type { IpVersion, ProbeConfig, ProbeType, Target, TargetDefinition } from '@/types/probe'
 import { normalizeGroupPath } from './group-path'
 import { classifyHost, IP_VERSIONS, isIpVersion, isValidHost, normalizeHost } from '../probes/host'
 import { ipVersionProblem, isProbeType, PROBE_TYPES, validateProbeConfig } from '../probes/config'
+import { hasOwnCadence, readingEvery } from './cadence'
 
 /**
  * Checking what a new target is made of.
@@ -17,12 +18,21 @@ export type DefinitionValidation =
   | { ok: true; target: TargetDefinition }
   | { ok: false; error: string }
 
+/**
+ * A cron job has no address: it is called, not measured. Its host is a name of
+ * its own, there to keep it apart from the others, and never looked up.
+ */
+export function heartbeatHost(): string {
+  return `cron-${Math.random().toString(36).slice(2, 10).padEnd(8, '0')}`
+}
+
 export function validateTargetDefinition(raw: unknown): DefinitionValidation {
   const input = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
-  const { host, probeType, interval, ipVersion } = input
+  const { probeType, interval, ipVersion } = input
+  const host = input.host || (probeType === 'heartbeat' ? heartbeatHost() : input.host)
   const name = typeof input.name === 'string' ? input.name.trim() : ''
 
-  if (!name || !host || !probeType || !interval) {
+  if (!name || !host || !probeType || !(interval || hasOwnCadence(probeType as ProbeType))) {
     return { ok: false, error: 'Missing required fields' }
   }
 
@@ -42,7 +52,7 @@ export function validateTargetDefinition(raw: unknown): DefinitionValidation {
   const familyProblem = ipVersionProblem(probeType, ipVersion as IpVersion | undefined)
   if (familyProblem) return { ok: false, error: familyProblem }
 
-  const intervalSeconds = Number(interval)
+  const intervalSeconds = Number(interval || 300)
   if (!Number.isFinite(intervalSeconds) || intervalSeconds < 10 || intervalSeconds > 86400) {
     return { ok: false, error: 'Interval must be between 10 and 86400 seconds' }
   }
@@ -62,7 +72,7 @@ export function validateTargetDefinition(raw: unknown): DefinitionValidation {
       probeType,
       ipVersion: ipVersion ?? 'auto',
       probeConfig: config.config,
-      interval: intervalSeconds,
+      interval: readingEvery(probeType, config.config, intervalSeconds),
       ...(group ? { group } : {}),
     },
   }

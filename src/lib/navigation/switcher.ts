@@ -1,3 +1,4 @@
+import type { MonitorKind } from '@/lib/targets/kinds'
 import { bestScore } from './fuzzy'
 
 /**
@@ -17,6 +18,8 @@ export interface SwitcherItem {
   detail?: string
   /** Other words it can be found by. */
   keywords?: string[]
+  /** A monitor's kind, for its icon. */
+  monitorKind?: MonitorKind
   /** A monitor's state, for its dot. */
   state?: 'up' | 'down' | 'degraded' | 'paused' | 'hold' | 'pending'
   /** Why it cannot be opened now, shown beside it: a tool that is switched off. */

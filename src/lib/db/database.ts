@@ -1,7 +1,7 @@
 import path from 'path';
 import fs from 'fs';
 import sqlite3 from 'sqlite3';
-import { Target, TargetProbe, ProbeMeasurement, TargetStatistics, GroupOrder, LatestMeasurement, FamilyReading, ProbeReading, BucketedMeasurement, SparklinePoint, IpVersion, ProbeType, AddressFamily, DnsResolverReading, ProbeDetails } from '@/types/probe';
+import { Target, TargetProbe, ProbeMeasurement, TargetStatistics, GroupOrder, LatestMeasurement, FamilyReading, ProbeReading, BucketedMeasurement, SparklinePoint, IpVersion, ProbeType, ProbeConfig, AddressFamily, DnsResolverReading, ProbeDetails } from '@/types/probe';
 import { addressFamilyFor, FAMILY_LABEL, isDualStack } from '../probes/host';
 import { median, percentile } from '../probes/metrics';
 import { lossBandIndex, PACKET_LOSS_BANDS } from '../charts/packet-loss-colors';
@@ -11,6 +11,8 @@ import { finishProbeUpgrade, reconcileTargetProbes, settleProbeIndexes } from '.
 import { databaseFailed, databaseOpeningAgain, databaseReady, upgradeProgress, type UpgradeRecord } from './upgrade-progress';
 import { LOCAL_PROBE, type ProbeId } from '@/types/probe-agent';
 import { agentIdOf, probeIdsOf, probeOf } from '../targets/probes';
+import { splitSecrets, type SplitConfig } from '../targets/secrets';
+import { newToken, tokenHash } from '../security/secrets';
 import { LOSS_READINGS_IN_A_ROW, sustainedLoss as sustainedLossOf, type LossReading } from '../targets/sustained-loss';
 
 // Use sqlite3.Database type
@@ -810,12 +812,16 @@ export async function createTarget(target: Omit<Target, 'createdAt' | 'updatedAt
   const probeIds = probeIdsOf(target);
   const primaryAgent = agentIdOf(probeIds[0]);
 
+  // What is secret in the settings is kept apart, and never comes back out.
+  const secrets = splitSecrets(target.probeConfig);
   await runSql(
     database,
     `INSERT INTO targets (id, name, host, probe_type, interval, status, group_name, sort_order, ip_version, probe_config, probe_agent_id, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [target.id, target.name, target.host, target.probeType, target.interval, target.status, group, target.sortOrder ?? 0, target.ipVersion ?? 'auto', toJson(target.probeConfig), primaryAgent, now, now]
+    [target.id, target.name, target.host, target.probeType, target.interval, target.status, group, target.sortOrder ?? 0, target.ipVersion ?? 'auto', toJson(target.probeConfig === undefined ? undefined : secrets.config), primaryAgent, now, now]
   );
+  await keepSecrets(database, target.id, secrets);
+  if (target.probeType === 'heartbeat') await ensureHeartbeatRow(database, target.id);
   for (const [position, probe] of probeIds.entries()) {
     await runSql(
       database,
@@ -826,6 +832,7 @@ export async function createTarget(target: Omit<Target, 'createdAt' | 'updatedAt
   saveDatabase();
   return {
     ...target,
+    ...(target.probeConfig === undefined ? {} : { probeConfig: secrets.config }),
     group: group || undefined,
     probeAgentId: primaryAgent,
     probes: probeIds.map((id, position) => ({ id, position })),
@@ -948,9 +955,11 @@ export async function updateTarget(id: string, updates: Partial<Target>): Promis
     fields.push('ip_version = ?');
     values.push(updates.ipVersion);
   }
+  let secrets: SplitConfig | undefined;
   if (updates.probeConfig !== undefined) {
+    secrets = splitSecrets(updates.probeConfig);
     fields.push('probe_config = ?');
-    values.push(toJson(updates.probeConfig));
+    values.push(toJson(secrets.config));
   }
   // Where it is measured from: a list, or the one probe agent an older client
   // sends, which then is the whole list. Kept apart from the fields above,
@@ -970,6 +979,23 @@ export async function updateTarget(id: string, updates: Partial<Target>): Promis
 
   if (fields.length === 0 && !probeChange) return false;
 
+  // Header values were given for one address. Pointing the monitor somewhere
+  // else (or making it another kind) without giving them again must not send
+  // them there: someone who may edit monitors but was never shown the values
+  // could otherwise collect them on a server of their own.
+  let movesAway = false;
+  if (updates.host !== undefined || updates.probeType !== undefined || updates.probeConfig !== undefined) {
+    const [before] = await allSql<{ host: string; probe_type: string; probe_config: string | null }>(database, 'SELECT host, probe_type, probe_config FROM targets WHERE id = ?', [id]);
+    if (before) {
+      const was = (before.probe_config ? JSON.parse(before.probe_config) : {}) as ProbeConfig;
+      const next = updates.probeConfig;
+      movesAway =
+        (updates.host !== undefined && updates.host !== before.host) ||
+        (updates.probeType !== undefined && updates.probeType !== before.probe_type) ||
+        (next !== undefined && ((next.scheme ?? null) !== (was.scheme ?? null) || (next.port ?? null) !== (was.port ?? null)));
+    }
+  }
+
   if (updates.group !== undefined) await keepGroup(database, updates.group);
 
   let changed = false;
@@ -987,9 +1013,58 @@ export async function updateTarget(id: string, updates: Partial<Target>): Promis
       });
     });
   }
+  if (changed && movesAway) await forgetSecretsNotGiven(database, id, secrets?.values ?? new Map());
+  if (secrets && changed) await keepSecrets(database, id, secrets);
+  if (updates.probeType === 'heartbeat' && changed) await ensureHeartbeatRow(database, id);
   if (probeChange) changed = (await setTargetProbes(id, probeChange)) || changed;
   saveDatabase();
   return changed;
+}
+
+/** A cron job monitor's token, made once. (Read and changed in heartbeat/store.ts.) */
+async function ensureHeartbeatRow(database: Database, targetId: string): Promise<void> {
+  const token = newToken('hb_');
+  await runSql(database, 'INSERT OR IGNORE INTO heartbeats (target_id, token, token_hash, created_at) VALUES (?, ?, ?, ?)', [targetId, token, tokenHash(token), Date.now()]);
+}
+
+/**
+ * Hold a monitor's secret values: the ones just given, and the ones it already
+ * has for headers it still sends. A header given without a value keeps what it
+ * had; one that is no longer in the settings loses it.
+ */
+async function keepSecrets(database: Database, targetId: string, secrets: SplitConfig): Promise<void> {
+  for (const [name, value] of secrets.values) {
+    await runSql(
+      database,
+      `INSERT INTO target_secrets (target_id, kind, name, value) VALUES (?, 'header', ?, ?)
+       ON CONFLICT(target_id, kind, name) DO UPDATE SET value = excluded.value`,
+      [targetId, name, value]
+    );
+  }
+  const kept = secrets.names.map(() => '?').join(', ');
+  await runSql(
+    database,
+    `DELETE FROM target_secrets WHERE target_id = ? AND kind = 'header'${secrets.names.length > 0 ? ` AND name NOT IN (${kept})` : ''}`,
+    [targetId, ...secrets.names]
+  );
+}
+
+/** Drop every stored header value of a monitor but the ones given again just now. */
+async function forgetSecretsNotGiven(database: Database, targetId: string, given: ReadonlyMap<string, string>): Promise<void> {
+  const names = [...given.keys()];
+  const kept = names.map(() => '?').join(', ');
+  await runSql(
+    database,
+    `DELETE FROM target_secrets WHERE target_id = ? AND kind = 'header'${names.length > 0 ? ` AND name NOT IN (${kept})` : ''}`,
+    [targetId, ...names]
+  );
+}
+
+/** A monitor's header values by name, in lower case: what is put back into its settings when a reading is taken. */
+export async function getHeaderSecrets(targetId: string): Promise<Map<string, string>> {
+  const database = await getDatabase();
+  const rows = await allSql<{ name: string; value: string }>(database, `SELECT name, value FROM target_secrets WHERE target_id = ? AND kind = 'header'`, [targetId]);
+  return new Map(rows.map(row => [row.name, row.value]));
 }
 
 /**

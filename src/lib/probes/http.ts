@@ -3,9 +3,10 @@ import https from 'https';
 import type { LookupFunction } from 'net';
 import type { TLSSocket } from 'tls';
 import type { ProbeConfig, ProbeDetails, ProbeIpVersion, ProbeResult } from '@/types/probe';
-import { classifyHost, normalizeHost } from './host';
+import { classifyHost, isMachineOnlyAddress, normalizeHost } from './host';
 import { mean, round } from './metrics';
-import { httpUrlFor } from './config';
+import { DEFAULT_BODY_TYPE, httpUrlFor, methodHasBody } from './config';
+import { firstFailedCheck } from './http/json-check';
 import { failedProbe, pause, summarizeProbe } from './result';
 import { resolveHost, type ResolvedAddress } from './resolve';
 import { logReading } from './log';
@@ -26,6 +27,11 @@ import { logReading } from './log';
  *
  * Redirects are not followed. A redirect is an answer from the server being
  * watched; following it would measure some other server instead.
+ *
+ * An API monitor sends the method, headers and body it is given, and checks
+ * the JSON that comes back. A request that changes something (anything but GET
+ * or HEAD) is made once a probe, not three times: three POSTs an interval
+ * would be three records made.
  */
 
 export interface HttpOptions extends ProbeConfig {
@@ -49,8 +55,35 @@ const DEFAULTS = {
   interval: 250,
 } as const;
 
-/** Enough of a page to find a keyword in, without downloading a large one whole. */
+/** Enough of a page to find a keyword in, or an answer to read as JSON, without downloading a large one whole. */
 const MAX_BODY_BYTES = 512 * 1024;
+
+/** Whether the response body is needed: for a keyword to be found in, or JSON to be checked. */
+function needsBody(config: ProbeConfig): boolean {
+  return !!config.keyword || !!config.jsonChecks?.length;
+}
+
+/** The request's headers: ours, then the monitor's own, which win where they name the same one. */
+export function requestHeaders(config: ProbeConfig): Record<string, string> {
+  const headers: Record<string, string> = {
+    'User-Agent': 'ClearPing (uptime monitor)',
+    Accept: '*/*',
+    // Asking for an uncompressed body keeps the keyword search honest.
+    'Accept-Encoding': 'identity',
+  };
+  const set = (name: string, value: string) => {
+    for (const existing of Object.keys(headers)) if (existing.toLowerCase() === name.toLowerCase()) delete headers[existing];
+    headers[name] = value;
+  };
+  if (config.body && methodHasBody(config.method)) {
+    set('Content-Type', config.bodyType ?? DEFAULT_BODY_TYPE);
+    set('Content-Length', String(Buffer.byteLength(config.body)));
+  }
+  for (const header of config.headers ?? []) {
+    if (header.value !== undefined) set(header.name, header.value);
+  }
+  return headers;
+}
 
 interface Timings {
   /** Request start to first response byte. */
@@ -107,17 +140,12 @@ function requestOnce(
 
     const client = url.protocol === 'https:' ? https : http;
     const request = client.request(url, {
-      method: 'GET',
+      method: config.method ?? 'GET',
       // No connection reuse; see the module comment.
       agent: false,
       family,
       lookup: resolved ? pinnedLookup(resolved) : undefined,
-      headers: {
-        'User-Agent': 'ClearPing (uptime monitor)',
-        Accept: '*/*',
-        // Asking for an uncompressed body keeps the keyword search honest.
-        'Accept-Encoding': 'identity',
-      },
+      headers: requestHeaders(config),
     });
 
     // One deadline for the whole request, rather than the socket's idle
@@ -161,37 +189,58 @@ function requestOnce(
         return;
       }
 
-      // Without a keyword the headers are the whole answer; the body is not
-      // downloaded at all.
-      if (!config.keyword) {
+      // Without a keyword or a JSON check the headers are the whole answer;
+      // the body is not downloaded at all.
+      if (!needsBody(config)) {
         settle({ ok: true, statusCode, timings, certExpiresAt });
         return;
       }
 
-      const keyword = config.keyword;
       const chunks: Buffer[] = [];
       let received = 0;
+      let cutShort = false;
 
       const judge = () => {
-        const found = Buffer.concat(chunks).toString('utf8').includes(keyword);
+        const failure = judgeBody(Buffer.concat(chunks).toString('utf8'), config, cutShort);
         settle(
-          found
+          failure === null
             ? { ok: true, statusCode, timings, certExpiresAt }
-            : { ok: false, statusCode, certExpiresAt, error: `Response did not contain "${keyword}"` }
+            : { ok: false, statusCode, certExpiresAt, error: failure }
         );
       };
 
       response.on('data', (chunk: Buffer) => {
         chunks.push(chunk);
         received += chunk.length;
-        if (received >= MAX_BODY_BYTES) judge();
+        if (received >= MAX_BODY_BYTES) {
+          cutShort = true;
+          judge();
+        }
       });
       response.on('end', judge);
       response.on('error', error => settle({ ok: false, statusCode, certExpiresAt, error: error.message }));
     });
 
-    request.end();
+    request.end(config.body && methodHasBody(config.method) ? config.body : undefined);
   });
+}
+
+/** Why a response body is not what the monitor wants of it, or null when it is. */
+export function judgeBody(text: string, config: ProbeConfig, cutShort = false): string | null {
+  if (config.keyword && !text.includes(config.keyword)) return `Response did not contain "${config.keyword}"`;
+
+  if (config.jsonChecks?.length) {
+    let data: unknown;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      return cutShort
+        ? `The response is longer than ${MAX_BODY_BYTES / 1024} KB, so its JSON could not be checked`
+        : 'The response is not JSON, so its JSON checks could not be run';
+    }
+    return firstFailedCheck(data, config.jsonChecks);
+  }
+  return null;
 }
 
 export async function executeHttpProbe(
@@ -199,7 +248,9 @@ export async function executeHttpProbe(
   host: string,
   options: HttpOptions = {}
 ): Promise<ProbeResult> {
-  const count = Math.max(1, Math.floor(options.count ?? DEFAULTS.count));
+  // A request that changes something is made once, however many a GET would be.
+  const changes = options.method !== undefined && options.method !== 'GET' && options.method !== 'HEAD';
+  const count = changes ? 1 : Math.max(1, Math.floor(options.count ?? DEFAULTS.count));
   const timeout = Math.max(500, Math.floor(options.timeout ?? DEFAULTS.timeout));
   const interval = Math.max(0, Math.floor(options.interval ?? DEFAULTS.interval));
 
@@ -216,12 +267,17 @@ export async function executeHttpProbe(
     return failedProbe(targetId, timestamp, `Invalid URL for ${host}`);
   }
 
+  if (isMachineOnlyAddress(trimmedHost)) return failedProbe(targetId, timestamp, 'ClearPing does not make requests to link-local addresses');
+
   let resolved: ResolvedAddress | null = null;
   if (kind === 'hostname') {
     const outcome = await resolveHost(trimmedHost, options.ipVersion);
     if (!outcome.ok) {
       console.log(`[HTTP] ${url.href}: ${outcome.error}`);
       return failedProbe(targetId, timestamp, outcome.error);
+    }
+    if (outcome.addresses.some(isMachineOnlyAddress)) {
+      return failedProbe(targetId, timestamp, `${trimmedHost} resolves to a link-local address, which ClearPing does not make requests to`);
     }
     resolved = outcome;
   }

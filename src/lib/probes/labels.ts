@@ -1,6 +1,7 @@
 import type { IpVersion, ProbeConfig, ProbeType } from '@/types/probe'
 import { resolverLabel } from './dns/resolvers'
 import { classifyHost } from './host'
+import { DEFAULT_HEARTBEAT_GRACE, DEFAULT_HEARTBEAT_PERIOD, formatDuration } from '../heartbeat/timing'
 import { DEFAULT_PING_PACKETS, dnsQueryNameFor, GAME_QUERY_INFO, httpUrlFor, isAddressRecord, nameRecordType } from './config'
 
 /**
@@ -11,6 +12,25 @@ import { DEFAULT_PING_PACKETS, dnsQueryNameFor, GAME_QUERY_INFO, httpUrlFor, isA
  * requests. Calling a slow web server's reading "RTT" or its failed requests
  * "packet loss" describes a network path the probe never tested.
  */
+/**
+ * For a kind whose reading either came or did not (a cron job's call, a
+ * certificate check): the loss card says it in those words, not in packets.
+ */
+export interface Outcomes {
+  /** The two ends of the bar: what a reading with no loss was, and one with any. */
+  good: string
+  bad: string
+  /** What the readings are, plural: "expected calls". */
+  things: string
+  allGood: (count: number) => string
+  someBad: (bad: number, count: number) => string
+  /** Under the bar, with something to count and with nothing. */
+  barNote: string
+  barEmpty: string
+  /** The card's figure for readings that did not come back right. */
+  badFigure: string
+}
+
 export interface ProbeVocabulary {
   /** Short badge text for the method. */
   method: string
@@ -19,6 +39,10 @@ export interface ProbeVocabulary {
   lossTitle: string
   lossLabel: string
   jitterLabel: string
+  /** True where there is no variation to speak of (a domain is not timed, a job is not run by ClearPing), so the Jitter card is left out. */
+  noJitter?: boolean
+  /** Set where the loss card is not about packets. */
+  outcomes?: Outcomes
   chartTitle: string
   /** Shown in the loss lane when nothing was lost. */
   noLoss: string
@@ -26,6 +50,30 @@ export interface ProbeVocabulary {
   unit: string
   /** One-line result for the "Probe now" toast. */
   summarize: (latencyMs: number, lossPercent: number) => string
+}
+
+const plural = (count: number, one: string, many: string) => (count === 1 ? one : many)
+
+const callOutcomes: Outcomes = {
+  good: 'On time',
+  bad: 'Missed or failed',
+  things: 'expected calls',
+  allGood: count => plural(count, 'The one expected call came in', `All ${count.toLocaleString()} expected calls came in`),
+  someBad: (bad, count) => `${bad.toLocaleString()} of ${count.toLocaleString()} expected ${plural(count, 'call', 'calls')} did not come`,
+  barNote: 'Expected calls, on time and missed',
+  barEmpty: 'No calls expected yet',
+  badFigure: 'Missed or failed',
+}
+
+const checkOutcomes: Outcomes = {
+  good: 'Passed',
+  bad: 'Failed',
+  things: 'checks',
+  allGood: count => plural(count, 'The one check passed', `All ${count.toLocaleString()} checks passed`),
+  someBad: (bad, count) => `${bad.toLocaleString()} of ${count.toLocaleString()} ${plural(count, 'check', 'checks')} failed`,
+  barNote: 'Checks, passed and failed',
+  barEmpty: 'No checks yet',
+  badFigure: 'Failed checks',
 }
 
 const VOCABULARY: Record<ProbeType, ProbeVocabulary> = {
@@ -88,6 +136,47 @@ const VOCABULARY: Record<ProbeType, ProbeVocabulary> = {
     noLoss: 'No failed requests in this window',
     unit: 'requests',
     summarize: (latency, loss) => `${latency}ms to first byte, ${loss}% of requests failed`,
+  },
+  domainExpiry: {
+    method: 'Domain',
+    latencyTitle: 'Lookup',
+    latencyLabel: 'Domains are not timed',
+    lossTitle: 'Failed Checks',
+    lossLabel: 'Average share of checks where the domain was not registered, or had run out',
+    jitterLabel: 'Domains are not timed',
+    noJitter: true,
+    outcomes: checkOutcomes,
+    chartTitle: 'Registration checks',
+    noLoss: 'No failed checks in this window',
+    unit: 'checks',
+    summarize: (_latency, loss) => `${loss}% of checks failed`,
+  },
+  ssl: {
+    method: 'SSL',
+    latencyTitle: 'Median Handshake Time',
+    latencyLabel: 'Median time to complete the TLS handshake',
+    lossTitle: 'Failed Checks',
+    lossLabel: 'Average share of checks where the certificate was bad or could not be read',
+    jitterLabel: 'Variation between consecutive handshakes',
+    outcomes: checkOutcomes,
+    chartTitle: 'Handshake time & failed checks',
+    noLoss: 'No failed checks in this window',
+    unit: 'checks',
+    summarize: (latency, loss) => `${latency}ms handshake, ${loss}% of checks failed`,
+  },
+  heartbeat: {
+    method: 'Cron',
+    latencyTitle: 'Run length',
+    latencyLabel: 'Time from the job saying it started to saying it finished',
+    lossTitle: 'Missed runs',
+    lossLabel: 'Average share of expected runs that never reported in, or reported a failure',
+    jitterLabel: 'Variation between runs',
+    noJitter: true,
+    outcomes: callOutcomes,
+    chartTitle: 'Runs',
+    noLoss: 'No missed runs in this window',
+    unit: 'runs',
+    summarize: (_latency, loss) => `${loss}% of runs missed`,
   },
   dns: {
     method: 'DNS',
@@ -190,8 +279,29 @@ export function describeProbe(
       const wanted = config.expectedStatus ? `HTTP ${config.expectedStatus}` : 'a 2xx or 3xx response'
       const keyword = config.keyword ? ` containing "${config.keyword}"` : ''
       const certificate = (config.scheme ?? 'https') === 'https' ? ' Also tracks when the certificate expires.' : ''
-      return `Requests ${httpUrlFor(host, config)} and expects ${wanted}${keyword}.${certificate}${family}`
+      const method = config.method ?? 'GET'
+      const sends = [
+        config.headers?.length ? `${config.headers.length} header${config.headers.length === 1 ? '' : 's'}` : '',
+        config.body ? 'a body' : '',
+      ].filter(Boolean).join(' and ')
+      const checks = config.jsonChecks?.length
+        ? ` Every one of its ${config.jsonChecks.length === 1 ? 'JSON check' : `${config.jsonChecks.length} JSON checks`} has to hold.`
+        : ''
+      // Once, not three times: a POST an interval should be one record made.
+      const once = method !== 'GET' && method !== 'HEAD' ? ' Sent once a probe.' : ''
+      return `${method === 'GET' && !sends ? 'Requests' : `Sends a ${method} to`} ${httpUrlFor(host, config)}${sends ? ` with ${sends}` : ''} and expects ${wanted}${keyword}.${checks}${once}${certificate}${family}`
     }
+
+    case 'domainExpiry':
+      return `Asks the registry whether ${host} is registered and until when, over RDAP, twice a day whatever the interval. Down, and says why, if it is not registered or has run out. Keeps the days left and the registrar, and the "Domain expires in" alert warns before it does. A top-level domain whose registry has no RDAP service can't be looked up, which is not the same as down.`
+
+    case 'ssl': {
+      const mail = config.starttls ? ` Asks the ${config.starttls.toUpperCase()} server to start TLS first.` : ''
+      return `Connects to port ${config.port ?? 443} and reads the certificate the server presents.${mail} Fails, and says why, if it is expired, not yet valid, self-signed, from an issuer that is not trusted or for another name. Tracks how many days it has left.`
+    }
+
+    case 'heartbeat':
+      return `Waits for the job to call its URL. Expects it every ${formatDuration(config.period ?? DEFAULT_HEARTBEAT_PERIOD)}, and counts a run as missed once ${formatDuration(config.grace ?? DEFAULT_HEARTBEAT_GRACE)} more have passed. Nothing is sent to anything.`
 
     case 'dns': {
       const expected = config.expectedAnswer
