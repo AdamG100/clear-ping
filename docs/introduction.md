@@ -63,6 +63,10 @@ slow looks different from one that is unstable.
 
 Everything in these is made-up demo data.
 
+![The Monitors page: every monitor in a table, in its groups](screenshots/monitors.jpg)
+
+**Monitors**, in groups, with how each is doing.
+
 ![A monitor's page: median, loss and jitter, with the latency spread underneath](screenshots/target.jpg)
 
 **A monitor**, measured from three probes.
@@ -79,7 +83,7 @@ Everything in these is made-up demo data.
 
 **A game server** and what it says about itself.
 
-![The add monitor page, in numbered sections](screenshots/add-target.jpg)
+![The Create monitor page, with a card for each kind of monitor](screenshots/add-target.jpg)
 
 **Adding a monitor**: the address is all it needs.
 

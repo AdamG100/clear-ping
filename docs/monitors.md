@@ -129,6 +129,8 @@ Give it the domain itself, such as `example.com`.
 
 ## Cron jobs
 
+![A cron job's page: the URL for the job to call, a crontab line, and how long runs take and how many were missed](screenshots/cron-job.jpg)
+
 A **cron job** monitor turns the check round: it does not measure anything.
 The job calls a URL of its own each time it runs, and ClearPing watches for
 the call. Choose **Cron job** as the check; it has no address and no probe,
@@ -239,6 +241,8 @@ cannot measure that server. The page says so, and offers the last hop that did
 answer in a traceroute as a ping monitor to watch instead.
 
 ## The Monitors page
+
+![The Monitors page: every monitor in a table, in its groups, with its status, uptime and a response sparkline](screenshots/monitors.jpg)
 
 **Monitors**, in the sidebar, lists every monitor in one table. The count beside
 it in the sidebar is how many are failing: down, or answering and losing packets.
