@@ -70,6 +70,16 @@ Each check is a row:
 - when it was last checked, and **Check now**, which shows **Checking…** until
   the new reading arrives. A check can be asked again at most once in 5 minutes.
 
+Checks are listed in their groups, which fold away. Drag the grip at the left of
+a check to put it in order or into another group, and drag a group's grip to
+put it in order or inside another group, with everything in it. Hold a row over
+the middle of a group to put it into that group; a group cannot go inside itself,
+or where one of its name is already. With the keyboard, focus a grip and press Up
+or Down to move it, Left to take it out of its group, and Right to put it into the
+group directly above. It works as on the
+[Monitors page](monitors.md#arranging-monitors-and-groups). Only groups that hold
+a blacklist check are listed here, and dragging is off while you search.
+
 The search box finds a check by its name, an address, a reverse DNS name or its
 group. Opening a row shows the same table of lists as the check's own page, and
 the **…** menu edits, duplicates, pauses or deletes it. The number beside

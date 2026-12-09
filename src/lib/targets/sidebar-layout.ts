@@ -22,17 +22,6 @@ export interface SidebarLayout {
   items: Record<string, string[]>
 }
 
-export interface TargetSlot {
-  group: string
-  index: number
-}
-
-export interface TargetOrderUpdate {
-  id: string
-  sortOrder: number
-  group?: string
-}
-
 /** The group shown for targets that have none. Stored as an empty group name. */
 export const UNGROUPED = 'Ungrouped'
 
@@ -123,88 +112,4 @@ export function targetsWithin(layout: SidebarLayout, group: string): string[] {
     ...(layout.items[group] ?? []),
     ...subgroups(layout, group).flatMap(child => targetsWithin(layout, child)),
   ]
-}
-
-export function locateTarget(layout: SidebarLayout, id: string): TargetSlot | null {
-  for (const [group, ids] of Object.entries(layout.items)) {
-    const index = ids.indexOf(id)
-    if (index !== -1) return { group, index }
-  }
-  return null
-}
-
-/**
- * Move a target to `slot`, where `slot.index` counts positions among the
- * *other* targets of the destination group. Returns the same object when the
- * target is already there, so callers can skip a re-render by identity.
- */
-export function moveTarget(layout: SidebarLayout, id: string, slot: TargetSlot): SidebarLayout {
-  const current = locateTarget(layout, id)
-  if (!current || !(slot.group in layout.items)) return layout
-
-  const destination = layout.items[slot.group].filter(other => other !== id)
-  const index = Math.max(0, Math.min(slot.index, destination.length))
-  if (current.group === slot.group && current.index === index) return layout
-
-  const items = { ...layout.items }
-  items[current.group] = layout.items[current.group].filter(other => other !== id)
-  items[slot.group] = [...destination.slice(0, index), id, ...destination.slice(index)]
-
-  return { ...layout, items }
-}
-
-/** Put the groups inside `parent` in a new order. */
-export function reorderSubgroups(layout: SidebarLayout, parent: string, ordered: string[]): SidebarLayout {
-  return parent
-    ? { ...layout, children: { ...layout.children, [parent]: ordered } }
-    : { ...layout, groups: ordered }
-}
-
-/** Add an empty group to the end of the top level, if it is not already present. */
-export function withGroup(layout: SidebarLayout, group: string): SidebarLayout {
-  if (group in layout.items) return layout
-  return { ...layout, groups: [...layout.groups, group], items: { ...layout.items, [group]: [] } }
-}
-
-/**
- * Take a group back off the top level if nothing is in it: the opposite of
- * `withGroup`. A group with something in it, or one that is not there, leaves
- * the arrangement as it was.
- *
- * For Ungrouped, which is not a group anyone made but the place targets
- * without one are listed, and so is only there while there are some. A real
- * group stays when it is emptied.
- */
-export function withoutEmptyGroup(layout: SidebarLayout, group: string): SidebarLayout {
-  if (!layout.groups.includes(group)) return layout
-  if ((layout.items[group] ?? []).length > 0 || subgroups(layout, group).length > 0) return layout
-
-  const items = { ...layout.items }
-  delete items[group]
-  return { ...layout, groups: layout.groups.filter(other => other !== group), items }
-}
-
-/**
- * What has to be saved after `id` moved from `from` to its place in `layout`.
- *
- * Every target in the two groups involved is renumbered, not just the one that
- * moved: sort orders are only meaningful relative to their neighbours, and
- * targets created before ordering existed all share the same value.
- */
-export function targetOrderUpdates(layout: SidebarLayout, id: string, from: string): TargetOrderUpdate[] {
-  const to = locateTarget(layout, id)?.group
-  if (!to) return []
-
-  const updates: TargetOrderUpdate[] = []
-  for (const group of new Set([from, to])) {
-    (layout.items[group] ?? []).forEach((targetId, sortOrder) => {
-      const regrouped = targetId === id && from !== to
-      updates.push(
-        regrouped
-          ? { id: targetId, sortOrder, group: to === UNGROUPED ? '' : to }
-          : { id: targetId, sortOrder }
-      )
-    })
-  }
-  return updates
 }

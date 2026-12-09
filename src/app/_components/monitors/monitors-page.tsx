@@ -2,8 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FolderPlus, Plus, X } from 'lucide-react'
-import { AnimatePresence, MotionConfig, motion, useReducedMotion, type Transition } from 'motion/react'
-import { motionTokens } from '@/components/arc/lib/motion-tokens'
 import type { GroupOrder, SparklinePoint, Target, TargetDefinition } from '@/types/probe'
 import { DEFAULT_LOCAL_PROBE_NAME, type ProbeAgentSummary } from '@/types/probe-agent'
 import { Badge } from '@/components/arc/badge/badge'
@@ -11,9 +9,10 @@ import { Button } from '@/components/arc/button/button'
 import { Checkbox } from '@/components/arc/checkbox/checkbox'
 import { EmptyState } from '@/components/arc/empty-state/empty-state'
 import { useToast } from '@/components/notifications'
+import { ReorderableTree, type TreeGrip } from '@/components/reorderable-tree'
 import { SearchResults } from '@/components/search-results'
 import { targetAddressLabel } from '@/lib/probes/config'
-import { groupDepth, groupLabel, groupName, groupWithAncestors, isWithinGroup, parentGroup, rebaseGroupPath } from '@/lib/targets/group-path'
+import { groupLabel, groupWithAncestors, isWithinGroup, parentGroup, rebaseGroupPath } from '@/lib/targets/group-path'
 import { countStates, matchesMonitorFilter, monitorState, type MonitorFilter } from '@/lib/targets/monitor-state'
 import { probeIdsOf } from '@/lib/targets/probes'
 import type { ResolverProbeChange } from '@/lib/targets/resolver-probes'
@@ -22,7 +21,6 @@ import {
   buildSidebarLayout,
   groupsInOrder,
   subgroups,
-  targetOrderUpdates,
   targetsWithin,
   type SidebarLayout,
 } from '@/lib/targets/sidebar-layout'
@@ -34,7 +32,6 @@ import { matchesProbeFrom, type ProbeFromFilter } from '../targets/probed-from'
 import { DeleteTargetDialog } from '../targets/target-dialogs'
 import { ROW_GRID, SHOW_FROM_2XL, SHOW_FROM_4XL } from './columns'
 import { DeleteTargetsDialog } from './delete-targets-dialog'
-import { RowDragOverlay } from './drag-overlay'
 import { GroupDialog, type GroupDialogTask } from './group-dialog'
 import { GroupRow, type GroupActions } from './group-row'
 import { DeferredRow } from './deferred-row'
@@ -47,10 +44,7 @@ import { SelectionBar, type BulkActions } from './selection-bar'
 import { Toolbar } from './toolbar'
 import { CREATE_GROUP_EVENT, readMonitorsPlace, rememberMonitorsPlace, takeCreateGroupRequest } from './page-memory'
 import { useIncomingShareCode } from './use-incoming-share-code'
-import { DRAG_SPRING, useTargetDrag } from './use-target-drag'
-
-/** Folding a group: a short fade and slide of its height, in place of a spring that keeps the page laying itself out for most of a second. */
-const FOLD_TWEEN: Transition = { duration: motionTokens.duration.fast, ease: [...motionTokens.ease.standard] }
+import type { Arrangement, MoveRefusal } from '@/lib/targets/tree-move'
 
 const ICON = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const
 
@@ -107,6 +101,8 @@ interface MonitorsPageProps {
   onTogglePaused: (target: Target) => Promise<void> | void
   onReorderTargets: (updates: { id: string; sortOrder: number; group?: string }[]) => void
   onReorderGroups: (groups: GroupOrder[]) => void
+  /** Save a monitor or group dragged somewhere else, with the new order of where it landed. Resolves to whether it was saved. */
+  onArrange: (arrangement: Arrangement) => Promise<boolean>
   onCreateGroup: (group: string) => void
   onDeleteGroup: (group: string) => void
   /** Rename a group or move it inside another: its path changes from one to the other. */
@@ -146,6 +142,7 @@ export function MonitorsPage({
   onTogglePaused,
   onReorderTargets,
   onReorderGroups,
+  onArrange,
   onCreateGroup,
   onDeleteGroup,
   onMoveGroup,
@@ -180,7 +177,6 @@ export function MonitorsPage({
   const [bulkDelete, setBulkDelete] = useState<{ ids: string[] } | null>(null)
   const [moving, setMoving] = useState(false)
   const [incomingShareCode, clearIncomingShareCode] = useIncomingShareCode()
-  const tableRef = useRef<HTMLDivElement>(null)
 
   // Where the page was scrolled to is kept as it moves, but only while this is
   // the page on show: leaving it for a shorter page clamps the scroll to the
@@ -228,17 +224,14 @@ export function MonitorsPage({
   // ...and the one on screen, which runs ahead of it while a row is being
   // dragged and is only written back on the drop.
   const [layout, setLayout] = useState<SidebarLayout>(savedLayout)
-  const handleDrop = useCallback(
-    (dropped: SidebarLayout, id: string, fromGroup: string) => onReorderTargets(targetOrderUpdates(dropped, id, fromGroup)),
-    [onReorderTargets]
-  )
-  const drag = useTargetDrag({ layout, setLayout, rootRef: tableRef, collapsedGroups, onDrop: handleDrop })
+  // Whether a row is held in the air.
+  const [holding, setHolding] = useState(false)
 
   // Resync when the saved arrangement changes. Held off for the length of a
   // drag: the list is re-read every 30 seconds, and a refresh landing mid-drag
   // would snap the row out of the user's hand and back to where it started.
   const [syncedLayout, setSyncedLayout] = useState(savedLayout)
-  if (syncedLayout !== savedLayout && !drag.active) {
+  if (syncedLayout !== savedLayout && !holding) {
     setSyncedLayout(savedLayout)
     setLayout(savedLayout)
   }
@@ -283,42 +276,33 @@ export function MonitorsPage({
   interface Block {
     group: string
     label: string
-    depth: number
     /** The monitors listed under its header: its own, not those of the groups inside it. */
     ids: string[]
     /** Every monitor in it and in the groups inside it, that the filters leave. */
     memberIds: string[]
   }
 
+  // Only while filtering: the tree is not shown then, and each group is listed by its whole path.
   const blocks = useMemo<Block[]>(() => {
-    if (filtering) {
-      // Out of the tree: a plain list, each group by its whole path.
-      return groupsInOrder(savedLayout)
-        .map(group => {
-          const ids = (savedLayout.items[group] ?? []).filter(id => {
-            const target = targetsById.get(id)
-            return !!target && matches(target)
-          })
-          return { group, label: group === UNGROUPED ? UNGROUPED : groupLabel(group), depth: 0, ids, memberIds: ids }
+    if (!filtering) return []
+    return groupsInOrder(savedLayout)
+      .map(group => {
+        const ids = (savedLayout.items[group] ?? []).filter(id => {
+          const target = targetsById.get(id)
+          return !!target && matches(target)
         })
-        .filter(block => block.ids.length > 0)
-    }
-    return groupsInOrder(layout)
-      // A group inside a folded one is out of sight with it.
-      .filter(group => !groupWithAncestors(parentGroup(group)).some(ancestor => collapsedGroups.has(ancestor)))
-      .map(group => ({
-        group,
-        label: group === UNGROUPED ? UNGROUPED : groupName(group),
-        depth: group === UNGROUPED ? 0 : groupDepth(group),
-        ids: (layout.items[group] ?? []).filter(id => targetsById.has(id)),
-        memberIds: targetsWithin(layout, group).filter(id => targetsById.has(id)),
-      }))
-  }, [filtering, savedLayout, layout, collapsedGroups, targetsById, matches])
+        return { group, label: group === UNGROUPED ? UNGROUPED : groupLabel(group), ids, memberIds: ids }
+      })
+      .filter(block => block.ids.length > 0)
+  }, [filtering, savedLayout, targetsById, matches])
 
-  // Ungrouped has a header only where there are groups to tell it apart from,
-  // or while a row is in the air and it is somewhere to drop it.
-  const onlyUngrouped = blocks.length === 1 && blocks[0].group === UNGROUPED
-  const listedIds = useMemo(() => blocks.flatMap(block => block.ids), [blocks])
+  const listedIds = useMemo(
+    () =>
+      filtering
+        ? blocks.flatMap(block => block.ids)
+        : groupsInOrder(layout).flatMap(group => (layout.items[group] ?? []).filter(id => targetsById.has(id))),
+    [filtering, blocks, layout, targetsById]
+  )
 
   // ─── Ticking ───────────────────────────────────────────────────────────────
 
@@ -469,21 +453,60 @@ export function MonitorsPage({
   const pending = targets.filter(target => monitorState(target) === 'pending').length - silent
   const held = countStates(targets).hold
 
-  const draggedTarget = drag.active ? targetsById.get(drag.active.id) : undefined
   const deletingTarget = deletingId ? targetsById.get(deletingId) ?? null : null
   const canDrag = !readOnly && !filtering
 
-  // Folding a group slides its rows away, and a group inside it with them. Not
-  // while a row is being dragged or the table is being searched: the drag
-  // measures where rows are, and a row mid-slide is not where it will be.
-  const reducedMotion = useReducedMotion()
-  const animateFold = !reducedMotion && !drag.active && !filtering
-  const foldMotion = {
-    initial: { height: 0, opacity: 0, overflow: 'hidden' },
-    animate: { height: 'auto', opacity: 1, transitionEnd: { overflow: 'visible' } },
-    exit: { height: 0, opacity: 0, overflow: 'hidden' },
-    transition: animateFold ? FOLD_TWEEN : { duration: 0 },
-  } as const
+  // One drop: saved as a whole, and the arrangement on screen put back if it is not.
+  const handleArrange = useCallback(
+    async (arrangement: Arrangement) => {
+      const move = arrangement.groupMove
+      // A group that was folded away stays folded under its new path.
+      if (move) setCollapsed(new Set([...collapsedGroups].map(group => rebaseGroupPath(group, move.from, move.to))))
+      const saved = await onArrange(arrangement)
+      if (!saved && move) setCollapsed(collapsedGroups)
+      return saved
+    },
+    [onArrange, collapsedGroups]
+  )
+  const refuseMove = useCallback(
+    (_reason: MoveRefusal, name: string, parent: string) =>
+      notify({
+        tone: 'warning',
+        title: `A group named ${name} is already there`,
+        detail: parent ? `In ${groupLabel(parent)}.` : 'At the top level.',
+      }),
+    [notify]
+  )
+  const openGroup = useCallback(
+    (group: string) => {
+      if (!collapsedGroups.has(group)) return
+      const next = new Set(collapsedGroups)
+      next.delete(group)
+      setCollapsedGroups(next)
+      saveCollapsedGroups(next)
+    },
+    [collapsedGroups]
+  )
+
+  /** A monitor's row, with the grip that moves it where it can be moved. */
+  const monitorRow = (id: string, indent: number, grip?: TreeGrip) => {
+    const target = targetsById.get(id)
+    if (!target) return null
+    return (
+      <DeferredRow>
+        <MonitorRow
+          target={target}
+          day={dayById.get(id)}
+          trace={series?.[id]}
+          checked={selection.has(id)}
+          onCheckedChange={toggleOne}
+          indent={indent}
+          actions={actions}
+          grip={grip}
+        />
+      </DeferredRow>
+    )
+  }
   const empty = !loading && targets.length === 0
 
   return (
@@ -563,147 +586,128 @@ export function MonitorsPage({
               </div>
             )}
 
-            {/* `reducedMotion="user"` turns the sliding and springing of a drag into plain repositioning. */}
-            <MotionConfig reducedMotion="user">
-              <div
-                ref={tableRef}
-                role="table"
-                aria-label="Monitors"
-                // While a row is in the air the table must not react to the
-                // pointer passing over it: no hover highlights trailing the
-                // drag, and no click landing on whatever is underneath on release.
-                className={cn(drag.active && 'pointer-events-none')}
-              >
-                <div role="rowgroup">
-                  <div role="row" className={cn(ROW_GRID, 'border-t border-border py-2 text-xs text-muted-foreground')}>
-                    <div role="columnheader">
-                      <Checkbox
-                        checked={listedIds.length > 0 && listedIds.every(id => selection.has(id)) ? true : listedIds.some(id => selection.has(id)) ? 'indeterminate' : false}
-                        onCheckedChange={next => toggleMany(listedIds, next === true)}
-                        aria-label="Select every monitor listed"
-                        disabled={listedIds.length === 0}
-                      />
-                    </div>
-                    <div role="columnheader">Monitor</div>
-                    <div role="columnheader">Status</div>
-                    <div role="columnheader" className={SHOW_FROM_2XL}>Uptime (24h)</div>
-                    <div role="columnheader" className={SHOW_FROM_4XL}>Response (24h)</div>
-                    <div role="columnheader" className={SHOW_FROM_4XL}>Interval</div>
-                    <div role="columnheader" className={SHOW_FROM_4XL}>Last check</div>
-                    <div role="columnheader" className="sr-only">Actions</div>
+            <div role="table" aria-label="Monitors">
+              <div role="rowgroup">
+                <div role="row" className={cn(ROW_GRID, 'border-t border-border py-2 text-xs text-muted-foreground')}>
+                  <div role="columnheader">
+                    <Checkbox
+                      checked={listedIds.length > 0 && listedIds.every(id => selection.has(id)) ? true : listedIds.some(id => selection.has(id)) ? 'indeterminate' : false}
+                      onCheckedChange={next => toggleMany(listedIds, next === true)}
+                      aria-label="Select every monitor listed"
+                      disabled={listedIds.length === 0}
+                    />
                   </div>
+                  <div role="columnheader">Monitor</div>
+                  <div role="columnheader">Status</div>
+                  <div role="columnheader" className={SHOW_FROM_2XL}>Uptime (24h)</div>
+                  <div role="columnheader" className={SHOW_FROM_4XL}>Response (24h)</div>
+                  <div role="columnheader" className={SHOW_FROM_4XL}>Interval</div>
+                  <div role="columnheader" className={SHOW_FROM_4XL}>Last check</div>
+                  <div role="columnheader" className="sr-only">Actions</div>
                 </div>
-
-                <SearchResults query={query}>
-                  <AnimatePresence initial={false}>
-                  {blocks.map(({ group, label, depth, ids, memberIds }) => {
-                    const collapsed = !filtering && collapsedGroups.has(group)
-                    const showHeader = !onlyUngrouped || !!drag.active
-                    const members = memberIds.map(id => targetsById.get(id)).filter((target): target is Target => !!target)
-                    return (
-                      <motion.div
-                        key={group}
-                        role="rowgroup"
-                        data-group={group}
-                        {...foldMotion}
-                        className={cn('rounded-[inherit] transition-colors', drag.active?.overGroup === group && drag.active.originGroup !== group && 'bg-primary/5')}
-                      >
-                        {showHeader && (
-                          <GroupRow
-                            group={group}
-                            label={label}
-                            depth={depth}
-                            members={memberIds.length}
-                            counts={countStates(members)}
-                            collapsed={collapsed}
-                            ticked={tickState(memberIds)}
-                            dropDestination={!!drag.active && drag.active.overGroup === group && drag.active.originGroup !== group}
-                            actions={filtering ? undefined : groupActionsFor(group)}
-                            onToggleCollapse={toggleCollapse}
-                            onToggleTicked={(_, ticked) => toggleMany(memberIds, ticked)}
-                          />
-                        )}
-                        <AnimatePresence initial={false}>
-                        {!collapsed && (
-                        <motion.div key="rows" role="presentation" {...foldMotion}>
-                          {ids.map(id => {
-                            const target = targetsById.get(id)
-                            if (!target) return null
-                            const isSource = drag.active?.id === id
-                            return (
-                              <motion.div
-                                key={id}
-                                role="presentation"
-                                // Only while a drag is on: a layout animation makes every row
-                                // measure itself after every render, which a long list cannot afford.
-                                layout={drag.active ? 'position' : false}
-                                transition={DRAG_SPRING}
-                                data-target-id={id}
-                                className="relative select-none border-t border-border"
-                              >
-                                {isSource && (
-                                  <div aria-hidden="true" className="absolute inset-x-2 inset-y-1 rounded-lg border border-dashed border-primary/40 bg-primary/5" />
-                                )}
-                                <div className={cn(isSource && 'invisible')}>
-                                  <DeferredRow>
-                                  <MonitorRow
-                                    target={target}
-                                    day={dayById.get(id)}
-                                    trace={series?.[id]}
-                                   
-                                    checked={selection.has(id)}
-                                    onCheckedChange={toggleOne}
-                                    indent={filtering || onlyUngrouped ? 0 : depth * 20 + 20}
-                                    actions={actions}
-                                    onHandlePointerDown={canDrag ? drag.onHandlePointerDown : undefined}
-                                  />
-                                  </DeferredRow>
-                                </div>
-                              </motion.div>
-                            )
-                          })}
-                        {/* A group with nothing in it yet, or Ungrouped offered
-                            for a drag: something to aim at while a row is in
-                            the air, and otherwise how the group gets filled. */}
-                        {/* Not for a group whose monitors are all in the groups inside it: it is not empty, and its header says so. */}
-                        {!collapsed && ids.length === 0 && !filtering && (!!drag.active || subgroups(layout, group).length === 0) && (
-                          <div
-                            className="flex min-h-12 flex-wrap items-center gap-x-1 border-t border-border py-2 pr-3 text-xs text-muted-foreground"
-                            style={{ paddingLeft: 48 + (filtering || onlyUngrouped ? 0 : depth * 20 + 20) }}
-                          >
-                            {readOnly ? (
-                              'Empty'
-                            ) : group === UNGROUPED ? (
-                              'Drop here to remove from its group'
-                            ) : drag.active ? (
-                              'Drop here'
-                            ) : (
-                              <>
-                                Empty. Drag a monitor here, or
-                                <Button type="button" variant="ghost" size="sm" onClick={() => onOpenAddTarget({ group })}>
-                                  add one
-                                </Button>
-                              </>
-                            )}
-                          </div>
-                        )}
-                        </motion.div>
-                        )}
-                        </AnimatePresence>
-                      </motion.div>
-                    )
-                  })}
-                  </AnimatePresence>
-                  {blocks.length === 0 && <p className="border-t border-border py-10 text-center text-sm text-muted-foreground">No monitors found</p>}
-                </SearchResults>
               </div>
 
-              {drag.active && draggedTarget && (
-                <RowDragOverlay drag={drag.active} x={drag.x} y={drag.y}>
-                  <MonitorRow target={draggedTarget} day={dayById.get(draggedTarget.id)} trace={series?.[draggedTarget.id]} checked={false} floating actions={actions} />
-                </RowDragOverlay>
-              )}
-            </MotionConfig>
+              <SearchResults query={query}>
+                {filtering ? (
+                  <>
+                    {/* Out of the tree: a plain list, each group by its whole path, nothing to drag. */}
+                    {blocks.map(({ group, label, ids, memberIds }) => (
+                      <div key={group} role="rowgroup" data-group={group}>
+                        <GroupRow
+                          group={group}
+                          label={label}
+                          depth={0}
+                          members={memberIds.length}
+                          counts={countStates(memberIds.map(id => targetsById.get(id)).filter((target): target is Target => !!target))}
+                          collapsed={false}
+                          ticked={tickState(memberIds)}
+                          onToggleCollapse={toggleCollapse}
+                          onToggleTicked={(_, ticked) => toggleMany(memberIds, ticked)}
+                        />
+                        {ids.map(id => (
+                          <div key={id} role="presentation" className="relative select-none border-t border-border">
+                            {monitorRow(id, 0)}
+                          </div>
+                        ))}
+                      </div>
+                    ))}
+                    {blocks.length === 0 && <p className="border-t border-border py-10 text-center text-sm text-muted-foreground">No monitors found</p>}
+                  </>
+                ) : (
+                  <ReorderableTree
+                    layout={layout}
+                    onLayoutChange={setLayout}
+                    onMove={handleArrange}
+                    onRefuse={refuseMove}
+                    onDraggingChange={setHolding}
+                    collapsed={collapsedGroups}
+                    onOpen={openGroup}
+                    disabled={!canDrag}
+                    className="select-none"
+                    nameOfMonitor={id => targetsById.get(id)?.name ?? id}
+                    renderFolder={({ path, name, depth, collapsed, grip, dropState }) => {
+                      const memberIds = targetsWithin(layout, path).filter(id => targetsById.has(id))
+                      return (
+                        <GroupRow
+                          group={path}
+                          label={name}
+                          depth={depth}
+                          members={memberIds.length}
+                          counts={countStates(memberIds.map(id => targetsById.get(id)).filter((target): target is Target => !!target))}
+                          collapsed={collapsed}
+                          ticked={tickState(memberIds)}
+                          dropState={dropState}
+                          grip={grip}
+                          actions={groupActionsFor(path)}
+                          onToggleCollapse={toggleCollapse}
+                          onToggleTicked={(_, ticked) => toggleMany(memberIds, ticked)}
+                        />
+                      )
+                    }}
+                    renderUngrouped={({ dropState }) => {
+                      const memberIds = (layout.items[UNGROUPED] ?? []).filter(id => targetsById.has(id))
+                      return (
+                        <GroupRow
+                          group={UNGROUPED}
+                          label={UNGROUPED}
+                          depth={0}
+                          members={memberIds.length}
+                          counts={countStates(memberIds.map(id => targetsById.get(id)).filter((target): target is Target => !!target))}
+                          collapsed={collapsedGroups.has(UNGROUPED)}
+                          ticked={tickState(memberIds)}
+                          dropState={dropState}
+                          onToggleCollapse={toggleCollapse}
+                          onToggleTicked={(_, ticked) => toggleMany(memberIds, ticked)}
+                        />
+                      )
+                    }}
+                    renderLeaf={({ id, depth, grip }) => monitorRow(id, depth * 20, grip)}
+                    renderEmpty={(group, depth) => (
+                      <div
+                        className="flex min-h-12 flex-wrap items-center gap-x-1 border-t border-border py-2 pr-3 text-xs text-muted-foreground"
+                        style={{ paddingLeft: 48 + depth * 20 + 20 }}
+                      >
+                        {readOnly ? (
+                          'Empty'
+                        ) : (
+                          <>
+                            Empty. Drag a monitor here, or
+                            <Button type="button" variant="ghost" size="sm" onClick={() => onOpenAddTarget({ group })}>
+                              add one
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  />
+                )}
+              </SearchResults>
+            </div>
+            {canDrag ? null : filtering && !readOnly && (
+              <p className="border-t border-border px-4 py-2 text-xs text-muted-foreground">
+                Clear the search and filters to drag monitors and groups into a new order.
+              </p>
+            )}
           </>
         )}
       </section>

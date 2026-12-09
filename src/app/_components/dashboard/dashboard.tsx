@@ -19,6 +19,7 @@ import type {
 import { DEFAULT_LOCAL_PROBE_NAME, LOCAL_PROBE } from '@/types/probe-agent'
 import type { ResolverProbeChange } from '@/lib/targets/resolver-probes'
 import { probeIdsOf } from '@/lib/targets/probes'
+import { applyArrangement, type Arrangement } from '@/lib/targets/tree-move'
 import { isBlacklistMonitor, kindOfProbe } from '@/lib/targets/kinds'
 import { listsListing } from '@/lib/probes/blacklist/standing'
 import { rangeFor } from '@/lib/targets/cadence'
@@ -341,6 +342,36 @@ function useTargets(reportError: (title: string, error?: unknown) => void) {
     }
   }, [reportError])
 
+  /**
+   * Save one drop on the Monitors or Blacklists page: a monitor or a group
+   * moved, and the new order of where it landed, in one request. Shown at once
+   * and put back, with what the server said, if it is refused.
+   */
+  const arrange = useCallback(async (arrangement: Arrangement): Promise<boolean> => {
+    const before = { targets, groups, groupOrders }
+    const after = applyArrangement(before, arrangement)
+    setTargets(after.targets)
+    setGroups(after.groups)
+    setGroupOrders(after.groupOrders)
+    try {
+      const response = await fetch('/api/groups/arrange', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(arrangement),
+      })
+      if (response.ok) return true
+      const { error } = await response.json().catch(() => ({ error: `Server responded ${response.status}` }))
+      reportError('Could not move it', error)
+    } catch (error) {
+      reportError('Could not move it', error)
+    }
+    setTargets(before.targets)
+    setGroups(before.groups)
+    setGroupOrders(before.groupOrders)
+    await loadTargets()
+    return false
+  }, [targets, groups, groupOrders, loadTargets, reportError])
+
   /** Make a change to the groups themselves; true if it was made. */
   const changeGroups = useCallback(async (method: 'POST' | 'PUT' | 'DELETE', body: object, failure: string): Promise<boolean> => {
     try {
@@ -416,7 +447,7 @@ function useTargets(reportError: (title: string, error?: unknown) => void) {
     return false
   }, [loadTargets, reportError])
 
-  return { targets, latest, series, groups, groupOrders, probeAgents, localProbeName, createGroup, deleteGroup, setGroupProbe, setGroupResolvers, addTarget, importTargets, updateTarget, deleteTargets, reorderGroups, reorderTargets, moveGroup, isLoaded, reloadTargets: loadTargets }
+  return { targets, latest, series, groups, groupOrders, probeAgents, localProbeName, createGroup, deleteGroup, setGroupProbe, setGroupResolvers, addTarget, importTargets, updateTarget, deleteTargets, reorderGroups, reorderTargets, arrange, moveGroup, isLoaded, reloadTargets: loadTargets }
 }
 
 function useAlerts(reportError: (title: string, error?: unknown) => void) {
@@ -732,7 +763,7 @@ const MONITOR_ADDED = 'monitor-added'
 
 export function Dashboard() {
   const { notify, reportError, dismiss } = useToast()
-  const { targets, latest, series, groups, groupOrders, probeAgents, localProbeName, createGroup, deleteGroup, setGroupProbe, setGroupResolvers, addTarget, importTargets, updateTarget, deleteTargets, reorderGroups, reorderTargets, moveGroup, isLoaded, reloadTargets } = useTargets(reportError)
+  const { targets, latest, series, groups, groupOrders, probeAgents, localProbeName, createGroup, deleteGroup, setGroupProbe, setGroupResolvers, addTarget, importTargets, updateTarget, deleteTargets, reorderGroups, reorderTargets, arrange, moveGroup, isLoaded, reloadTargets } = useTargets(reportError)
   // The other pages are fetched once this one has what it shows.
   usePreloadPages(isLoaded)
   // The sidebar's "probed from" filter: every target, this server's, or one probe agent's.
@@ -984,6 +1015,19 @@ export function Dashboard() {
       if (typeof window !== 'undefined') sessionStorage.setItem('selectedGroup', moved)
     }
   }, [moveGroup, selectedGroup, addressedGroup, goToSelection])
+
+  // A group dragged somewhere else is the same group on screen under its new path.
+  const handleArrange = useCallback(async (arrangement: Arrangement) => {
+    const saved = await arrange(arrangement)
+    const move = arrangement.groupMove
+    if (saved && move && selectedGroup && isWithinGroup(selectedGroup, move.from)) {
+      const moved = rebaseGroupPath(selectedGroup, move.from, move.to)
+      setSelectedGroupState(moved)
+      if (addressedGroup) goToSelection({ group: moved }, 'replace')
+      if (typeof window !== 'undefined') sessionStorage.setItem('selectedGroup', moved)
+    }
+    return saved
+  }, [arrange, selectedGroup, addressedGroup, goToSelection])
 
   // Let go of a remembered target that has since been deleted, once the list
   // has arrived to say so. Nothing selected is the overview.
@@ -1759,6 +1803,7 @@ export function Dashboard() {
                 onTogglePaused={handleTogglePaused}
                 onReorderTargets={reorderTargets}
                 onReorderGroups={reorderGroups}
+                onArrange={handleArrange}
                 onCreateGroup={createGroup}
                 onDeleteGroup={deleteGroup}
                 onMoveGroup={handleMoveGroup}
@@ -1809,6 +1854,8 @@ export function Dashboard() {
             <ErrorBoundary label="Blacklists">
               <BlacklistsPage
                 targets={blacklistTargets}
+                groupOrders={groupOrders}
+                onArrange={handleArrange}
                 latest={latest}
                 loading={!isLoaded}
                 readOnly={readOnly}

@@ -1883,25 +1883,99 @@ export async function moveGroup(from: string, to: string): Promise<number> {
 
   await runSql(database, 'BEGIN IMMEDIATE');
   try {
-    const { targetsMoved: moved } = await rebaseGroups(database, source, destination);
+    const moved = await moveGroupRows(database, source, destination);
+    await runSql(database, 'COMMIT');
+    return moved;
+  } catch (error) {
+    await runSql(database, 'ROLLBACK').catch(() => {});
+    throw error;
+  }
+}
 
-    // Saved positions follow their groups. The one for the group that moved is
-    // only carried over if it is still among the same neighbours: a position
-    // among one set of siblings means nothing among another.
-    const sameParent = parentGroup(source) === parentGroup(destination);
-    const orders = (await allSql<GroupOrderRow>(database, 'SELECT * FROM group_orders'))
-      .filter(order => isWithinGroup(order.group_name, source));
-    for (const order of orders) {
-      await runSql(database, 'DELETE FROM group_orders WHERE group_name = ?', [order.group_name]);
-      if (order.group_name === source && !sameParent) continue;
-      await runSql(database, 'INSERT OR IGNORE INTO group_orders (group_name, sort_order) VALUES (?, ?)', [
-        rebaseGroupPath(order.group_name, source, destination),
-        order.sort_order,
+/** The rewriting of moveGroup, inside the caller's transaction. */
+async function moveGroupRows(database: Database, source: string, destination: string): Promise<number> {
+  const { targetsMoved: moved } = await rebaseGroups(database, source, destination);
+
+  // Saved positions follow their groups. The one for the group that moved is
+  // only carried over if it is still among the same neighbours: a position
+  // among one set of siblings means nothing among another.
+  const sameParent = parentGroup(source) === parentGroup(destination);
+  const orders = (await allSql<GroupOrderRow>(database, 'SELECT * FROM group_orders'))
+    .filter(order => isWithinGroup(order.group_name, source));
+  for (const order of orders) {
+    await runSql(database, 'DELETE FROM group_orders WHERE group_name = ?', [order.group_name]);
+    if (order.group_name === source && !sameParent) continue;
+    await runSql(database, 'INSERT OR IGNORE INTO group_orders (group_name, sort_order) VALUES (?, ?)', [
+      rebaseGroupPath(order.group_name, source, destination),
+      order.sort_order,
+    ]);
+  }
+  return moved;
+}
+
+/** Whether a group of this path is there: kept, or holding a monitor, or with one inside it. */
+async function groupExists(database: Database, group: string): Promise<boolean> {
+  const kept = await allSql<{ group_name: string }>(database, 'SELECT group_name FROM target_groups');
+  if (kept.some(row => isWithinGroup(row.group_name, group))) return true;
+  const used = await allSql<{ group_name: string }>(database, 'SELECT DISTINCT group_name FROM targets');
+  return used.some(row => !!row.group_name && isWithinGroup(row.group_name, group));
+}
+
+export interface TreeArrangement {
+  groupMove?: { from: string; to: string };
+  movedMonitor?: { id: string; group: string };
+  groupOrders: GroupOrder[];
+  monitorOrders: { id: string; sortOrder: number; group?: string }[];
+}
+
+/**
+ * What one drop on the Monitors page changes, all or nothing: a group moved
+ * (with every monitor and group under it), a monitor moved into another group,
+ * and the new order of the level it landed in. Returns `name-clash` without
+ * changing anything where the group's destination already has one of that name.
+ */
+export async function arrangeTree(arrangement: TreeArrangement): Promise<'ok' | 'name-clash'> {
+  const database = await getDatabase();
+  const move = arrangement.groupMove
+    ? { from: normalizeGroupPath(arrangement.groupMove.from), to: normalizeGroupPath(arrangement.groupMove.to) }
+    : null;
+  if (move && (!move.from || !move.to || isWithinGroup(move.to, move.from))) {
+    throw new Error('A group cannot be moved inside itself');
+  }
+
+  await runSql(database, 'BEGIN IMMEDIATE');
+  try {
+    if (move && move.from !== move.to) {
+      if (await groupExists(database, move.to)) {
+        await runSql(database, 'ROLLBACK');
+        return 'name-clash';
+      }
+      await moveGroupRows(database, move.from, move.to);
+    }
+    if (arrangement.movedMonitor) await keepGroup(database, arrangement.movedMonitor.group);
+
+    for (const order of arrangement.groupOrders) {
+      await runSql(database, 'INSERT OR REPLACE INTO group_orders (group_name, sort_order) VALUES (?, ?)', [
+        normalizeGroupPath(order.groupName),
+        order.sortOrder,
       ]);
+    }
+    for (const order of arrangement.monitorOrders) {
+      if (order.group === undefined) {
+        await runSql(database, 'UPDATE targets SET sort_order = ? WHERE id = ?', [order.sortOrder, order.id]);
+      } else {
+        await runSql(database, 'UPDATE targets SET sort_order = ?, group_name = ?, updated_at = ? WHERE id = ?', [
+          order.sortOrder,
+          normalizeGroupPath(order.group),
+          Date.now(),
+          order.id,
+        ]);
+      }
     }
 
     await runSql(database, 'COMMIT');
-    return moved;
+    saveDatabase();
+    return 'ok';
   } catch (error) {
     await runSql(database, 'ROLLBACK').catch(() => {});
     throw error;

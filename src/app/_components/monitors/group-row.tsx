@@ -6,10 +6,12 @@ import { Badge } from '@/components/arc/badge/badge'
 import { Checkbox } from '@/components/arc/checkbox/checkbox'
 import type { DropdownItem } from '@/components/arc/dropdown-menu/dropdown-menu'
 import { motionTokens } from '@/components/arc/lib/motion-tokens'
+import type { FolderDropState, TreeGrip } from '@/components/reorderable-tree'
 import { describeTrouble, type StateCounts } from '@/lib/targets/monitor-state'
 import { cn } from '@/lib/utils'
 import { ROW_GRID } from './columns'
 import { RightClickMenu } from './menu'
+import { RowGrip } from './row-grip'
 import { RowMenu } from './row-menu'
 
 const ICON = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const
@@ -50,8 +52,10 @@ interface GroupRowProps {
   collapsed: boolean
   /** Whether what is in it, and in the groups inside it, is ticked: all, some or none. */
   ticked: boolean | 'indeterminate'
-  /** Something dragged is over it, and would land in it. */
-  dropDestination?: boolean
+  /** Something dragged is over it and would go into it, or is not allowed to. */
+  dropState?: FolderDropState
+  /** What moves the group: left out where it cannot be moved. */
+  grip?: TreeGrip
   /** Left out where it is not a group of its own: the Ungrouped list. */
   actions?: GroupActions
   onToggleCollapse: (group: string) => void
@@ -62,7 +66,7 @@ interface GroupRowProps {
  * A group as a header row of the table: fold it away or open it, tick all it
  * holds, open it as one chart, and the menu of what else can be done to it.
  */
-export function GroupRow({ group, label, depth, members, counts, collapsed, ticked, dropDestination = false, actions, onToggleCollapse, onToggleTicked }: GroupRowProps) {
+export function GroupRow({ group, label, depth, members, counts, collapsed, ticked, dropState, grip, actions, onToggleCollapse, onToggleTicked }: GroupRowProps) {
   const trouble = describeTrouble(counts)
   const reduced = useReducedMotion()
   // Several monitors open as one chart; a group of one has nothing to compare, so its name only folds it.
@@ -76,10 +80,11 @@ export function GroupRow({ group, label, depth, members, counts, collapsed, tick
       data-group-header={group}
       className={cn(
         ROW_GRID,
-        'min-h-11 border-t border-border bg-muted/40 py-1.5 transition-colors',
+        'group/group min-h-11 border-t border-border bg-muted/40 py-1.5 transition-colors',
         // A top-level group is told from the last row of the one above it by a stronger line.
         depth === 0 && 'border-t-2',
-        dropDestination && 'bg-primary/10 ring-1 ring-inset ring-primary/40'
+        dropState === 'into' && 'bg-primary/10 ring-1 ring-inset ring-primary/40',
+        dropState === 'refused' && 'cursor-not-allowed bg-destructive/10 ring-1 ring-inset ring-destructive/40'
       )}
     >
       <div role="cell">
@@ -88,6 +93,7 @@ export function GroupRow({ group, label, depth, members, counts, collapsed, tick
         )}
       </div>
       <div role="cell" className="flex min-w-0 items-center gap-1.5" style={{ paddingLeft: depth * 20 }}>
+        {grip && <RowGrip grip={grip} hoverGroup="group" />}
         <button
           type="button"
           onClick={() => onToggleCollapse(group)}

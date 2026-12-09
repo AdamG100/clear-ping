@@ -317,10 +317,39 @@ group.
 > **Delete** removes the monitor and every reading it ever had, and cannot be
 > undone. The delete dialog offers to pause it instead.
 
-Monitors are dragged by their handle to put them in order, or into another
-group. Groups are put in order with **Move up** and **Move down**, and moved
-inside another from **Rename, move or delete**. Dragging is off while a search or
-a filter is narrowing the table.
+### Arranging monitors and groups
+
+Both monitors and groups are arranged by dragging the grip (six dots) at the
+left of their row. On a touch screen only the grip starts a drag, so the rest of
+the row still scrolls the page.
+
+- **Reorder.** Drag a row up or down among the rows beside it. Inside a group
+  its own groups come first and its monitors after, each in their own order.
+- **Into a group.** Hold a row over the middle of a group's row and it goes into
+  that group, at the end. Hold it between the rows of an open group and a line
+  shows where it will land. A folded group opens after you hold a row over it for
+  about half a second. Near the top or bottom of the page, dragging scrolls it.
+- **Groups move too.** Drag a group onto another to nest it, or onto a row of a
+  group above to take it out to that level, and everything in it goes with it.
+  A group cannot be put inside itself or a group within it, and the row shows
+  it is not allowed. If the group it goes into already has one of that name,
+  nothing moves and a message says so.
+- **Ungrouped.** Monitors that are in no group are listed under **Ungrouped**
+  once there are groups; drop a monitor there to take it out of its group.
+
+With the keyboard, focus a grip and press:
+
+| Key | What it does |
+|-----|--------------|
+| Up, Down | Move it one place within its level. |
+| Left | Move it out of its group, to the group that holds that group (a group goes just after the one it was in). |
+| Right | Move it into the group directly above it, at the end. |
+
+Each move is announced ("Moved Mail relay into Office / Servers, position 2 of
+4") and focus stays on the grip. Every drop is saved at once and is undone, with
+a message, if it cannot be saved. Dragging is off while a search or a filter is
+narrowing the table. Groups can also be put in order with **Move up** and **Move
+down** in their menu, and renamed or moved from **Rename, move or delete**.
 
 ## Groups
 

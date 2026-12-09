@@ -55,7 +55,7 @@ src/
 | `game-ping/` | Game Server Ping: the games and their regions, with the source of each (`catalogue.ts` for the shapes, `games.ts` for the list), Valve's relays read live (`valve.ts`), testing one region from one probe (`run.ts`), and what a run has found, for the page (`results.ts`, pure). |
 | `bgp/` | BGP monitoring: following RIS Live (`ris-live.ts`) and asking RIPEstat (`ripestat.ts`), judging a prefix (`assess.ts`), learning what is normal for it (`learn.ts`), the monitor that runs it all (`monitor.ts`), keeping it (`store.ts`), how your networks reach a prefix, from this server and each probe agent (`home.ts`), when a route is flapping (`flapping.ts`), exchanges' peering LANs from PeeringDB (`exchanges.ts`), their members' addresses on them from IXPDB (`ixpdb.ts`), and the pure helpers the pages share (`prefix.ts`, `path.ts`, `collectors.ts`, `countries.ts`, and `scope.ts` for narrowing a prefix's page to a place or an upstream). |
 | `db/` | The database: opening and querying it, migrations, maintenance. |
-| `targets/` | Targets and groups as data: checking a new one, sharing, actions taken on several, group paths and health, the Monitors page's layout (`sidebar-layout.ts`) and how a monitor stands (`monitor-state.ts`). |
+| `targets/` | Targets and groups as data: checking a new one, sharing, actions taken on several, group paths and health, the Monitors page's layout (`sidebar-layout.ts`), moving a monitor or group about it (`tree-move.ts`) and where a dragged row would land (`tree-drop.ts`), both pure, and how a monitor stands (`monitor-state.ts`). |
 | `charts/` | Readings turned into what is drawn: series, ticks, colours. |
 | `reports/` | Readings turned into words: outages, evidence for an ISP, where a target's loss is, and the day of readings the overview is worked out from (`day-readings.ts`). |
 | `mcp/` | The MCP server: the protocol and the tools. |
@@ -80,7 +80,7 @@ installs Arc components that import it as `@/lib/utils`.
 | `navigation/` | Getting around: the breadcrumbs above a page (`page-crumbs.tsx`), the quick switcher, the shortcuts dialog and the one hook that hears every shortcut (`use-shortcuts.ts`). |
 | `overview/` | The Overview page: its status panel (`summary.tsx`), the last 24 hours and who had trouble (`day.tsx`), routing, groups and probes, each in the panel and row style of the Monitors page (`panel.tsx`), and placeholders shaped like them (`skeleton.tsx`). |
 | `blacklists/` | The Blacklists page: one row for each blacklist check, with where it is listed (`blacklists-page.tsx`). |
-| `monitors/` | The Monitors page: its table, group rows, toolbar, and what opens from it (groups, sharing, deleting, moving), with dragging a row (`use-target-drag.ts`). |
+| `monitors/` | The Monitors page: its table, group rows, toolbar, and what opens from it (groups, sharing, deleting, moving). Dragging is the shared tree in `src/components/reorderable-tree.tsx`, which both this page and the Blacklists page draw their rows in. |
 | `game-ping/` | Game Server Ping: the page, running a test (`use-region-test.ts`), its progress and summary (`test-summary.tsx`) and the grid of readings (`region-results.tsx`). |
 | `targets/` | A target's page and form, and the panels on it, with what is shared with other pages: the checklist of targets to tick and the status light. |
 | `charts/` | Charts and what drives them: the smoke trace, comparisons, the time range. |
@@ -97,7 +97,7 @@ not here.
 `arc/` is Arc UI, installed with `npx shadcn@latest add @uiarc/<name>`. Leave
 its layout as shadcn makes it. Some of its files are edited (see CLAUDE.md),
 so never reinstall over them. Beside it go the few shared components built on
-Arc that every area uses (`notifications.tsx`, `segmented-field.tsx`,
+Arc that every area uses (`notifications.tsx`, `reorderable-tree.tsx`, `segmented-field.tsx`,
 `required-mark.tsx`, `error-boundary.tsx`, and `search-results.tsx`, which
 every list under a search box is wrapped in).
 
