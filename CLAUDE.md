@@ -164,7 +164,7 @@ Things that bite:
   expandable-card (a `leading` slot for a status dot), slider (a `hideLabel`, for a slider beside a field that shows the label), dropdown-menu (a
   `trigger` of the caller's own, an `align`, and a `trailing` slot and
   `ariaLabel` on an item, for a menu that lists pages, with a count), context-menu (a `trigger` of `contextmenu`, for a right-click on a row that opens on a click), timeline (a `unit` for
-  what its day count counts), alert (its body can hold paragraphs and lists, and a circled tick
+  what its day count counts), accordion (a title can be more than text, and an `onOpenChange`), alert (its body can hold paragraphs and lists, and a circled tick
   for success, like the circled icons of the other tones), lib/use-copy-feedback
   (copies through `src/lib/clipboard.ts`, which works over plain HTTP), and the fields (input,
   textarea, password, search, number, tag input, select), whose focus border is

@@ -28,6 +28,7 @@ import { probeSummaries } from '../targets/probe-checklist'
 import { COMPARE_PROBES, ProbeSwitch } from '../targets/probe-switch'
 import { ViewSwap } from './view-swap'
 import { NetworkLine, ProbeChips } from '../targets/monitor-network'
+import { ProbePanel } from '../targets/probe-panel'
 import type { ProbeAgentOutage, ProbeAgentSummary, ProbeId } from '@/types/probe-agent'
 import { TIME_RANGE_CONFIG } from '@/types/probe'
 import { Sidebar, SIDEBAR_FOLD_MS, SIDEBAR_FOLD_PX, type SidebarPage } from '../sidebar/sidebar'
@@ -2136,7 +2137,7 @@ export function Dashboard() {
                 </div>
                 )}
                 {/* Said only once there is somewhere else it could be from. */}
-                {probeAgents.length > 0 && (
+                {probeAgents.length > 0 && !multiProbe && (
                   <ProbeChips
                     className="mt-1.5"
                     probes={monitorProbeIds.map(id => probeList.find(probe => probe.id === id) ?? { id, name: probeNameOf(id), local: false, state: 'offline' as const })}
@@ -2176,6 +2177,19 @@ export function Dashboard() {
                 It is measured by {selectedAgent?.name}, and {selectedOnHold}. The gap this leaves in the chart is the
                 probe agent&apos;s, not {selectedTarget.name}&apos;s. Readings start again when it is back.
               </Alert>
+            )}
+
+            {multiProbe && (
+              <ProbePanel
+                probes={monitorProbeIds.map(id => probeList.find(probe => probe.id === id) ?? { id, name: probeNameOf(id), local: false, state: 'offline' as const })}
+                readings={latest[selectedTarget.id]?.byProbe ?? {}}
+                lossLabel={vocabulary.lossTitle.toLowerCase()}
+                selected={comparingProbes ? null : shownProbe}
+                onSelect={view => {
+                  setProbeTabPressed(view)
+                  startProbeSwitch(() => { setProbeChoice({ targetId: selectedTargetId, view }); setZoom(null) })
+                }}
+              />
             )}
 
             {multiProbe && (

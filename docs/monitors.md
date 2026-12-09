@@ -200,6 +200,11 @@ Click a monitor on the Monitors page to open it.
 
   ![A day of response times with one spike to over a second in a band along the top](screenshots/spikes.jpg)
 
+- **Probes**: a monitor measured from several probes has a **Probes** line
+  under its name that says how many there are and how many are offline. Open it
+  for a card for each probe (offline ones first) with its newest reading and,
+  for a probe agent that is offline, when it was last seen. Click a card to
+  look at that probe alone. It stays open or closed the way you left it.
 - **Which probe**: a monitor measured from several probes has a switch for
   them, and **Compare**, where its page opens, draws every probe's line on one chart, which is how
   you tell a problem near one probe from a problem at the monitor itself.

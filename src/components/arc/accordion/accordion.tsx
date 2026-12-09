@@ -9,12 +9,15 @@ import type { TargetAndTransition, Variants } from "motion/react";
 import { motionTokens } from "../lib/motion-tokens";
 import styles from "./accordion.module.css";
 
-export interface AccordionItem { title: string; content: ReactNode; }
+/** A title can be more than text: a summary with a coloured count. (ClearPing's addition.) */
+export interface AccordionItem { title: ReactNode; content: ReactNode; }
 export interface AccordionProps {
   items: AccordionItem[];
   defaultOpen?: number;
   /** "lg" suits page-level FAQs: questions at the large text size, answers at body size. */
   size?: "md" | "lg";
+  /** Told when a panel opens (its index) or all are closed (null), to remember it. (ClearPing's addition.) */
+  onOpenChange?: (open: number | null) => void;
 }
 
 /** Height follows the content on a spring that never overshoots; closed panels leave the accessibility tree once they finish collapsing. */
@@ -35,12 +38,12 @@ const contentMotion: Variants = {
 const panelStill: Variants = { open: { ...panelOpen, transition: { duration: 0 } }, closed: { ...panelClosed, transition: { duration: 0 } } };
 const contentStill: Variants = { open: { ...contentOpen, transition: { duration: 0 } }, closed: { ...contentClosed, transition: { duration: 0 } } };
 
-export function Accordion({ items, defaultOpen = 0, size = "md" }: AccordionProps) {
+export function Accordion({ items, defaultOpen = 0, size = "md", onOpenChange }: AccordionProps) {
   const initialValue = defaultOpen >= 0 && defaultOpen < items.length ? String(defaultOpen) : "";
   const [openValue, setOpenValue] = useState(initialValue);
   const reduced = useReducedMotion();
-  return <AccordionPrimitive.Root className={[styles.accordion, size === "lg" ? styles.lg : ""].filter(Boolean).join(" ")} type="single" collapsible value={openValue} onValueChange={setOpenValue}>
-    {items.map((item, index) => { const open = openValue === String(index); return <AccordionPrimitive.Item className={styles.item} value={String(index)} key={`${item.title}-${index}`}>
+  return <AccordionPrimitive.Root className={[styles.accordion, size === "lg" ? styles.lg : ""].filter(Boolean).join(" ")} type="single" collapsible value={openValue} onValueChange={value => { setOpenValue(value); onOpenChange?.(value === "" ? null : Number(value)); }}>
+    {items.map((item, index) => { const open = openValue === String(index); return <AccordionPrimitive.Item className={styles.item} value={String(index)} key={index}>
       <AccordionPrimitive.Header className={styles.header}>
         <AccordionPrimitive.Trigger className={styles.trigger}>
           <span>{item.title}</span><motion.span className={styles.icon} initial={false} animate={{ rotate: open ? 180 : 0 }} transition={reduced ? { duration: 0 } : motionTokens.spring.snappy}><ChevronDown width={17} height={17} aria-hidden="true" /></motion.span>
