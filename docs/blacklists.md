@@ -88,13 +88,14 @@ Each row of the table is one list:
 |---|---|
 | **Blacklist** | The list's name and its DNS zone |
 | **Type** | IPv4, IPv4 and IPv6, or Domain |
-| **Status** | **Listed on N**, which opens to the addresses with the list's codes, what they mean and its own reason; **Clean**; or **Not answering**, with why |
+| **Status** | **Listed on N**, which opens a small panel with the addresses, the list's codes, what they mean and its own reason; **Clean**; or **Not answering**, which opens to why |
 | **Last test** | When the list was last asked |
 | **Listings, 7 days** | One bar a day for how many of the check's addresses the list had, and the total |
 | **Delisting** | **Request removal**, the list's own page for looking an entry up and asking for removal |
 
-Lists that have you come first, then those that did not answer, then the rest
-from A to Z. On a narrow screen the table scrolls sideways inside its card.
+Click a column's header to sort by it, and again to reverse it; **Delisting**
+cannot be sorted. Lists that have you come first, then those that did not
+answer, then the rest from A to Z. On a narrow screen each list becomes a card.
 Under it is a strip of the last 30 days of checks.
 
 ## On the Overview

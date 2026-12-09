@@ -130,7 +130,6 @@ export function BlacklistPanel({ targetId, host, latest, statistics, points, con
           <div className="mt-3">
             <BlacklistTable
               rows={filterRows(rows, filter)}
-              addresses={reading.addresses}
               checkedAt={latest?.timestamp}
               history={history}
               emptyMessage={EMPTY[filter]}
