@@ -6,9 +6,10 @@ import { Input } from '@/components/arc/input/input'
 import { PasswordField } from '@/components/arc/password-field/password-field'
 import { Select } from '@/components/arc/select/select'
 import { DEFAULT_BLACKLIST_HOURS, MAX_BLACKLIST_HOURS, MIN_BLACKLIST_HOURS } from '@/lib/probes/blacklist/cadence'
-import { BLACKLISTS, DEFAULT_BLACKLIST_IDS, type BlacklistKind } from '@/lib/probes/blacklist/lists'
+import { BLACKLISTS, DEFAULT_BLACKLIST_IDS, isSndsList, type BlacklistKind } from '@/lib/probes/blacklist/lists'
 import { DQS_KEY_HEADER, hasDqsKey } from '@/lib/probes/blacklist/settings'
 import type { ProbeConfig } from '@/types/probe'
+import { SNDS_HINT, useSndsConfigured } from './use-snds'
 
 /**
  * What a blacklist monitor can be told: how often to ask, which lists, which
@@ -64,6 +65,7 @@ export function BlacklistFields({
   onChange: (changes: Partial<BlacklistDraft>) => void
 }) {
   const lists = BLACKLISTS.filter(list => list.kind === kind)
+  const sndsMissing = useSndsConfigured() === false && lists.some(isSndsList) && draft.lists.some(id => id.startsWith('snds-'))
   const hours = [...new Set([...HOURS, draft.checkHours])].filter(hour => hour >= MIN_BLACKLIST_HOURS && hour <= MAX_BLACKLIST_HOURS).sort((a, b) => a - b)
   const toggle = (id: string, on: boolean) => onChange({ lists: on ? [...draft.lists, id] : draft.lists.filter(each => each !== id) })
 
@@ -90,6 +92,7 @@ export function BlacklistFields({
             />
           ))}
         </div>
+        {sndsMissing && <p className="text-xs text-muted-foreground">{SNDS_HINT}.</p>}
         <div className="flex gap-2 pt-1">
           <Button type="button" variant="secondary" size="sm" onClick={() => onChange({ lists: [...draft.lists.filter(id => !lists.some(list => list.id === id)), ...lists.map(list => list.id)] })}>
             Ask all

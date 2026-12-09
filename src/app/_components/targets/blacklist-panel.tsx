@@ -4,6 +4,7 @@ import { Badge } from '@/components/arc/badge/badge'
 import { formatInZone } from '@/lib/time-zone'
 import { DEFAULT_BLACKLIST_HOURS } from '@/lib/probes/blacklist/cadence'
 import { Lookups } from './domain-panel'
+import { SNDS_HINT } from './use-snds'
 import { Masked } from '../privacy/masked'
 import type { DataPoint, LatestMeasurement, ProbeConfig, TargetStatistics } from '@/types/probe'
 
@@ -97,6 +98,8 @@ export function BlacklistPanel({ latest, statistics, points, config, compact }: 
             </ul>
           )}
           {reading.more ? <p className="mt-3 text-xs text-muted-foreground">{reading.more} more entries are not shown.</p> : null}
+
+          {reading.sndsKeyMissing && <p className="mt-4 text-xs text-muted-foreground">{SNDS_HINT}.</p>}
 
           {reading.unchecked.length > 0 && (
             <details className="mt-5 border-t border-border pt-4 text-sm text-muted-foreground">

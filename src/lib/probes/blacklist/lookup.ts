@@ -1,7 +1,8 @@
 import { Resolver } from 'node:dns/promises'
 import type { BlacklistListing, BlacklistReading, BlacklistUnchecked } from '@/types/probe'
 import { reverseAddress, type BlacklistSubject } from './address'
-import { meaningOf, zoneFor, type BlacklistList } from './lists'
+import { isSndsList, meaningOf, zoneFor, type BlacklistList } from './lists'
+import { askSnds, type SndsFeeds } from './snds'
 
 /**
  * Asking blocklists whether an address or a domain is on them.
@@ -41,6 +42,8 @@ export interface BlacklistLookupOptions {
   resolverAddress?: string
   /** For tests. */
   resolver?: BlacklistResolver
+  /** What Microsoft's SNDS feeds say, for its lists. Without it (no key is set) those lists are left out. */
+  snds?: SndsFeeds | null
 }
 
 type Answer =
@@ -127,13 +130,48 @@ function nameParts(subject: BlacklistSubject, list: BlacklistList): { label: str
 export async function checkBlacklists(subject: BlacklistSubject, options: BlacklistLookupOptions): Promise<BlacklistReading> {
   const resolver = resolverFor(options)
   const kind = subject.kind
-  const lists = options.lists.filter(list => list.kind === kind)
+  const wanted = options.lists.filter(list => list.kind === kind)
+  const feeds = options.snds ?? null
+  const lists = wanted.filter(list => !isSndsList(list) || feeds)
+  // Without a key the SNDS lists are neither checked nor unchecked: the page says how to add one.
+  const sndsKeyMissing = !feeds && subject.kind === 'ip' && subject.addresses.some(address => !address.includes(':')) && wanted.some(isSndsList)
 
   const listed: BlacklistListing[] = []
   const unchecked: BlacklistUnchecked[] = []
   let checked = 0
 
+  /** The SNDS lists are answered from feeds read already: nothing is asked. */
+  function checkSndsList(list: BlacklistList, feeds: SndsFeeds): void {
+    const found: BlacklistListing[] = []
+    let failure: string | undefined
+    for (const address of subject.kind === 'ip' ? subject.addresses.filter(each => !each.includes(':')) : []) {
+      const answer = askSnds(list, address, feeds)
+      if (answer.state === 'listed') {
+        found.push({
+          list: list.id,
+          name: list.name,
+          ...(subject.kind === 'ip' && subject.addresses.length > 1 ? { address } : {}),
+          codes: [],
+          reason: answer.reason,
+          url: list.url,
+        })
+      } else if (answer.state === 'unknown') failure = answer.why
+    }
+    if (found.length > 0) {
+      listed.push(...found)
+      checked++
+    } else if (failure !== undefined) {
+      unchecked.push({ list: list.id, name: list.name, why: failure })
+    } else {
+      checked++
+    }
+  }
+
   async function checkList(list: BlacklistList): Promise<void> {
+    if (isSndsList(list)) {
+      if (feeds) checkSndsList(list, feeds)
+      return
+    }
     const parts = nameParts(subject, list)
     if (parts.length === 0) return // nothing it can be asked, such as an IPv6 address of a list of IPv4 ones
 
@@ -192,6 +230,7 @@ export async function checkBlacklists(subject: BlacklistSubject, options: Blackl
     listed: listed.slice(0, MAX_KEPT),
     ...(listed.length > MAX_KEPT ? { more: listed.length - MAX_KEPT } : {}),
     unchecked,
+    ...(sndsKeyMissing ? { sndsKeyMissing: true as const } : {}),
     addresses: subject.kind === 'ip' ? subject.addresses.length : 1,
     ...(checked === 0 ? { lookup: 'error' as const } : {}),
   }

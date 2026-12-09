@@ -196,6 +196,54 @@ How it works:
   and, quietly, the lists that could not be checked. Under it is a strip of the
   last 30 days of checks. It has no time range, and no route to trace.
 
+### Microsoft SNDS
+
+Outlook, Hotmail and Live have no blocklist you can ask. Microsoft tells the
+owner of an address how it rates it through **Smart Network Data Services
+(SNDS)**, so a blacklist check can read that too, with three lists of its own:
+
+- **Microsoft SNDS Blocklist**: the address is inside a range Outlook is
+  blocking. The reason is Microsoft's own comment on it. Ask for removal at
+  [sender.office.com](https://sender.office.com/).
+- **Microsoft SNDS Red** and **Microsoft SNDS Yellow**: how Outlook's filter
+  rated the address on the latest day it has, with the complaint rate and the
+  spam trap hits in the reason. Red is the worse of the two and is removed at
+  [sender.office.com](https://sender.office.com/); yellow is a warning, and
+  what to fix is on your [SNDS page](https://sendersupport.olc.protection.outlook.com/snds/).
+
+To turn them on:
+
+1. Register at [Microsoft SNDS](https://sendersupport.olc.protection.outlook.com/snds/)
+   and add the addresses you send mail from. Microsoft asks you to prove the
+   addresses are yours.
+2. In SNDS, open **Automated Data Access** and turn it on. It shows a key.
+3. In ClearPing, open **Settings → Blacklists**, paste it into **SNDS key** and
+   Save. **Test** fetches the list of blocked ranges with the key and says how
+   many it sees, or why it could not. Only an admin sees this page.
+
+The key is one for the whole dashboard, and covers every address registered to
+that SNDS account. It is a secret: it is never shown again, returned by the API,
+put in an export or written to the logs.
+
+The three lists are on to begin with, but are only checked once a key is set.
+Without one they are left out, neither clean nor "could not be checked", and a
+check's page says **Add a Microsoft SNDS key in Settings to include Outlook,
+Hotmail and Live**. For a range, every address in it is looked up.
+
+What to know:
+
+- **SNDS only knows the addresses registered to your account**, and only
+  reports those that sent mail to Microsoft on the day. An address that is in
+  neither feed is shown as clean, which for Red and Yellow means "not rated",
+  not "good". Addresses are only ever IPv4; domains and IPv6 addresses are not
+  asked.
+- The two feeds are fetched from Microsoft at most once an hour, and shared by
+  every check, however many there are. A feed that cannot be read (a wrong key,
+  Microsoft down, no answer within 15 seconds) leaves the lists that need it as
+  "could not be checked" with the reason, and is tried again after ten minutes.
+- Like the other lists, SNDS is asked from the dashboard only, never from a probe
+  agent.
+
 ## Cron jobs
 
 ![A cron job's page: the URL for the job to call, a crontab line, and how long runs take and how many were missed](screenshots/cron-job.jpg)

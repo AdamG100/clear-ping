@@ -1,8 +1,9 @@
 import type { BlacklistReading, ProbeConfig, ProbeResult } from '@/types/probe'
 import { parseBlacklistTarget } from './blacklist/address'
-import { listsFor } from './blacklist/lists'
+import { isSndsList, listsFor } from './blacklist/lists'
 import { checkBlacklists, type BlacklistResolver } from './blacklist/lookup'
 import { dqsKeyOf } from './blacklist/settings'
+import { sndsSource, type SndsFeeds } from './blacklist/snds'
 import { failedProbe } from './result'
 import { logReading } from './log'
 
@@ -24,6 +25,8 @@ import { logReading } from './log'
 export interface BlacklistEnvironment {
   now?: () => number
   resolver?: BlacklistResolver
+  /** Microsoft's SNDS feeds, or null for no key. Otherwise the dashboard's own (a process without one has no key). */
+  snds?: SndsFeeds | null
 }
 
 /** The names of the lists a monitor is on, without a long list running on. */
@@ -48,8 +51,13 @@ export async function executeBlacklistProbe(
   if (!parsed.ok) return failedProbe(targetId, timestamp, parsed.error)
   const { subject } = parsed
 
+  const lists = listsFor(subject.kind, config.lists)
+  // Fetched only when a list needs it, and by the dashboard, which holds the key.
+  const snds = environment.snds !== undefined ? environment.snds : lists.some(isSndsList) ? await sndsSource()?.() ?? null : null
+
   const reading: BlacklistReading = await checkBlacklists(subject, {
-    lists: listsFor(subject.kind, config.lists),
+    lists,
+    snds,
     dqsKey: dqsKeyOf(config),
     resolverAddress: config.resolver,
     resolver: environment.resolver,
@@ -63,7 +71,9 @@ export async function executeBlacklistProbe(
       timestamp,
       reading.unchecked.length > 0
         ? `None of the ${reading.unchecked.length} lists could be checked: ${why}`
-        : `${subject.text} cannot be asked of any list chosen: none of them takes that kind of address`,
+        : reading.sndsKeyMissing
+          ? 'Only Microsoft SNDS lists are chosen and no SNDS key is set: add one in Settings'
+          : `${subject.text} cannot be asked of any list chosen: none of them takes that kind of address`,
       { details: { blacklist: reading } }
     )
   }

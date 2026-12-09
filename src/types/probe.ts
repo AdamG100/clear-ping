@@ -263,6 +263,8 @@ export interface BlacklistReading {
   more?: number;
   /** Set when not one list could be asked, so nothing is known. */
   lookup?: 'error';
+  /** Microsoft SNDS lists were meant to be asked but no SNDS key is set, so they were left out. */
+  sndsKeyMissing?: true;
 }
 
 /** What is known of a certificate a server presented. */

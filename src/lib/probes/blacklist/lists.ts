@@ -6,6 +6,10 @@
  * as itself in front of it, and an answer in 127.0.0.0/8 means "listed". Only
  * free lists are here. Pure, with no Node imports: the add-monitor dialog
  * shows them.
+ *
+ * Microsoft has no blocklist in DNS. Its three entries (source `snds`) are read
+ * from the feeds of the account that owns the addresses at Microsoft's Smart
+ * Network Data Services instead, and are only asked once a key for it is set.
  */
 
 export type BlacklistKind = 'ip' | 'domain'
@@ -27,7 +31,12 @@ export interface BlacklistList {
   dqs?: 'zen' | 'dbl'
   /** Answers that are the list refusing the question, not an entry (all of 127.255.255.0/24 is that on every list). */
   refusals?: string[]
+  /** Where the answer comes from: a DNS zone (the usual), or Microsoft's SNDS feeds, which need a key. */
+  source?: 'dns' | 'snds'
 }
+
+/** The lists of Microsoft's Smart Network Data Services, which are not in DNS. */
+export const isSndsList = (list: Pick<BlacklistList, 'source'>): boolean => list.source === 'snds'
 
 const ip = (id: string, name: string, zone: string, url: string, options: Partial<BlacklistList> = {}): BlacklistList =>
   ({ id, name, zone, kind: 'ip', ipv6: false, url, defaultOn: true, ...options })
@@ -71,6 +80,10 @@ export const BLACKLISTS: readonly BlacklistList[] = [
   ip('fusionzero', '0spam', '0spam.fusionzero.com', 'https://0spam.fusionzero.com/'),
   ip('cart00ney', 'Cart00ney', 'cart00ney.surriel.com', 'https://psbl.org/', { defaultOn: false }),
   ip('jippg', 'JIPPG mail abuse', 'mail-abuse.blacklist.jippg.org', 'https://blacklist.jippg.org/'),
+
+  ip('snds-blocked', 'Microsoft SNDS Blocklist', 'snds:blocked', 'https://sender.office.com/', { source: 'snds' }),
+  ip('snds-red', 'Microsoft SNDS Red', 'snds:red', 'https://sender.office.com/', { source: 'snds' }),
+  ip('snds-yellow', 'Microsoft SNDS Yellow', 'snds:yellow', 'https://sendersupport.olc.protection.outlook.com/snds/', { source: 'snds' }),
 
   domain('dbl', 'Spamhaus DBL', 'dbl.spamhaus.org', 'https://check.spamhaus.org/', { dqs: 'dbl', refusals: ['127.0.1.255'] }),
   domain('surbl', 'SURBL', 'multi.surbl.org', 'https://surbl.org/surbl-analysis'),

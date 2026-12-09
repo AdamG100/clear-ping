@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { parseBlacklistTarget, type BlacklistSubject } from './address'
-import { blacklistById, listsFor } from './lists'
+import { blacklistById, isSndsList, listsFor } from './lists'
 import { MAX_IN_FLIGHT, checkBlacklists, readAnswers, type BlacklistResolver } from './lookup'
 
 const subject = (text: string): BlacklistSubject => {
@@ -161,7 +161,7 @@ describe('checkBlacklists', () => {
       },
       resolveTxt: async () => [],
     }
-    const lists = listsFor('ip')
+    const lists = listsFor('ip').filter(list => !isSndsList(list))
     expect(lists.length).toBeGreaterThan(MAX_IN_FLIGHT)
     const reading = await checkBlacklists(subject('192.0.2.1'), { lists, resolver })
     expect(most).toBeLessThanOrEqual(MAX_IN_FLIGHT)
