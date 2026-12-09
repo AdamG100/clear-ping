@@ -20,37 +20,43 @@ export function Block({ className = '', style }: { className?: string; style?: R
 export function ReadoutSkeleton() {
   return (
     // The same grid and the same boxes as the cards these stand in for, down
-    // to how the four figures fold at each width.
-    <div className={STAT_GRID} aria-hidden="true">
-      {[0, 1, 2].map(i => (
-        <div
-          key={i}
-          className={cn(
-            '@container/card rounded-3xl border border-border bg-card p-4 @2xl/main:p-6',
-            i === 0 && STAT_GRID_LEAD
-          )}
-        >
-          <div className="flex items-center justify-between gap-3">
-            <Block className="h-5 w-28" />
-            <Block className="h-6 w-16 rounded-full" />
+    // to how the figures fold at each width.
+    <div className="space-y-2.5" aria-hidden="true">
+      <div className="flex items-center justify-between gap-2 px-1">
+        <Block className="h-3.5 w-36" />
+        <Block className="h-3.5 w-14" />
+      </div>
+      <div className={STAT_GRID}>
+        {[0, 1, 2].map(i => (
+          <div
+            key={i}
+            className={cn(
+              '@container/card rounded-3xl border border-border bg-card p-4 @2xl/main:p-5',
+              i === 0 && STAT_GRID_LEAD
+            )}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <Block className="h-5 w-28" />
+              <Block className="h-5 w-16 rounded-full" />
+            </div>
+            <Block className="mt-3 h-9 w-32" />
+            <Block className="mt-1.5 h-3 w-40" />
+            {/* The bar of the spread with its ends and key under it, or of loss with its key. */}
+            <Block className="mt-3.5 h-4 w-full rounded-full" />
+            <Block className="mt-1.5 h-3 w-full" />
+            <div className="mt-3 grid grid-cols-2 gap-3 border-t border-border pt-3">
+              {/* As tall as a label over a figure, so the cards do not grow when
+                  the figures arrive and push the chart down the page. */}
+              {[0, 1].map(j => (
+                <div key={j} className="flex h-[40.5px] flex-col justify-between py-1">
+                  <Block className="h-2 w-8" />
+                  <Block className="h-4 w-12" />
+                </div>
+              ))}
+            </div>
           </div>
-          <Block className="mt-4 h-9 w-32 @2xl/main:mt-5" />
-          <Block className="mt-2 h-3 w-40" />
-          {/* The bar of the spread with its ends and key under it, or of loss with its key. */}
-          <Block className="mt-4 h-5 w-full rounded-full @2xl/main:mt-5" />
-          <Block className="mt-1.5 h-3.5 w-full" />
-          <div className="mt-4 grid grid-cols-2 gap-3 border-t border-border pt-4 @2xs/card:grid-cols-3">
-            {/* As tall as a label over a figure, so the cards do not grow when
-                the figures arrive and push the chart down the page. */}
-            {[0, 1, 2].map(j => (
-              <div key={j} className="flex h-[40.5px] flex-col justify-between py-1">
-                <Block className="h-2 w-8" />
-                <Block className="h-4 w-12" />
-              </div>
-            ))}
-          </div>
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
   )
 }
