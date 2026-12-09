@@ -226,6 +226,8 @@ Click a monitor on the Monitors page to open it.
   each beside its colour from the grid. Click a probe's name or one of its squares to see that probe
   on its own. On a narrow screen the grid scrolls sideways inside its card.
   The table under the heatmap gives each probe's figures for the period.
+  Untick a probe's box in the table to take it off the heatmap, or tick it to
+  put it back; **All probes** above the table ticks or unticks every one.
 - **IPv4 and IPv6**: a name measured over both has a line for each
   ([IPv4 and IPv6](automatic-probing.md#ipv4-and-ipv6)).
 - **What the latest reading learned** beyond its timings: the status a web

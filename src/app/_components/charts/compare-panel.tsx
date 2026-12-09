@@ -359,8 +359,11 @@ export function ComparePanel({
   // Until the viewer ticks something, a change in how many lines there are
   // (a resolver added to the list) settles it again.
   const [choice, setChoice] = useState<{ owner: string; count: number; hidden: ReadonlySet<string>; untouched: boolean } | null>(null)
+  // One monitor from every probe: a heatmap, a row for each probe, reads better than many lines.
+  const heatmap = probes === 'all' && !split && !drawn && targets.length === 1 && onSelectProbe !== undefined
   if (owner !== null && rows.length > 0 && (choice?.owner !== owner || (choice.untouched && choice.count !== rows.length))) {
-    setChoice({ owner, count: rows.length, hidden: hiddenAtFirst(rows), untouched: true })
+    // A heatmap stays readable with every probe in it, so it starts with all of them.
+    setChoice({ owner, count: rows.length, hidden: heatmap ? NONE_HIDDEN : hiddenAtFirst(rows), untouched: true })
   }
   const hidden = choice?.owner === owner ? choice.hidden : NONE_HIDDEN
   const setHidden = (next: ReadonlySet<string>) => {
@@ -376,8 +379,7 @@ export function ComparePanel({
 
   const lines = useMemo(() => rows.map(row => row.line).filter(line => !hidden.has(line.key)), [rows, hidden])
   const hiddenCount = rows.length - lines.length
-  // One monitor from every probe: a heatmap, a row for each probe, reads better than many lines.
-  const heatmap = probes === 'all' && !split && !drawn && targets.length === 1 && onSelectProbe !== undefined
+  const lineWord = heatmap ? 'probe' : 'line'
   const hasMeasurements = rows.some(row => (row.statistics?.sampleCount ?? 0) > 0)
 
   return (
@@ -432,10 +434,10 @@ export function ComparePanel({
               animate={{ opacity: 1 }}
               transition={{ duration: 0.2, ease: 'easeOut' }}
             >
-              {heatmap ? (
+              {heatmap && lines.length > 0 ? (
                 <ProbeHeatmap
                   probes={rows.flatMap(row =>
-                    row.probe
+                    row.probe && !hidden.has(row.line.key)
                       ? [{
                           id: row.probe,
                           name: probeNames?.get(row.probe) ?? row.probe,
@@ -452,7 +454,7 @@ export function ComparePanel({
                   onSelectProbe={onSelectProbe}
                   mask={mask.text}
                 />
-              ) : lines.length > 0 ? (
+              ) : !heatmap && lines.length > 0 ? (
                 <CompareTrace
                   lines={lines}
                   start={snapshot.start}
@@ -464,9 +466,9 @@ export function ComparePanel({
                 />
               ) : (
                 <div className="flex h-[20rem] flex-col items-center justify-center gap-2 text-center">
-                  <p className="text-sm text-foreground">Every line is hidden</p>
+                  <p className="text-sm text-foreground">Every {lineWord} is hidden</p>
                   <p className="max-w-sm text-xs text-muted-foreground">
-                    Tick a line in the table below to put it back on the chart.
+                    Tick a {lineWord} in the table below to put it back on the {heatmap ? 'heatmap' : 'chart'}.
                   </p>
                 </div>
               )}
@@ -484,10 +486,10 @@ export function ComparePanel({
                 are, so it is plain that ticking them is how. One box ticks or
                 unticks them all, lined up over the rows' own: comparing two
                 lines among twenty starts from none, then the two ticked. */}
-            {rows.length > 1 && !heatmap && (
+            {rows.length > 1 && (
               <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 pl-1">
                 <Checkbox
-                  label="All lines"
+                  label={heatmap ? 'All probes' : 'All lines'}
                   checked={hiddenCount === 0 ? true : hiddenCount === rows.length ? false : 'indeterminate'}
                   onCheckedChange={() => setHidden(hiddenCount === 0 ? new Set(rows.map(row => row.line.key)) : new Set())}
                 />
@@ -498,7 +500,7 @@ export function ComparePanel({
                   {' · '}
                   {rows.length > CROWDED && choice?.untouched
                     ? `With this many, the chart starts with the ${DRAWN_AT_FIRST} that lost the most, or else the slowest. Tick others to add them.`
-                    : 'Tick or untick a line to show or hide it.'}
+                    : `Tick or untick a ${lineWord} to show or hide it.`}
                 </p>
               </div>
             )}
@@ -546,17 +548,18 @@ export function ComparePanel({
                               line's own colour, so it is the line's key too.
                               Held to the row's height; its hit area is the
                               full 44px all the same. */}
-                          {!heatmap && <span className="-my-3 -ml-3 -mr-1 flex shrink-0">
+                          {/* On the heatmap a probe has no colour of its own, so its box keeps the usual one. */}
+                          <span className="-my-3 -ml-3 -mr-1 flex shrink-0">
                             <Checkbox
                               checked={!off}
                               onCheckedChange={() => {
                                 toggleLine(line.key)
                                 setHighlighted(null)
                               }}
-                              aria-label={`Show ${line.label} on the chart`}
-                              style={{ '--control-on': line.color, '--control-glyph': 'var(--surface)' } as CSSProperties}
+                              aria-label={heatmap ? `Show ${name} on the heatmap` : `Show ${line.label} on the chart`}
+                              style={heatmap ? undefined : ({ '--control-on': line.color, '--control-glyph': 'var(--surface)' } as CSSProperties)}
                             />
-                          </span>}
+                          </span>
                           {onSelectTarget ? (
                             <Tooltip content={`Open ${target.name}`}>
                               <button
