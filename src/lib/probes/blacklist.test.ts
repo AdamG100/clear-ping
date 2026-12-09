@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { executeBlacklistProbe, isNotChecked } from './blacklist'
 import type { BlacklistResolver } from './blacklist/lookup'
+import { listedNames, resultsOf } from './blacklist/standing'
 import { isNotRecorded } from './unrecorded'
 
 const failure = (code: string) => Object.assign(new Error(code), { code })
@@ -23,7 +24,7 @@ describe('executeBlacklistProbe', () => {
   it('is up while it is on no list, with how many were asked', async () => {
     const result = await executeBlacklistProbe('t', '192.0.2.1', {}, { resolver: resolverOf({}), now: at })
     expect(result).toMatchObject({ success: true, latency: null, packetLoss: 0 })
-    expect(result.details?.blacklist?.listed).toEqual([])
+    expect(resultsOf(result.details?.blacklist).every(each => each.state === 'clean')).toBe(true)
     expect(result.details?.blacklist?.checked).toBeGreaterThan(10)
     expect(isNotRecorded(result)).toBe(false)
   })
@@ -34,8 +35,8 @@ describe('executeBlacklistProbe', () => {
       now: at,
     })
     expect(result).toMatchObject({ success: false, packetLoss: 100, errorMessage: 'Listed on 3: Spamhaus ZEN, Barracuda, SpamCop' })
-    expect(result.details?.blacklist?.listed.map(each => each.list)).toEqual(['zen', 'barracuda', 'spamcop'])
-    expect(result.details?.blacklist?.listed[0].reason).toBe('Listed for tests')
+    expect(resultsOf(result.details?.blacklist).filter(each => each.state === 'listed').map(each => each.list)).toEqual(['zen', 'barracuda', 'spamcop'])
+    expect(resultsOf(result.details?.blacklist)[0].hits?.[0].reason).toBe('Listed for tests')
     expect(isNotRecorded(result)).toBe(false)
   })
 
@@ -59,7 +60,17 @@ describe('executeBlacklistProbe', () => {
       now: at,
     })
     expect(result.success).toBe(false)
-    expect(result.details?.blacklist?.listed).toHaveLength(1)
+    expect(listedNames(result.details?.blacklist)).toEqual(['Spamhaus ZEN'])
+  })
+
+  it('asks a mix of addresses and domains, each of the lists that take it, and keeps what they are called', async () => {
+    const result = await executeBlacklistProbe('t', '127.0.0.2, 198.51.100.0/30, bad.example.net', { lists: ['zen', 'dbl'] }, {
+      resolver: resolverOf({ '2.0.0.127.zen.spamhaus.org': ['127.0.0.2'], 'bad.example.net.dbl.spamhaus.org': ['127.0.1.2'] }),
+      names: { '127.0.0.2': 'mail.example.net' },
+      now: at,
+    })
+    expect(result).toMatchObject({ success: false, errorMessage: 'Listed on 2: Spamhaus ZEN, Spamhaus DBL' })
+    expect(result.details?.blacklist).toMatchObject({ addresses: 6, names: { '127.0.0.2': 'mail.example.net' } })
   })
 
   it('fails with the reason for an address it cannot read', async () => {

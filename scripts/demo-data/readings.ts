@@ -1,5 +1,6 @@
 import type { GameServerInfo, ProbeDetails, ProbeMeasurement } from '../../src/types/probe'
 import type { DemoMonitor } from './monitors'
+import { blacklistById, isSndsList, listsFor } from '../../src/lib/probes/blacklist/lists'
 
 /**
  * Two days of made-up readings for a demo monitor, ending at a moment given:
@@ -231,15 +232,12 @@ function heartbeatReadings(monitor: DemoMonitor, now: number, random: () => numb
 }
 
 /** The lists the test entry 127.0.0.2 is on: every DNS blocklist answers for it. */
-const LISTED_ON = [
-  { list: 'zen', name: 'Spamhaus ZEN', url: 'https://check.spamhaus.org/', reason: 'Listed as a test entry' },
-  { list: 'barracuda', name: 'Barracuda', url: 'https://www.barracudacentral.org/lookups', reason: 'Listed as a test entry' },
-  { list: 'dronebl', name: 'DroneBL', url: 'https://dronebl.org/lookup', reason: 'Listed as a test entry' },
-]
+const LISTED_ON = ['zen', 'barracuda', 'dronebl']
 
 /** Blocklists asked every six hours: the test entry is on three of them, the other address on none. */
 function blacklistReadings(monitor: DemoMonitor, now: number): DemoReading[] {
   const listed = monitor.host === '127.0.0.2'
+  const asked = listsFor('ip').filter(list => !isSndsList(list))
   const readings: DemoReading[] = []
   for (let at = now - 20_000; at >= now - HOURS_OF_READINGS * 3_600_000; at -= 6 * 3_600_000) {
     readings.unshift({
@@ -250,13 +248,15 @@ function blacklistReadings(monitor: DemoMonitor, now: number): DemoReading[] {
       packetLoss: 0,
       jitter: null,
       success: !listed,
-      errorMessage: listed ? `Listed on ${LISTED_ON.length}: ${LISTED_ON.map(each => each.name).join(', ')}` : undefined,
+      errorMessage: listed ? `Listed on ${LISTED_ON.length}: ${LISTED_ON.map(id => blacklistById(id)?.name).join(', ')}` : undefined,
       details: {
         blacklist: {
-          checked: 31,
+          checked: asked.length,
           addresses: 1,
-          unchecked: [],
-          listed: listed ? LISTED_ON.map(each => ({ ...each, codes: ['127.0.0.2'] })) : [],
+          results: asked.map(list => listed && LISTED_ON.includes(list.id)
+            ? { list: list.id, state: 'listed' as const, hits: [{ address: monitor.host, codes: ['127.0.0.2'], reason: 'Listed as a test entry' }] }
+            : { list: list.id, state: 'clean' as const }),
+          names: { [monitor.host]: listed ? 'test.example.net' : 'mail.example.net' },
         },
       },
     })

@@ -33,7 +33,7 @@ export function hasDqsKey(config: ProbeConfig | undefined): boolean {
 export function validateBlacklistSettings(host: string, input: Record<string, unknown>): BlacklistSettings {
   const parsed = parseBlacklistTarget(host)
   if (!parsed.ok) return { ok: false, error: parsed.error }
-  const kind = parsed.subject.kind
+  const { ips, domains } = parsed.subject
   const config: ProbeConfig = {}
 
   const hours = input.checkHours
@@ -50,10 +50,9 @@ export function validateBlacklistSettings(host: string, input: Record<string, un
     }
     const ids = new Set(input.lists as string[])
     const chosen = BLACKLISTS.filter(list => ids.has(list.id)).map(list => list.id)
-    if (listsFor(kind, chosen).length === 0) {
-      return { ok: false, error: kind === 'domain' ? 'Choose at least one list of domains' : 'Choose at least one list of addresses' }
-    }
-    if (!isDefaultChoice(kind, chosen)) config.lists = chosen
+    if (ips.length > 0 && listsFor('ip', chosen).length === 0) return { ok: false, error: 'Choose at least one list of addresses' }
+    if (domains.length > 0 && listsFor('domain', chosen).length === 0) return { ok: false, error: 'Choose at least one list of domains' }
+    if (!isDefaultChoice('ip', chosen) || !isDefaultChoice('domain', chosen)) config.lists = chosen
   }
 
   const resolver = typeof input.resolver === 'string' ? input.resolver.trim() : ''

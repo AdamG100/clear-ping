@@ -133,10 +133,10 @@ describe('the lists in a check', () => {
   it('are left out entirely without a key: not checked, not unchecked, and the reading says so', async () => {
     const lists = listsFor('ip', ['snds-blocked', 'snds-red', 'snds-yellow'])
     const reading = await checkBlacklists(subject('192.0.2.1'), { lists, resolver: NO_DNS })
-    expect(reading).toMatchObject({ checked: 0, listed: [], unchecked: [], sndsKeyMissing: true, lookup: 'error' })
+    expect(reading).toMatchObject({ checked: 0, results: [], sndsKeyMissing: true, lookup: 'error' })
 
     const withDns = await checkBlacklists(subject('192.0.2.1'), { lists: listsFor('ip', ['zen', 'snds-red']), resolver: NO_DNS })
-    expect(withDns).toEqual({ checked: 1, listed: [], unchecked: [], sndsKeyMissing: true, addresses: 1 })
+    expect(withDns).toEqual({ checked: 1, results: [{ list: 'zen', state: 'clean' }], sndsKeyMissing: true, addresses: 1 })
   })
 
   it('say nothing of a key to a domain or an IPv6 address, which they do not take', async () => {
@@ -149,27 +149,27 @@ describe('the lists in a check', () => {
     const lists = listsFor('ip', ['snds-blocked', 'snds-red', 'snds-yellow'])
     const reading = await checkBlacklists(subject('192.0.2.1'), { lists, snds: feeds() })
     expect(reading.checked).toBe(3)
-    expect(reading.listed.map(each => [each.list, each.codes])).toEqual([['snds-blocked', []], ['snds-red', []]])
-    expect(reading.listed[1].reason).toContain('complaint rate 1.2%')
+    expect(reading.results.filter(each => each.state === 'listed').map(each => [each.list, each.hits?.[0].codes])).toEqual([['snds-blocked', []], ['snds-red', []]])
+    expect(reading.results[1].hits?.[0].reason).toContain('complaint rate 1.2%')
     expect(reading.sndsKeyMissing).toBeUndefined()
 
     const failed: SndsFeeds = { blocked: { ok: false, why: 'Microsoft SNDS refused the key (HTTP 403)' }, daily: { ok: false, why: 'Microsoft SNDS could not be reached' } }
     const unknown = await checkBlacklists(subject('203.0.113.1'), { lists, snds: failed })
-    expect(unknown.unchecked.map(each => each.list)).toEqual(['snds-blocked', 'snds-red', 'snds-yellow'])
+    expect(unknown.results.filter(each => each.state === 'unanswered').map(each => each.list)).toEqual(['snds-blocked', 'snds-red', 'snds-yellow'])
     expect(unknown).toMatchObject({ checked: 0, lookup: 'error' })
   })
 
   it('check every address of a range against the feeds, naming the address', async () => {
     const reading = await checkBlacklists(subject('192.0.2.0/28'), { lists: listsFor('ip', ['snds-blocked', 'snds-red']), snds: feeds() })
-    const blocked = reading.listed.filter(each => each.list === 'snds-blocked')
+    const blocked = reading.results.find(each => each.list === 'snds-blocked')?.hits ?? []
     expect(blocked).toHaveLength(16)
     expect(blocked[0].address).toBe('192.0.2.0')
-    expect(reading.listed.find(each => each.list === 'snds-red')?.address).toBe('192.0.2.1')
+    expect(reading.results.find(each => each.list === 'snds-red')?.hits?.[0].address).toBe('192.0.2.1')
     expect(reading.addresses).toBe(16)
   })
 
   it('count a list as clean when the address is not in the feeds', async () => {
     const reading = await checkBlacklists(subject('203.0.113.9'), { lists: listsFor('ip', ['snds-red']), snds: feeds() })
-    expect(reading).toEqual({ checked: 1, listed: [], unchecked: [], addresses: 1 })
+    expect(reading).toEqual({ checked: 1, results: [{ list: 'snds-red', state: 'clean' }], addresses: 1 })
   })
 })

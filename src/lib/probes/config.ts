@@ -1,4 +1,5 @@
 import type { DnsRecordType, HttpHeader, HttpMethod, IpVersion, JsonCheck, JsonCheckOperator, ProbeConfig, ProbeType, Target, GameQuery } from '@/types/probe'
+import { summariseAddresses } from './blacklist/address'
 import { validateBlacklistSettings } from './blacklist/settings'
 import { validateResolvers } from './dns/resolvers'
 import { classifyHost, isIpv6, normalizeHost, resolverDomain } from './host'
@@ -548,6 +549,8 @@ export function targetAddressLabel(target: Pick<Target, 'host' | 'probeType' | '
 
   if (target.probeType === 'heartbeat') return `Cron job, every ${formatDuration(config.period ?? DEFAULT_HEARTBEAT_PERIOD)}`
   if (target.probeType === 'http') return httpUrlFor(target.host, config)
+  // A blacklist check can cover many addresses: the first few, and how many more.
+  if (target.probeType === 'blacklist') return summariseAddresses(target.host, 3)
   if (target.probeType === 'ssl') return `${bracketIfIpv6(target.host)}:${config.port ?? DEFAULT_PORT.https}`
   if ((target.probeType === 'tcp' || target.probeType === 'game') && config.port) return `${bracketIfIpv6(target.host)}:${config.port}`
   return target.host

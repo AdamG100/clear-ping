@@ -14,6 +14,7 @@ import { MONITOR_KIND_INFO, type MonitorKind } from '@/lib/targets/kinds'
 import { KIND_ICON } from '../monitors/kind-icon'
 import { Dialog, DialogContent } from '@/components/arc/dialog/dialog'
 import { Input } from '@/components/arc/input/input'
+import { Textarea } from '@/components/arc/textarea/textarea'
 import { RadioCards } from '@/components/arc/radio-cards/radio-cards'
 import { SegmentedField } from '@/components/segmented-field'
 import { Select } from '@/components/arc/select/select'
@@ -39,7 +40,7 @@ import {
 import { DualStackBadge, Ipv6Badge, TypeBadge } from './target-badges'
 import { ResolverList } from './resolver-list'
 import { BlacklistFields, blacklistConfigFrom, blacklistDraftFrom, type BlacklistDraft } from './blacklist-settings'
-import { parseBlacklistTarget } from '@/lib/probes/blacklist/address'
+import { parseBlacklistTarget, summariseAddresses } from '@/lib/probes/blacklist/address'
 import { RequestFields, requestConfigFrom, requestDraftFrom, requestProblem, type RequestDraft } from './request-settings'
 import { CalendarClock, Gamepad2, ShieldAlert, Globe, HeartPulse, Network, Pause, Plug, Router, ShieldCheck, Trash2, Wifi } from 'lucide-react'
 import { STARTTLS_LABEL, STARTTLS_PORT, STARTTLS_PROTOCOLS, type StartTlsProtocol } from '@/lib/probes/ssl/starttls'
@@ -332,15 +333,15 @@ function ProbeConfigFields({
     return (
       <div className="space-y-4">
         <FieldHint>
-          Asks public blocklists (DNSBL and URIBL) over DNS whether the address or domain is listed, every few hours
-          whatever the interval, and goes down, naming the lists, when it is on any. Give an IP address, an IPv4 range
-          (192.0.2.0/24, or 192.0.2.1 - 192.0.2.20, at most 256 addresses) or a domain name. Spamhaus refuses queries
-          from public resolvers: a Spamhaus DQS key, or a DNS server of your own, lets it answer. A list that can&apos;t be
-          asked is shown as that, not as listed.
+          Asks public blocklists (DNSBL and URIBL) over DNS whether each address or domain is listed, every few hours
+          whatever the interval, and goes down, naming the lists, when any is on one. Give IP addresses, IPv4 ranges
+          (192.0.2.0/24 or 192.0.2.1-192.0.2.20) and domain names in the Addresses box, up to 256 in all. Spamhaus refuses
+          queries from public resolvers: a Spamhaus DQS key, or a DNS server of your own, lets it answer. A list that
+          can&apos;t be asked is shown as that, not as listed.
         </FieldHint>
         <BlacklistFields
           idPrefix={idPrefix}
-          kind={subject.ok ? subject.subject.kind : 'ip'}
+          kinds={subject.ok ? [...(subject.subject.ips.length > 0 ? ['ip' as const] : []), ...(subject.subject.domains.length > 0 ? ['domain' as const] : [])] : ['ip']}
           draft={draft.blacklist}
           onChange={changes => onChange({ blacklist: { ...draft.blacklist, ...changes } })}
         />
@@ -997,7 +998,7 @@ export function TargetForm({ idPrefix, initial, availableGroups, submitLabel, on
   // fine, and never for the port, which reports under its own field: two
   // messages for one mistake is one too many.
   const settingsError = hostValid && host && !problems.port ? (!validation.ok ? validation.error : attempted ? headerProblem : null) : null
-  const recap = isValid && validation.ok ? (probeType === 'domainExpiry' ? `Looks up the registration of ${host} twice a day` : probeType === 'blacklist' ? `Checks the blocklists for ${host} every ${config.checkHours ?? DEFAULT_BLACKLIST_HOURS} hours` : isCron ? `Waits for the job to call every ${formatDuration(config.period ?? DEFAULT_HEARTBEAT_PERIOD)}` : recapFor(host, probeType, config, interval)) : null
+  const recap = isValid && validation.ok ? (probeType === 'domainExpiry' ? `Looks up the registration of ${host} twice a day` : probeType === 'blacklist' ? `Checks the blocklists for ${summariseAddresses(host)} every ${config.checkHours ?? DEFAULT_BLACKLIST_HOURS} hours` : isCron ? `Waits for the job to call every ${formatDuration(config.period ?? DEFAULT_HEARTBEAT_PERIOD)}` : recapFor(host, probeType, config, interval)) : null
 
   // "New group…" picked: typing goes to the new group's name next. Once the
   // list has closed, which hands focus back to itself first.
@@ -1008,11 +1009,35 @@ export function TargetForm({ idPrefix, initial, availableGroups, submitLabel, on
   }, [group, idPrefix])
 
   const addressLabel = !isDns ? 'Address' : !host ? 'DNS server or name to look up' : dnsServerAsked ? 'DNS server' : 'Name to look up'
-  const addressField = (
+  const subjectSummary = blacklistSubject?.ok
+    ? [
+        blacklistSubject.subject.ips.length > 0 ? `${blacklistSubject.subject.ips.length} IP address${blacklistSubject.subject.ips.length === 1 ? '' : 'es'}` : '',
+        blacklistSubject.subject.domains.length > 0 ? `${blacklistSubject.subject.domains.length} domain${blacklistSubject.subject.domains.length === 1 ? '' : 's'}` : '',
+      ].filter(Boolean).join(' and ')
+    : undefined
+  const addressField = probeType === 'blacklist' ? (
+    <Textarea
+      id={`${idPrefix}-address`}
+      label="Addresses"
+      placeholder="e.g. 192.0.2.10, 198.51.100.0/28, example.net"
+      description={subjectSummary ?? 'IP addresses, IPv4 ranges and domains, separated by commas. Up to 256 in all.'}
+      rows={3}
+      value={address}
+      onChange={e => handleAddressChange(e.target.value)}
+      onBlur={handleAddressBlur}
+      autoCapitalize="none"
+      autoCorrect="off"
+      spellCheck={false}
+      required
+      error={addressError ?? undefined}
+      style={{ fontFamily: 'var(--font-plex-mono), ui-monospace, monospace' }}
+      autoFocus={initial.host === ''}
+    />
+  ) : (
     <Input
       id={`${idPrefix}-address`}
       label={addressLabel}
-      placeholder={isDns ? 'e.g. 192.0.2.53 or example.com' : probeType === 'blacklist' ? 'e.g. 192.0.2.1, 192.0.2.0/24 or example.net' : 'example.com'}
+      placeholder={isDns ? 'e.g. 192.0.2.53 or example.com' : 'example.com'}
       value={address}
       onChange={e => handleAddressChange(e.target.value)}
       onBlur={handleAddressBlur}

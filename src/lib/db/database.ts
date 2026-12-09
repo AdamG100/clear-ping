@@ -2198,6 +2198,26 @@ export async function getResolverRounds(
 }
 
 /**
+ * The blacklist readings of a check since a time, oldest first: what each said
+ * of every list, for the week of listings on the check's page. Only checks that
+ * kept their results are read.
+ */
+export async function getBlacklistReadings(targetId: string, since: number): Promise<Array<{ timestamp: number; details: ProbeDetails }>> {
+  const database = await getDatabase();
+  const rows = await allSql<{ timestamp: number; details: string }>(
+    database,
+    `SELECT timestamp, details FROM measurements
+     WHERE target_id = ? AND timestamp >= ? AND details LIKE '%"results"%'
+     ORDER BY timestamp ASC`,
+    [targetId, since]
+  );
+  return rows.flatMap(row => {
+    const details = parseJson<ProbeDetails>(row.details);
+    return details ? [{ timestamp: row.timestamp, details }] : [];
+  });
+}
+
+/**
  * Delete measurements older than the retention window.
  *
  * Returns the number of rows removed so the caller can log it; a retention job

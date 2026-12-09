@@ -2296,6 +2296,8 @@ export function Dashboard() {
                   <ReadoutSkeleton />
                 ) : (
                   <BlacklistPanel
+                    targetId={selectedTarget.id}
+                    host={selectedTarget.host}
                     latest={latestReading}
                     statistics={statistics}
                     points={points}

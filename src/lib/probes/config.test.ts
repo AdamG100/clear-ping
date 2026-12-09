@@ -262,6 +262,7 @@ describe('displaying a target', () => {
   it('labels each kind of target the way it would be typed', () => {
     expect(targetAddressLabel({ host: '192.0.2.1', probeType: 'ping' })).toBe('192.0.2.1')
     expect(targetAddressLabel({ host: 'db.internal', probeType: 'tcp', probeConfig: { port: 5432 } })).toBe('db.internal:5432')
+    expect(targetAddressLabel({ host: '192.0.2.1, 198.51.100.0/28, example.net, 192.0.2.9', probeType: 'blacklist' })).toBe('192.0.2.1, 198.51.100.0/28, example.net +1 more')
     expect(targetAddressLabel({ host: '2001:db8::1', probeType: 'tcp', probeConfig: { port: 22 } })).toBe('[2001:db8::1]:22')
     expect(targetAddressLabel({ host: '203.0.113.5', probeType: 'game', probeConfig: { port: 27015 } })).toBe('203.0.113.5:27015')
     expect(

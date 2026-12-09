@@ -142,19 +142,28 @@ activity log still cover them.
 
 **Add blacklist check** (top right of **Blacklists**) opens the add page
 straight at the form for one; the kinds are not offered there. Each check is a
-row: its name and address, **Clean**, **Listed on N**, **Not checked yet** or
-**Couldn't check**, when it was last checked, how many lists were asked, and
-**Check now**. Opening a row shows where it is listed, with the codes, the
-reason and a **Request removal** link, and the **…** menu edits, pauses or
-deletes it. The sidebar's count is the checks that are listed somewhere. Give a
-check one of:
+row: its name, its first few addresses with their reverse DNS name under them
+(the address a domain resolves to, for a domain), the group it is in if it has
+one, how many lists have it out of how many were asked (`2/52`, red when it is
+on any), **Clean**, **Listed on N**, **Not checked yet** or **Couldn't check**,
+when it was last checked, and **Check now**, which shows **Checking…** until the
+new reading arrives. The search box above the rows finds a check by its name,
+address, reverse DNS name or group. Opening a row shows the same table of lists
+as the check's own page, and the **…** menu edits, pauses or deletes it. The
+sidebar's count is the checks that are listed somewhere.
 
-- an **IPv4 address** (`192.0.2.1`),
-- an **IPv4 range** of at most 256 addresses: a network from `/24` to `/32`
-  (`192.0.2.0/24`) or a range (`192.0.2.1 - 192.0.2.20`),
-- an **IPv6 address**, which is asked only of the lists that take them, or
-- a **domain name** (`example.net`), which is asked of the lists of domains
+One check can cover many things. In **Addresses**, give any mix of the following,
+separated by commas, spaces or new lines (`192.0.2.10, 198.51.100.0/28, example.net`):
+
+- **IPv4 addresses** (`192.0.2.1`),
+- **IPv4 networks and ranges**: a network from `/24` to `/32` (`192.0.2.0/24`)
+  or a range (`192.0.2.1-192.0.2.20`),
+- **IPv6 addresses**, which are asked only of the lists that take them, and
+- **domain names** (`example.net`), which are asked of the lists of domains
   (URIBL and DBL lists) and not of the lists of addresses.
+
+At most 256 addresses and domains in all, once ranges are written out; repeats
+are left out, and the form says which item is wrong as you type.
 
 How it works:
 
@@ -191,10 +200,20 @@ How it works:
   name the key gives), or a **DNS server** of your own to ask through, which
   must be an IP address. The key is kept as a secret: it is never shown again,
   returned by the API, or put in an export.
-- The monitor's page lists where it is listed, with the codes, the reason and a
-  **Request removal** link to the list's own page, how many lists have it clean,
-  and, quietly, the lists that could not be checked. Under it is a strip of the
-  last 30 days of checks. It has no time range, and no route to trace.
+- The monitor's page has a table of every list that was asked. Above it:
+  how many lists there are, how many for IP addresses and for domains, whether
+  Microsoft SNDS is among them, and **Listed on 2 of 52**; and chips to show
+  **All**, **Listed**, **Clean** or **Not answering**, with their counts. Each row
+  has the list and its zone, whether it is for IPv4, IPv4 and IPv6 or domains,
+  its **Status** (**Listed on N**, which opens to the addresses with the codes,
+  what they mean and the list's own reason; **Clean**; or **Not answering**, with
+  why), when it was last tested, how many addresses it has, a **7 days** strip
+  (one bar for each day, of how many of the check's addresses the list had that
+  day, with the total), and a **Request removal** link to the list's own page,
+  which opens in a new tab. Listed lists come first, then those that did not
+  answer, then the rest A to Z. On a narrow screen the table scrolls sideways
+  inside its card. Under it is a strip of the last 30 days of checks. It has no
+  time range, and no route to trace.
 
 ### Lists not included
 
@@ -356,9 +375,9 @@ Some kinds show less, or something else, because the rest does not apply to them
 - **Domain expiry**: has no time range. It opens on the registration (days
   left, registrar, status), with a strip of the last 30 days of lookups under
   it. There is no route to trace.
-- **Blacklist**: has no time range. It opens on where the address or domain is
-  listed, with a count of the lists that have it clean, and a strip of the last
-  30 days of checks under it. There is no route to trace.
+- **Blacklist**: has no time range. It opens on the table of every list asked and
+  where the addresses are listed, and a strip of the last 30 days of checks under
+  it. There is no route to trace.
 - **Cron job**: the time range starts at the shortest that holds a few of its
   runs, so a job that runs daily is not shown the last hour. Under the
   cards, each run is a mark, green for a call that came in and red for a

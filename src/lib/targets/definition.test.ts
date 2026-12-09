@@ -148,6 +148,14 @@ describe('validateTargetDefinition for a blacklist monitor', () => {
     expect(validateTargetDefinition({ name: 'Mail', host: ' 192.0.2.1 - 192.0.2.20 ', probeType: 'blacklist' })).toMatchObject({ ok: true, target: { host: '192.0.2.1-192.0.2.20' } })
   })
 
+  it('takes a list of addresses and domains, and stores it tidied and without repeats', () => {
+    expect(validateTargetDefinition({ name: 'Mail', host: ' 192.0.2.10,198.51.100.0/28 \n Example.NET, 192.0.2.10 ', probeType: 'blacklist' })).toMatchObject({
+      ok: true,
+      target: { host: '192.0.2.10, 198.51.100.0/28, example.net' },
+    })
+    expect(validateTargetDefinition({ name: 'Mail', host: '192.0.2.10, nonsense', probeType: 'blacklist' })).toMatchObject({ ok: false, error: expect.stringContaining('nonsense') })
+  })
+
   it('takes the hours from its settings', () => {
     expect(validateTargetDefinition({ name: 'Mail', host: '192.0.2.1', probeType: 'blacklist', probeConfig: { checkHours: 2 } })).toMatchObject({ ok: true, target: { interval: 7200, probeConfig: { checkHours: 2 } } })
   })

@@ -1,4 +1,5 @@
 import type { ProbeResult } from '@/types/probe';
+import { listedNames } from '../probes/blacklist/standing';
 
 /**
  * What most likely broke, from what the failing reading said, in a few words
@@ -10,9 +11,8 @@ import type { ProbeResult } from '@/types/probe';
 export const LISTED_CAUSE = 'it is listed on ';
 
 export function likelyCause(result: Pick<ProbeResult, 'success' | 'errorMessage' | 'details' | 'packetLoss' | 'latency'>, now: number): string | null {
-  const listed = result.details?.blacklist?.listed;
-  if (listed && listed.length > 0) {
-    const names = [...new Set(listed.map(entry => entry.name))];
+  const names = listedNames(result.details?.blacklist);
+  if (names.length > 0) {
     return `${LISTED_CAUSE}${names.slice(0, 6).join(', ')}${names.length > 6 ? ` and ${names.length - 6} more` : ''}`;
   }
 

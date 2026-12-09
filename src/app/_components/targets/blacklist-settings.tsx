@@ -55,16 +55,17 @@ const HOURS = [1, 2, 3, 4, 6, 8, 12, 24]
 
 export function BlacklistFields({
   idPrefix,
-  kind,
+  kinds,
   draft,
   onChange,
 }: {
   idPrefix: string
-  kind: BlacklistKind
+  /** What the addresses include: lists of addresses, of domains, or both. */
+  kinds: BlacklistKind[]
   draft: BlacklistDraft
   onChange: (changes: Partial<BlacklistDraft>) => void
 }) {
-  const lists = BLACKLISTS.filter(list => list.kind === kind)
+  const lists = BLACKLISTS.filter(list => kinds.includes(list.kind))
   const sndsMissing = useSndsConfigured() === false && lists.some(isSndsList) && draft.lists.some(id => id.startsWith('snds-'))
   const hours = [...new Set([...HOURS, draft.checkHours])].filter(hour => hour >= MIN_BLACKLIST_HOURS && hour <= MAX_BLACKLIST_HOURS).sort((a, b) => a - b)
   const toggle = (id: string, on: boolean) => onChange({ lists: on ? [...draft.lists, id] : draft.lists.filter(each => each !== id) })
@@ -79,29 +80,35 @@ export function BlacklistFields({
         options={hours.map(hour => ({ value: hour.toString(), label: hour === 1 ? 'every hour' : `every ${hour} hours` }))}
       />
 
-      <fieldset className="space-y-2">
-        <legend className="pb-1 text-sm font-medium">{kind === 'domain' ? 'Domain lists to ask' : 'Lists to ask'}</legend>
-        <div className="grid max-h-64 gap-x-4 gap-y-2 overflow-y-auto sm:grid-cols-2">
-          {lists.map(list => (
-            <Checkbox
-              key={list.id}
-              id={`${idPrefix}-list-${list.id}`}
-              label={list.name}
-              checked={draft.lists.includes(list.id)}
-              onCheckedChange={checked => toggle(list.id, checked === true)}
-            />
-          ))}
-        </div>
-        {sndsMissing && <p className="text-xs text-muted-foreground">{SNDS_HINT}.</p>}
-        <div className="flex gap-2 pt-1">
-          <Button type="button" variant="secondary" size="sm" onClick={() => onChange({ lists: [...draft.lists.filter(id => !lists.some(list => list.id === id)), ...lists.map(list => list.id)] })}>
-            Ask all
-          </Button>
-          <Button type="button" variant="secondary" size="sm" onClick={() => onChange({ lists: [...draft.lists.filter(id => !lists.some(list => list.id === id)), ...lists.filter(list => list.defaultOn).map(list => list.id)] })}>
-            Usual lists
-          </Button>
-        </div>
-      </fieldset>
+      {kinds.map(kind => {
+        const ofKind = lists.filter(list => list.kind === kind)
+        const others = draft.lists.filter(id => !ofKind.some(list => list.id === id))
+        return (
+          <fieldset key={kind} className="space-y-2">
+            <legend className="pb-1 text-sm font-medium">{kind === 'domain' ? 'Lists of domains to ask' : 'Lists of addresses to ask'}</legend>
+            <div className="grid max-h-64 gap-x-4 gap-y-2 overflow-y-auto sm:grid-cols-2">
+              {ofKind.map(list => (
+                <Checkbox
+                  key={list.id}
+                  id={`${idPrefix}-list-${list.id}`}
+                  label={list.name}
+                  checked={draft.lists.includes(list.id)}
+                  onCheckedChange={checked => toggle(list.id, checked === true)}
+                />
+              ))}
+            </div>
+            {kind === 'ip' && sndsMissing && <p className="text-xs text-muted-foreground">{SNDS_HINT}.</p>}
+            <div className="flex gap-2 pt-1">
+              <Button type="button" variant="secondary" size="sm" onClick={() => onChange({ lists: [...others, ...ofKind.map(list => list.id)] })}>
+                Ask all
+              </Button>
+              <Button type="button" variant="secondary" size="sm" onClick={() => onChange({ lists: [...others, ...ofKind.filter(list => list.defaultOn).map(list => list.id)] })}>
+                Usual lists
+              </Button>
+            </div>
+          </fieldset>
+        )
+      })}
 
       <Input
         id={`${idPrefix}-resolver`}

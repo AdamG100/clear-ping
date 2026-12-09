@@ -227,40 +227,41 @@ export interface DomainReading {
   lookup?: 'unsupported' | 'error' | 'unregistered';
 }
 
-/** One blocklist an address or domain is on. */
-export interface BlacklistListing {
-  /** The list's id in the catalogue. */
-  list: string;
-  name: string;
-  /** For a range, which address of it is listed. */
-  address?: string;
+/** One address (or domain) a blocklist has, with what it answered for it. */
+export interface BlacklistHit {
+  /** The address or domain it is for. */
+  address: string;
   /** What the list answered, such as 127.0.0.2. */
   codes: string[];
   /** What the codes mean, where the list says. */
   meaning?: string[];
   /** The list's own reason, from its TXT record. */
   reason?: string;
-  /** Where to ask for removal. */
-  url?: string;
 }
 
-/** A blocklist that could not be asked, and why. */
-export interface BlacklistUnchecked {
+/** How one blocklist answered: it has some of the addresses, has none, or could not be asked. */
+export interface BlacklistListResult {
+  /** The list's id in the catalogue. */
   list: string;
-  name: string;
-  why: string;
+  state: 'listed' | 'clean' | 'unanswered';
+  /** listed: the addresses it has (the first 50), with what it said for each. */
+  hits?: BlacklistHit[];
+  /** listed: how many addresses it has, when more than `hits` holds. */
+  hitCount?: number;
+  /** unanswered: why. */
+  why?: string;
 }
 
-/** Where a monitored address or domain is listed, as of one check. */
+/** Where a monitored set of addresses and domains is listed, as of one check: a result for every list asked. */
 export interface BlacklistReading {
-  /** Lists that gave an answer. */
+  /** Lists that gave an answer (listed or clean). */
   checked: number;
-  listed: BlacklistListing[];
-  unchecked: BlacklistUnchecked[];
-  /** Addresses asked about: more than one for a range. */
+  /** Every list that was asked. */
+  results: BlacklistListResult[];
+  /** How many addresses and domains were asked about. */
   addresses: number;
-  /** Entries past the first hundred, which are counted and not kept. */
-  more?: number;
+  /** What a name resolves to: an address's reverse DNS (PTR) name, or a domain's address. A few only. */
+  names?: Record<string, string>;
   /** Set when not one list could be asked, so nothing is known. */
   lookup?: 'error';
   /** Microsoft SNDS lists were meant to be asked but no SNDS key is set, so they were left out. */

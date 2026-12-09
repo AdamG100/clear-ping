@@ -1,5 +1,5 @@
 import { Resolver } from 'node:dns/promises'
-import type { BlacklistListing, BlacklistReading, BlacklistUnchecked } from '@/types/probe'
+import type { BlacklistHit, BlacklistListResult, BlacklistReading } from '@/types/probe'
 import { reverseAddress, type BlacklistSubject } from './address'
 import { isSndsList, meaningOf, zoneFor, type BlacklistList } from './lists'
 import { askSnds, type SndsFeeds } from './snds'
@@ -21,8 +21,8 @@ export const QUERY_TIMEOUT_MS = 5000
 /** Queries in flight at once, so a block of addresses does not flood the resolver. */
 export const MAX_IN_FLIGHT = 16
 
-/** Entries kept of a reading: a network can be on every list at every address. */
-const MAX_KEPT = 100
+/** Addresses kept for one list: a network can be on a list at every address. */
+const MAX_HITS = 50
 
 /** A list that fails this many queries in a row is not asked any more this round. */
 const GIVE_UP_AFTER = 3
@@ -118,88 +118,84 @@ function resolverFor(options: BlacklistLookupOptions): BlacklistResolver {
   return resolver
 }
 
-/** What is asked of a list about the subject: each address of it, or the domain. */
-function nameParts(subject: BlacklistSubject, list: BlacklistList): { label: string; address?: string }[] {
-  if (subject.kind === 'domain') return [{ label: subject.domain }]
-  return subject.addresses
-    .filter(address => !address.includes(':') || list.ipv6)
+/** What is asked of a list about the subject: each of its addresses it takes, or each domain. */
+function itemsFor(subject: BlacklistSubject, list: BlacklistList): { label: string; address: string }[] {
+  if (list.kind === 'domain') return subject.domains.map(domain => ({ label: domain, address: domain }))
+  return subject.ips
+    .filter(address => !address.includes(':') || (list.ipv6 && !isSndsList(list)))
     .map(address => ({ label: reverseAddress(address), address }))
 }
 
 /**
- * Ask the lists about a subject. Lists of the wrong kind are skipped (a domain
- * is not asked of the lists of addresses), and so are IPv6 addresses for lists
- * that do not take them. At most `MAX_IN_FLIGHT` lists are asked at once, and
- * the addresses of a range are taken one after another within a list.
+ * Ask the lists about a subject: each list is asked about the addresses (or
+ * domains) it takes, and the reading holds a result for every list asked. Lists
+ * of domains are asked about the domains alone, lists of addresses about the
+ * addresses, and IPv6 addresses only of the lists that take them. At most
+ * `MAX_IN_FLIGHT` lists are asked at once, and the addresses within a list are
+ * taken one after another.
  */
 export async function checkBlacklists(subject: BlacklistSubject, options: BlacklistLookupOptions): Promise<BlacklistReading> {
   const resolver = resolverFor(options)
-  const kind = subject.kind
-  const wanted = options.lists.filter(list => list.kind === kind)
   const feeds = options.snds ?? null
-  const lists = wanted.filter(list => !isSndsList(list) || feeds)
+  const hasIpv4 = subject.ips.some(address => !address.includes(':'))
   // Without a key the SNDS lists are neither checked nor unchecked: the page says how to add one.
-  const sndsKeyMissing = !feeds && subject.kind === 'ip' && subject.addresses.some(address => !address.includes(':')) && wanted.some(isSndsList)
+  const sndsKeyMissing = !feeds && hasIpv4 && options.lists.some(list => list.kind === 'ip' && isSndsList(list))
+  const lists = options.lists.filter(list => !isSndsList(list) || feeds)
 
-  const listed: BlacklistListing[] = []
-  const unchecked: BlacklistUnchecked[] = []
-  let checked = 0
+  const results = new Map<string, BlacklistListResult>()
+
+  function settle(list: BlacklistList, hits: BlacklistHit[], failure: string | undefined): void {
+    if (hits.length > 0) {
+      results.set(list.id, {
+        list: list.id,
+        state: 'listed',
+        hits: hits.slice(0, MAX_HITS),
+        ...(hits.length > MAX_HITS ? { hitCount: hits.length } : {}),
+      })
+    } else if (failure !== undefined) {
+      results.set(list.id, { list: list.id, state: 'unanswered', why: failure })
+    } else {
+      results.set(list.id, { list: list.id, state: 'clean' })
+    }
+  }
 
   /** The SNDS lists are answered from feeds read already: nothing is asked. */
   function checkSndsList(list: BlacklistList, feeds: SndsFeeds): void {
-    const found: BlacklistListing[] = []
+    const hits: BlacklistHit[] = []
     let failure: string | undefined
-    for (const address of subject.kind === 'ip' ? subject.addresses.filter(each => !each.includes(':')) : []) {
+    for (const address of subject.ips.filter(each => !each.includes(':'))) {
       const answer = askSnds(list, address, feeds)
-      if (answer.state === 'listed') {
-        found.push({
-          list: list.id,
-          name: list.name,
-          ...(subject.kind === 'ip' && subject.addresses.length > 1 ? { address } : {}),
-          codes: [],
-          reason: answer.reason,
-          url: list.url,
-        })
-      } else if (answer.state === 'unknown') failure = answer.why
+      if (answer.state === 'listed') hits.push({ address, codes: [], ...(answer.reason ? { reason: answer.reason } : {}) })
+      else if (answer.state === 'unknown') failure = answer.why
     }
-    if (found.length > 0) {
-      listed.push(...found)
-      checked++
-    } else if (failure !== undefined) {
-      unchecked.push({ list: list.id, name: list.name, why: failure })
-    } else {
-      checked++
-    }
+    settle(list, hits, failure)
   }
 
   async function checkList(list: BlacklistList): Promise<void> {
     if (isSndsList(list)) {
-      if (feeds) checkSndsList(list, feeds)
+      if (feeds && hasIpv4) checkSndsList(list, feeds)
       return
     }
-    const parts = nameParts(subject, list)
-    if (parts.length === 0) return // nothing it can be asked, such as an IPv6 address of a list of IPv4 ones
+    const items = itemsFor(subject, list)
+    if (items.length === 0) return // nothing it can be asked, such as an IPv6 address of a list of IPv4 ones
 
     const zone = zoneFor(list, options.dqsKey)
-    const found: BlacklistListing[] = []
+    const hits: BlacklistHit[] = []
     let failure: string | undefined
     let inARow = 0
 
-    for (const part of parts) {
-      const name = `${part.label}.${zone}`
+    for (const item of items) {
+      const name = `${item.label}.${zone}`
       const answer = await ask(resolver, list, name)
       if (answer.state === 'listed') {
         inARow = 0
         const reason = await reasonFor(resolver, name)
         const meaning = meaningOf(list, answer.codes)
-        found.push({
-          list: list.id,
-          name: list.name,
-          ...(part.address && subject.kind === 'ip' && subject.addresses.length > 1 ? { address: part.address } : {}),
+        hits.push({
+          address: item.address,
           codes: answer.codes,
           ...(meaning.length > 0 ? { meaning } : {}),
           ...(reason ? { reason } : {}),
-          url: list.url,
         })
       } else if (answer.state === 'unknown') {
         failure = answer.why
@@ -208,15 +204,7 @@ export async function checkBlacklists(subject: BlacklistSubject, options: Blackl
         inARow = 0
       }
     }
-
-    if (found.length > 0) {
-      listed.push(...found)
-      checked++
-    } else if (failure !== undefined) {
-      unchecked.push({ list: list.id, name: list.name, why: failure })
-    } else {
-      checked++
-    }
+    settle(list, hits, failure)
   }
 
   const queue = [...lists]
@@ -225,18 +213,15 @@ export async function checkBlacklists(subject: BlacklistSubject, options: Blackl
   })
   await Promise.all(workers)
 
-  const order = new Map(lists.map((list, index) => [list.id, index]))
-  const byOrder = (a: { list: string }, b: { list: string }) => (order.get(a.list) ?? 0) - (order.get(b.list) ?? 0)
-  listed.sort(byOrder)
-  unchecked.sort(byOrder)
+  // In the order of the catalogue, whichever finished first.
+  const ordered = lists.flatMap(list => results.get(list.id) ?? [])
+  const checked = ordered.filter(result => result.state !== 'unanswered').length
 
   return {
     checked,
-    listed: listed.slice(0, MAX_KEPT),
-    ...(listed.length > MAX_KEPT ? { more: listed.length - MAX_KEPT } : {}),
-    unchecked,
+    results: ordered,
+    addresses: subject.ips.length + subject.domains.length,
     ...(sndsKeyMissing ? { sndsKeyMissing: true as const } : {}),
-    addresses: subject.kind === 'ip' ? subject.addresses.length : 1,
     ...(checked === 0 ? { lookup: 'error' as const } : {}),
   }
 }
