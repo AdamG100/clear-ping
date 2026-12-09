@@ -26,9 +26,9 @@ import { listsListing } from '@/lib/probes/blacklist/standing'
 import { rangeFor } from '@/lib/targets/cadence'
 import { keepUnchanged } from '@/lib/keep-unchanged'
 import { probeSummaries } from '../targets/probe-checklist'
-import { COMPARE_PROBES, ProbeSwitch } from '../targets/probe-switch'
+import { COMPARE_PROBES } from '../targets/probe-switch'
 import { ViewSwap } from './view-swap'
-import { NetworkLine, ProbeChips } from '../targets/monitor-network'
+import { NetworkLine } from '../targets/monitor-network'
 import { ProbePanel } from '../targets/probe-panel'
 import type { ProbeAgentOutage, ProbeAgentSummary, ProbeId } from '@/types/probe-agent'
 import { TIME_RANGE_CONFIG } from '@/types/probe'
@@ -2039,23 +2039,16 @@ export function Dashboard() {
               </div>
             </header>
 
-            {groupProbeIds.length > 1 && (
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                <ProbeSwitch
-                  probes={groupProbeIds.map(id => probeList.find(probe => probe.id === id)!)}
-                  value={groupProbeView}
-                  compareLabel="All probes"
-                  onChange={view => { setGroupProbeChoice({ group: selectedGroup, view }); setZoom(null) }}
-                />
-                <p className="text-xs text-muted-foreground">
-                  {groupProbeView === COMPARE_PROBES
-                    ? 'Each monitor from every probe that measures it, so a fault seen from one place stands out from one seen from all of them.'
-                    : (() => {
-                        const without = groupTargets.filter(target => !probeIdsOf(target).includes(groupProbeView)).length
-                        return `Only readings from ${groupProbeNames.get(groupProbeView)}${without > 0 ? `. ${without} monitor${without === 1 ? ' is' : 's are'} not measured from it, and not shown` : ''}.`
-                      })()}
-                </p>
-              </div>
+            {groupProbeIds.length > 0 && (
+              <ProbePanel
+                probes={groupProbeIds.map(id => probeList.find(probe => probe.id === id) ?? { id, name: probeNameOf(id), local: false, state: 'offline' as const })}
+                selected={groupProbeIds.length === 1 ? groupProbeIds[0] : groupProbeView === COMPARE_PROBES ? null : groupProbeView}
+                onSelect={view => { setGroupProbeChoice({ group: selectedGroup, view }); setZoom(null) }}
+                probeDetail={probe => {
+                  const count = groupTargets.filter(target => probeIdsOf(target).includes(probe.id)).length
+                  return `${count} of ${groupTargets.length} ${groupTargets.length === 1 ? 'monitor' : 'monitors'}`
+                }}
+              />
             )}
 
             <ComparePanel
@@ -2076,8 +2069,8 @@ export function Dashboard() {
               }}
               title={`${groupVocabulary?.latencyTitle ?? 'Median latency'}, compared`}
               description={
-                (groupProbeIds.length > 1 && groupProbeView === COMPARE_PROBES ? 'One line per monitor and probe' : 'One line per monitor') +
-                ', on a shared scale. The strips underneath mark when each one ' +
+                (groupProbeIds.length > 1 && groupProbeView === COMPARE_PROBES ? 'Each monitor and probe, worst first.' : 'Each monitor, worst first.') +
+                ' A square is how fast replies were in that stretch of time; a square filled with a warning colour ' +
                 (groupVocabulary ? `had ${groupVocabulary.lossTitle.toLowerCase()}.` : 'lost packets or failed.')
               }
               onSelectTarget={setSelectedTargetId}
@@ -2175,13 +2168,6 @@ export function Dashboard() {
                     />
                   )}
                 </div>
-                {/* Said only once there is somewhere else it could be from. */}
-                {probeAgents.length > 0 && !multiProbe && (
-                  <ProbeChips
-                    className="mt-1.5"
-                    probes={monitorProbeIds.map(id => probeList.find(probe => probe.id === id) ?? { id, name: probeNameOf(id), local: false, state: 'offline' as const })}
-                  />
-                )}
             </div>
 
             {/* Setting up a cron job is the first thing to do, so its URL comes before the charts. */}
@@ -2194,17 +2180,26 @@ export function Dashboard() {
               </Alert>
             )}
 
-            {multiProbe && (
+            {monitorProbeIds.length > 0 && (
               <ProbePanel
                 probes={monitorProbeIds.map(id => probeList.find(probe => probe.id === id) ?? { id, name: probeNameOf(id), local: false, state: 'offline' as const })}
                 readings={latest[selectedTarget.id]?.byProbe ?? {}}
                 lossLabel={vocabulary.lossTitle.toLowerCase()}
-                selected={switchingProbe && probeTabPressed ? (probeTabPressed === COMPARE_PROBES ? null : probeTabPressed) : comparingProbes ? null : shownProbe}
+                selected={
+                  !multiProbe
+                    ? monitorProbeIds[0] ?? null
+                    : switchingProbe && probeTabPressed
+                      ? (probeTabPressed === COMPARE_PROBES ? null : probeTabPressed)
+                      : comparingProbes
+                        ? null
+                        : shownProbe
+                }
                 onSelect={view => {
+                  if (!multiProbe) return
                   setProbeTabPressed(view)
                   startProbeSwitch(() => { setProbeChoice({ targetId: selectedTargetId, view }); setZoom(null) })
                 }}
-                onIntent={prefetch}
+                onIntent={multiProbe ? prefetch : undefined}
               />
             )}
 

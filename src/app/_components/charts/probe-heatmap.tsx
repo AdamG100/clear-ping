@@ -55,6 +55,7 @@ export function ProbeHeatmap({
   start,
   end,
   lossLabel,
+  itemWord = 'probe',
   onSelectProbe,
   mask = text => text,
 }: {
@@ -63,6 +64,8 @@ export function ProbeHeatmap({
   end: number
   /** What loss is called here: "Packet loss", "Failed". */
   lossLabel: string
+  /** What each row represents in the accessible label: "probe" or "monitor". */
+  itemWord?: string
   /** A row's name or a square was clicked. */
   onSelectProbe: (id: string) => void
   /** Hides what a name gives away, where the viewer has asked for that. */
@@ -224,7 +227,7 @@ export function ProbeHeatmap({
           className={styles.canvas}
           data-reveal={reveal}
           role="group"
-          aria-label={`Response time and ${lossLabel.toLowerCase()} of each probe over time. Arrow keys move between squares, Enter shows that probe.`}
+          aria-label={`Response time and ${lossLabel.toLowerCase()} of each ${itemWord} over time. Arrow keys move between squares, Enter shows that ${itemWord}.`}
           tabIndex={0}
           onKeyDown={onKeyDown}
           onBlur={event => {
