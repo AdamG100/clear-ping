@@ -20,6 +20,8 @@ import { UpdateNotice, useVersionStatus, VersionBadge } from './version-badge'
 import { SIDEBAR_COLLAPSE_BUTTON_ID, useSidebarCollapsed } from './use-sidebar-drawer'
 
 const ICON = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const
+/** The pages' own icons, a size up from the sidebar's other ones. */
+const NAV_ICON = { ...ICON, size: 18 } as const
 
 /** The guides, which are part of ClearPing itself. */
 const DOCS_URL = '/docs'
@@ -211,10 +213,10 @@ function SidebarView({
   // before, and a tool is left out where it is not offered at all.
   const pages = useMemo<NavItem[]>(() => {
     const items: NavItem[] = [
-      { key: 'overview', icon: <OverviewIcon {...ICON} />, label: 'Overview', current: current === 'overview', onOpen: onOpenOverview },
+      { key: 'overview', icon: <OverviewIcon {...NAV_ICON} />, label: 'Overview', current: current === 'overview', onOpen: onOpenOverview },
       {
         key: 'monitors',
-        icon: <MonitorsIcon {...ICON} />,
+        icon: <MonitorsIcon {...NAV_ICON} />,
         label: 'Monitors',
         current: current === 'monitors',
         onOpen: onOpenMonitors,
@@ -225,7 +227,7 @@ function SidebarView({
         ? [
             {
               key: 'blacklists',
-              icon: <BlacklistsIcon {...ICON} />,
+              icon: <BlacklistsIcon {...NAV_ICON} />,
               label: 'Blacklists',
               current: current === 'blacklists',
               onOpen: onOpenBlacklists,
@@ -236,7 +238,7 @@ function SidebarView({
         : []),
       {
         key: 'alerts',
-        icon: <AlertsIcon {...ICON} />,
+        icon: <AlertsIcon {...NAV_ICON} />,
         label: 'Alerts',
         current: current === 'alerts',
         onOpen: onOpenAlerts,
@@ -247,7 +249,7 @@ function SidebarView({
     if (onOpenRouting) {
       items.push({
         key: 'routing',
-        icon: <ProbesIcon {...ICON} />,
+        icon: <ProbesIcon {...NAV_ICON} />,
         label: 'Routing',
         current: current === 'routing',
         // Off, it is still the way to where it is turned on.
@@ -263,11 +265,11 @@ function SidebarView({
       })
     }
     if (onOpenGamePing) {
-      items.push({ key: 'game-ping', icon: <GamePingIcon {...ICON} />, label: 'Game Server Ping', current: current === 'game-ping', onOpen: onOpenGamePing })
+      items.push({ key: 'game-ping', icon: <GamePingIcon {...NAV_ICON} />, label: 'Game Server Ping', current: current === 'game-ping', onOpen: onOpenGamePing })
     }
     items.push({
       key: 'settings',
-      icon: <SettingsIcon {...ICON} />,
+      icon: <SettingsIcon {...NAV_ICON} />,
       label: 'Settings',
       current: current === 'settings',
       onOpen: onOpenSettings,
@@ -279,12 +281,12 @@ function SidebarView({
     () => [
       {
         key: 'docs',
-        icon: <GuidesIcon {...ICON} />,
+        icon: <GuidesIcon {...NAV_ICON} />,
         label: 'Documentation',
         current: false,
         onOpen: () => window.location.assign(DOCS_URL),
       },
-      { key: 'patch-notes', icon: <PatchNotesIcon {...ICON} />, label: 'Patch notes', current: current === 'patch-notes', onOpen: onOpenPatchNotes },
+      { key: 'patch-notes', icon: <PatchNotesIcon {...NAV_ICON} />, label: 'Patch notes', current: current === 'patch-notes', onOpen: onOpenPatchNotes },
     ],
     [current, onOpenPatchNotes]
   )
