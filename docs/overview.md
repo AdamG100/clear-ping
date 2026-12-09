@@ -10,6 +10,10 @@ every problem on it is one click from the monitor it was on.
 
 ## What is on it
 
+Blacklist checks are not on it: they are about sending reputation, not uptime,
+and have their own page, **Blacklists** in the sidebar (see
+[the Blacklist section of the monitors guide](monitors.md#blacklist)).
+
 - **A summary** under the title: how many monitors are measured by the local probe
   and from probe agents, and how many are paused. If anything is wrong, a card
   under it says so, and which monitors.

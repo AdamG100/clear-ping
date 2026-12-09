@@ -5,7 +5,8 @@ import { HOURS_OF_READINGS, readingsFor } from './readings'
 const DOCUMENTATION_V4 = /^(192\.0\.2|198\.51\.100|203\.0\.113)\.\d{1,3}$/
 const DOCUMENTATION_NAME = /(^|\.)example\.(com|net|org)$/
 
-const isMadeUp = (host: string) => DOCUMENTATION_V4.test(host) || DOCUMENTATION_NAME.test(host) || host.startsWith('2001:db8:') || /^cron-/.test(host)
+// 127.0.0.2 is the entry every DNS blocklist lists on purpose, for testing.
+const isMadeUp = (host: string) => host === '127.0.0.2' || DOCUMENTATION_V4.test(host) || DOCUMENTATION_NAME.test(host) || host.startsWith('2001:db8:') || /^cron-/.test(host)
 
 describe('the demo installation', () => {
   it('names only documentation addresses and example domains', () => {
@@ -18,7 +19,7 @@ describe('the demo installation', () => {
 
   it('covers every kind the guides show, in nested groups', () => {
     const kinds = new Set<string>(DEMO_MONITORS.map(monitor => (monitor.probeType === 'http' && monitor.config.api ? 'api' : monitor.probeType)))
-    for (const kind of ['ping', 'tcp', 'http', 'api', 'dns', 'game', 'ssl', 'domainExpiry', 'heartbeat']) expect(kinds.has(kind), kind).toBe(true)
+    for (const kind of ['ping', 'tcp', 'http', 'api', 'dns', 'game', 'ssl', 'domainExpiry', 'blacklist', 'heartbeat']) expect(kinds.has(kind), kind).toBe(true)
     expect(DEMO_MONITORS.some(monitor => monitor.group.includes('/'))).toBe(true)
   })
 

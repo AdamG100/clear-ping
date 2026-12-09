@@ -21,9 +21,11 @@ interface BlacklistPanelProps {
   statistics: TargetStatistics | null
   points: DataPoint[]
   config: ProbeConfig | undefined
+  /** In a row of the Blacklists page: only where it is listed, without the history of checks. */
+  compact?: boolean
 }
 
-export function BlacklistPanel({ latest, statistics, points, config }: BlacklistPanelProps) {
+export function BlacklistPanel({ latest, statistics, points, config, compact }: BlacklistPanelProps) {
   const reading = latest?.details?.blacklist
   const hours = config?.checkHours ?? DEFAULT_BLACKLIST_HOURS
   const listedLists = new Set(reading?.listed.map(each => each.list)).size
@@ -116,13 +118,15 @@ export function BlacklistPanel({ latest, statistics, points, config }: Blacklist
         </section>
       )}
 
-      <Lookups
-        points={points}
-        statistics={statistics}
-        noun="check"
-        answered="clean"
-        caption={`The lists are asked every ${hours} hour${hours === 1 ? '' : 's'}`}
-      />
+      {!compact && (
+        <Lookups
+          points={points}
+          statistics={statistics}
+          noun="check"
+          answered="clean"
+          caption={`The lists are asked every ${hours} hour${hours === 1 ? '' : 's'}`}
+        />
+      )}
     </div>
   )
 }

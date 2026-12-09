@@ -16,6 +16,7 @@ const loading = () => <PaneSkeleton />
 
 const settings = () => import('../settings/settings-page')
 const alerts = () => import('../alerts/alerts-view')
+const blacklists = () => import('../blacklists/blacklists-page')
 const gamePing = () => import('../game-ping/game-ping-page')
 const routing = () => import('../routing/routing-page')
 const prefix = () => import('../routing/prefix-page')
@@ -24,6 +25,7 @@ const targetForms = () => import('../targets/target-page')
 
 export const SettingsPage = dynamic(() => settings().then(module => module.SettingsPage), { loading, ssr: false })
 export const AlertsView = dynamic(() => alerts().then(module => module.AlertsView), { loading, ssr: false })
+export const BlacklistsPage = dynamic(() => blacklists().then(module => module.BlacklistsPage), { loading, ssr: false })
 export const GamePingPage = dynamic(() => gamePing().then(module => module.GamePingPage), { loading, ssr: false })
 export const RoutingPage = dynamic(() => routing().then(module => module.RoutingPage), { loading, ssr: false })
 export const PrefixPage = dynamic(() => prefix().then(module => module.PrefixPage), { loading, ssr: false })
@@ -36,7 +38,7 @@ export function usePreloadPages(ready: boolean) {
   useEffect(() => {
     if (!ready) return
     const load = () => {
-      for (const page of [alerts, settings, routing, prefix, gamePing, patchNotes, targetForms]) void page().catch(() => {})
+      for (const page of [alerts, blacklists, settings, routing, prefix, gamePing, patchNotes, targetForms]) void page().catch(() => {})
     }
     if (typeof window.requestIdleCallback === 'function') {
       const handle = window.requestIdleCallback(load, { timeout: 5000 })

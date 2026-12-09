@@ -105,6 +105,7 @@ export function readingsFor(monitor: DemoMonitor, probe: string, now: number): D
   const random = seeded(seedOf(`${monitor.key}/${probe}`))
   if (monitor.probeType === 'heartbeat') return heartbeatReadings(monitor, now, random)
   if (monitor.probeType === 'domainExpiry') return domainReadings(monitor, now)
+  if (monitor.probeType === 'blacklist') return blacklistReadings(monitor, now)
 
   const readings: DemoReading[] = []
   const step = monitor.interval * 1000
@@ -227,6 +228,40 @@ function heartbeatReadings(monitor: DemoMonitor, now: number, random: () => numb
     previous = at
   }
   return readings.filter(reading => reading.timestamp.getTime() >= start && reading.timestamp.getTime() <= now)
+}
+
+/** The lists the test entry 127.0.0.2 is on: every DNS blocklist answers for it. */
+const LISTED_ON = [
+  { list: 'zen', name: 'Spamhaus ZEN', url: 'https://check.spamhaus.org/', reason: 'Listed as a test entry' },
+  { list: 'barracuda', name: 'Barracuda', url: 'https://www.barracudacentral.org/lookups', reason: 'Listed as a test entry' },
+  { list: 'dronebl', name: 'DroneBL', url: 'https://dronebl.org/lookup', reason: 'Listed as a test entry' },
+]
+
+/** Blocklists asked every six hours: the test entry is on three of them, the other address on none. */
+function blacklistReadings(monitor: DemoMonitor, now: number): DemoReading[] {
+  const listed = monitor.host === '127.0.0.2'
+  const readings: DemoReading[] = []
+  for (let at = now - 20_000; at >= now - HOURS_OF_READINGS * 3_600_000; at -= 6 * 3_600_000) {
+    readings.unshift({
+      id: `${monitor.key}-${at}`,
+      timestamp: new Date(at),
+      probe: 'local',
+      latency: null,
+      packetLoss: 0,
+      jitter: null,
+      success: !listed,
+      errorMessage: listed ? `Listed on ${LISTED_ON.length}: ${LISTED_ON.map(each => each.name).join(', ')}` : undefined,
+      details: {
+        blacklist: {
+          checked: 31,
+          addresses: 1,
+          unchecked: [],
+          listed: listed ? LISTED_ON.map(each => ({ ...each, codes: ['127.0.0.2'] })) : [],
+        },
+      },
+    })
+  }
+  return readings
 }
 
 /** A registration looked up twice a day. */

@@ -10,8 +10,8 @@ kind of check measures is in [Automatic probing](automatic-probing.md).
 
 **Add monitor** (top right of **Monitors** in the sidebar, or in the quick switcher) first asks what you
 want to monitor, with a card for each kind: **Website**, **API**, **Cron job**,
-**SSL certificate**, **Domain expiry**, **Blacklist**, **Port**, **Ping**, **DNS**, **ARP** and
-**Game server**. Each card has the same icon in the Monitors list and the quick
+**SSL certificate**, **Domain expiry**, **Port**, **Ping**, **DNS**, **ARP** and
+**Game server**. ([Blacklist checks](#blacklist) are added from their own page, **Blacklists** in the sidebar.) Each card has the same icon in the Monitors list and the quick
 switcher. Choosing one opens the add monitor page with that kind already set and
 shown as one line with a **Change** link back to the cards, so pasting an address
 does not change it. A cron job has no address: the page gives it a URL to call. Duplicating a monitor goes straight to the form. The page's
@@ -23,7 +23,7 @@ sections are numbered in the order the questions come up:
    check's settings.
 2. **Name.** Optional. Left blank, it is called by its address.
 3. **Check**: Ping, ARP, TCP port, Web page (HTTP or HTTPS), DNS
-   lookup, Game server, SSL certificate, Domain expiry, Blacklist or Cron job, with the settings of that kind, and how often to
+   lookup, Game server, SSL certificate, Domain expiry or Cron job, with the settings of that kind, and how often to
    measure it (every 30 seconds up to every hour; 5 minutes unless you change
    it).
 4. **Probes**: the probes that measure it. The first one ticked is its
@@ -132,9 +132,22 @@ Give it the domain itself, such as `example.com`.
 
 ## Blacklist
 
-A **blacklist** monitor asks public DNS blocklists whether an address or a
+A **blacklist** check asks public DNS blocklists whether an address or a
 domain is listed on them, so you hear that mail from it is being refused or
-sent to spam before your users do. Give it one of:
+sent to spam before your users do. It is about the reputation of what you send
+mail from, not about uptime or latency, so blacklist checks have their own page,
+**Blacklists** in the sidebar, and are not in the Monitors list, the Overview or
+the group charts. Alerts, maintenance windows, export and import and the
+activity log still cover them.
+
+**Add blacklist check** (top right of **Blacklists**) opens the add page
+straight at the form for one; the kinds are not offered there. Each check is a
+row: its name and address, **Clean**, **Listed on N**, **Not checked yet** or
+**Couldn't check**, when it was last checked, how many lists were asked, and
+**Check now**. Opening a row shows where it is listed, with the codes, the
+reason and a **Request removal** link, and the **…** menu edits, pauses or
+deletes it. The sidebar's count is the checks that are listed somewhere. Give a
+check one of:
 
 - an **IPv4 address** (`192.0.2.1`),
 - an **IPv4 range** of at most 256 addresses: a network from `/24` to `/32`

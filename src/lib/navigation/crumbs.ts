@@ -25,13 +25,15 @@ export interface Crumb {
 export interface CrumbView {
   page: DashboardPage | null
   group: string | null
-  monitor: { id: string; name: string; group?: string | null } | null
+  monitor: { id: string; name: string; group?: string | null; blacklist?: boolean } | null
 }
 
 /** The names that are not in the address. Any of them may not be known yet. */
 export interface CrumbNames {
   settingsSection: (section: SettingsSection) => string
   monitor: (id: string) => string | undefined
+  /** Whether the monitor is a blacklist check, which is filed under Blacklists and not Monitors. */
+  isBlacklist?: (id: string) => boolean
   alert: (id: string) => string | undefined
   prefix: (id: string) => string | undefined
   game: (id: string) => string | undefined
@@ -56,6 +58,7 @@ export function crumbsFor(view: CrumbView, names: CrumbNames): Crumb[] {
   switch (current?.kind) {
     case undefined:
       if (view.group) crumbs = underMonitors(view.group)
+      else if (view.monitor?.blacklist) crumbs = [{ label: 'Blacklists', to: page({ kind: 'blacklists' }) }, { label: view.monitor.name, to: { kind: 'monitor', id: view.monitor.id } }]
       else if (view.monitor) crumbs = [...underMonitors(view.monitor.group), { label: view.monitor.name, to: { kind: 'monitor', id: view.monitor.id } }]
       else return []
       break
@@ -64,15 +67,23 @@ export function crumbsFor(view: CrumbView, names: CrumbNames): Crumb[] {
     case 'monitors':
       crumbs = [{ label: 'Monitors', to: page(current) }]
       break
+    case 'blacklists':
+      crumbs = [{ label: 'Blacklists', to: page(current) }]
+      break
     case 'target-new':
+      if (current.monitorKind === 'blacklist') {
+        crumbs = [{ label: 'Blacklists', to: page({ kind: 'blacklists' }) }, { label: 'New blacklist check' }]
+        break
+      }
       crumbs = [...underMonitors(current.group), { label: 'New monitor' }]
       // A copy is a new monitor too, but not one in a group of its own choosing.
       if (current.from) crumbs = [{ label: 'Monitors', to: page({ kind: 'monitors' }) }, { label: 'New monitor' }]
       break
     case 'target-edit': {
       const name = names.monitor(current.id)
+      const blacklist = names.isBlacklist?.(current.id) === true
       crumbs = [
-        { label: 'Monitors', to: page({ kind: 'monitors' }) },
+        blacklist ? { label: 'Blacklists', to: page({ kind: 'blacklists' }) } : { label: 'Monitors', to: page({ kind: 'monitors' }) },
         { label: name ?? 'Monitor', to: { kind: 'monitor', id: current.id } },
         { label: 'Edit' },
       ]

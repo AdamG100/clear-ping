@@ -98,7 +98,7 @@ async function main() {
   }
 
   // Groups are listed in the order made, with the parents first.
-  const groups = [...new Set(DEMO_MONITORS.flatMap(monitor => monitor.group.split('/').map((_, depth, parts) => parts.slice(0, depth + 1).join('/'))))]
+  const groups = [...new Set(DEMO_MONITORS.filter(monitor => monitor.group).flatMap(monitor => monitor.group.split('/').map((_, depth, parts) => parts.slice(0, depth + 1).join('/'))))]
   const ranked = ['Home', 'Office', 'Game servers', 'Certificates and domains', 'Cron jobs']
   await saveGroupOrders(groups.map(group => ({ groupName: group, sortOrder: Math.max(0, ranked.indexOf(group.split('/')[0])) * 10 + group.split('/').length })))
 

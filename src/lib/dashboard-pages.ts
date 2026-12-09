@@ -41,6 +41,8 @@ export type DashboardPage =
   | { kind: 'overview' }
   /** Every monitor in a table, with its groups: where monitors are found, searched and managed. */
   | { kind: 'monitors' }
+  /** Blacklist checks, which are about sending reputation and not uptime: one row for each, and where one is added. */
+  | { kind: 'blacklists' }
   | { kind: 'alerts' }
   /** The form for a new alert, in the main pane rather than a panel over it. */
   | { kind: 'alert-new' }
@@ -127,6 +129,7 @@ export function pageFromPath(pathname: string): DashboardPage | null {
   if (rest.length > 0) return null
   if (first === 'overview' && !second) return { kind: 'overview' }
   if (first === 'alerts' && !second) return { kind: 'alerts' }
+  if (first === 'blacklists' && !second) return { kind: 'blacklists' }
   if (first === 'patch-notes' && !second) return { kind: 'patch-notes' }
   if (first === 'settings') {
     if (!second) return { kind: 'settings', section: DEFAULT_SETTINGS_SECTION }

@@ -140,3 +140,12 @@ export function kindOfProbe(probeType: ProbeType, probeConfig?: ProbeConfig | nu
     default: return probeType
   }
 }
+
+/**
+ * Whether a monitor is a blacklist check. Those are about sending reputation,
+ * not uptime or latency, so they live under Blacklists in the navigation and
+ * are left out of the Monitors page, the overview and the group charts.
+ */
+export function isBlacklistMonitor(target: { probeType: ProbeType }): boolean {
+  return target.probeType === 'blacklist'
+}

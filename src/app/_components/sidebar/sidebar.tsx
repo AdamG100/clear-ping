@@ -2,7 +2,7 @@
 
 import { memo, useEffect, useMemo, useRef } from 'react'
 import type { ReactNode } from 'react'
-import { BookOpen, Bell, Gamepad2, LayoutDashboard, ListChecks, Network, PanelLeftClose, ScrollText, Settings, X } from 'lucide-react'
+import { BookOpen, Bell, Gamepad2, LayoutDashboard, ListChecks, Network, PanelLeftClose, ScrollText, Settings, ShieldAlert, X } from 'lucide-react'
 import { motion, useReducedMotion, type TargetAndTransition } from 'motion/react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/arc/button/button'
@@ -118,7 +118,7 @@ function SidebarFold({ className, full, rail }: { className: string; full: React
 // ─── The sidebar ────────────────────────────────────────────────────────────
 
 /** The page the main pane is showing, as far as the sidebar marks one. */
-export type SidebarPage = 'overview' | 'monitors' | 'alerts' | 'routing' | 'game-ping' | 'settings' | 'patch-notes'
+export type SidebarPage = 'overview' | 'monitors' | 'blacklists' | 'alerts' | 'routing' | 'game-ping' | 'settings' | 'patch-notes'
 
 interface SidebarProps {
   /**
@@ -150,6 +150,9 @@ interface SidebarProps {
   routingEnabled?: boolean
   /** Open Settings where Routing is turned on, for whoever may; otherwise its row does nothing while off. */
   onTurnOnRouting?: () => void
+  onOpenBlacklists?: () => void
+  /** Blacklist checks that are listed somewhere. */
+  listedBlacklists?: number
   onOpenGamePing?: () => void
   onOpenSettings: () => void
   /** Opens the patch notes. */
@@ -185,6 +188,8 @@ function SidebarView({
   routingTrouble = 0,
   routingEnabled = true,
   onTurnOnRouting,
+  onOpenBlacklists,
+  listedBlacklists = 0,
   onOpenGamePing,
   onOpenSettings,
   onOpenPatchNotes,
@@ -215,6 +220,19 @@ function SidebarView({
         count: failingMonitors,
         countLabel: `${failingMonitors} failing`,
       },
+      ...(onOpenBlacklists
+        ? [
+            {
+              key: 'blacklists',
+              icon: <ShieldAlert {...ICON} />,
+              label: 'Blacklists',
+              current: current === 'blacklists',
+              onOpen: onOpenBlacklists,
+              count: listedBlacklists,
+              countLabel: `${listedBlacklists} listed`,
+            } satisfies NavItem,
+          ]
+        : []),
       {
         key: 'alerts',
         icon: <Bell {...ICON} />,
@@ -254,7 +272,7 @@ function SidebarView({
       onOpen: onOpenSettings,
     })
     return items
-  }, [current, onOpenOverview, onOpenMonitors, failingMonitors, onOpenAlerts, firingAlerts, onOpenRouting, routingEnabled, onTurnOnRouting, routingTrouble, onOpenGamePing, onOpenSettings])
+  }, [current, onOpenOverview, onOpenMonitors, failingMonitors, onOpenAlerts, firingAlerts, onOpenBlacklists, listedBlacklists, onOpenRouting, routingEnabled, onTurnOnRouting, routingTrouble, onOpenGamePing, onOpenSettings])
 
   const help = useMemo<NavItem[]>(
     () => [
