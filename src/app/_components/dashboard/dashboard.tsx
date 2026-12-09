@@ -1,5 +1,6 @@
 'use client'
 
+import { CornerDownRight, Link2 } from 'lucide-react'
 import { startTransition, useState, useMemo, useCallback, useEffect, useRef, useSyncExternalStore, useTransition } from 'react'
 import type {
   AddressFamily,
@@ -89,6 +90,7 @@ import SegmentedControl from '@/components/arc/segmented-control/segmented-contr
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { formatInZone } from '@/lib/time-zone'
 import { Masked } from '../privacy/masked'
+import { useMask } from '../privacy/use-privacy'
 import { PageCrumbs } from '../navigation/page-crumbs'
 import { QuickSwitcher } from '../navigation/quick-switcher'
 import { ShortcutsDialog } from '../navigation/shortcuts-dialog'
@@ -1074,6 +1076,7 @@ export function Dashboard() {
   // An HTTP target is one of two protocols, and which one matters: only HTTPS
   // has a certificate to watch.
   const usesHttps = selectedTarget?.probeType === 'http' && (selectedTarget.probeConfig?.scheme ?? 'https') === 'https'
+  const mask = useMask()
   const methodLabel = selectedTarget?.probeType === 'http' ? (usesHttps ? 'HTTPS' : 'HTTP') : vocabulary.method
   // A DNS target asking more than one resolver: besides the chart of all its
   // queries together, each resolver gets a line of its own to be compared by.
@@ -2091,58 +2094,21 @@ export function Dashboard() {
             exit={{ opacity: 0, y: -4, transition: { duration: 0.1, ease: 'easeIn' } }}
             transition={{ duration: 0.22, ease: [0.2, 0, 0, 1] }}
           >
+            {/* The name and what can be done to it, then where it points, the full width of the pane. */}
+            <div>
             <header className={PANE_HEADER}>
               <div className="min-w-0">
-                <h1 className={PANE_TITLE}>
-                  <Masked text value={selectedTarget.name} />
-                </h1>
-                <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-                  {/* Each with a way to copy it. The domain or IP alone, not
-                      the URL or port the label may wrap it in. */}
-                  {selectedTarget.probeType === 'heartbeat' ? (
-                    // A cron job has no address: its host is only a name to file it under.
-                    <span className="text-muted-foreground">{targetAddressLabel(selectedTarget)}</span>
-                  ) : (
-                  <span className="flex min-w-0 items-center gap-0.5">
-                    <span className="break-all font-mono text-muted-foreground"><Masked text value={targetAddressLabel(selectedTarget)} /></span>
-                    <CopyAddress value={selectedTarget.host} />
+                {/* The name, with what kind of monitor it is beside it. */}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                  <h1 className={PANE_TITLE}>
+                    <Masked text value={selectedTarget.name} />
+                  </h1>
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    {selectedTarget.probeType !== 'heartbeat' && <Badge size="sm">{methodLabel}</Badge>}
+                    {(addressFamily || dualStack) && <Badge size="sm">{dualStack ? 'IPv4 + IPv6' : `IPv${addressFamily}`}</Badge>}
+                    {selectedTarget.status === 'paused' && <Badge size="sm" tone="warning">Paused</Badge>}
                   </span>
-                  )}
-                  {/* Where a domain pointed on its last probe: the address the
-                      readings below were actually taken against. */}
-                  {selectedTarget.resolvedAddress && (
-                    <span className="flex min-w-0 items-center gap-0.5">
-                      <span className="break-all font-mono text-muted-foreground/70">
-                        <span aria-hidden="true">→ </span>
-                        <span className="sr-only">resolves to </span>
-                        <Masked value={selectedTarget.resolvedAddress} />
-                      </span>
-                      <CopyAddress value={selectedTarget.resolvedAddress} />
-                    </span>
-                  )}
-                  {selectedTarget.probeType !== 'heartbeat' && <Badge size="sm">{methodLabel}</Badge>}
-                  {(addressFamily || dualStack) && <Badge size="sm">{dualStack ? 'IPv4 + IPv6' : `IPv${addressFamily}`}</Badge>}
-                  {selectedTarget.status === 'paused' && <Badge size="sm" tone="warning">Paused</Badge>}
-                </p>
-                {/* Who runs the address the readings on screen were taken against. */}
-                {/* Nothing to look up for a cron job, which has no address, or a domain's registration. */}
-                {selectedTarget.probeType !== 'heartbeat' && selectedTarget.probeType !== 'domainExpiry' && selectedTarget.probeType !== 'blacklist' && (
-                <div className="mt-1.5">
-                  <NetworkLine
-                    targetId={selectedTarget.id}
-                    probe={multiProbe ? shownProbe : undefined}
-                    family={shownFamily}
-                    refreshKey={selectedTarget.resolvedAddress ?? ''}
-                  />
                 </div>
-                )}
-                {/* Said only once there is somewhere else it could be from. */}
-                {probeAgents.length > 0 && !multiProbe && (
-                  <ProbeChips
-                    className="mt-1.5"
-                    probes={monitorProbeIds.map(id => probeList.find(probe => probe.id === id) ?? { id, name: probeNameOf(id), local: false, state: 'offline' as const })}
-                  />
-                )}
               </div>
               <div className={PANE_ACTIONS}>
                 {selectedTarget.probeType !== 'domainExpiry' && selectedTarget.probeType !== 'blacklist' && (
@@ -2168,6 +2134,55 @@ export function Dashboard() {
                 />
               </div>
             </header>
+                {/* Where it points, each led by an icon and set apart by space
+                    alone: the address, what it resolved to, and who runs that.
+                    A long one is cut short (the whole of it is its title)
+                    rather than broken mid-word. */}
+                <div className="mt-3 flex min-w-0 flex-wrap items-center gap-x-5 gap-y-1.5 text-sm">
+                  {selectedTarget.probeType === 'heartbeat' ? (
+                    // A cron job has no address: its host is only a name to file it under.
+                    <span className="text-muted-foreground">{targetAddressLabel(selectedTarget)}</span>
+                  ) : (
+                    <span className="flex min-w-0 max-w-full items-center gap-1.5">
+                      <Link2 size={14} strokeWidth={1.75} className="shrink-0 text-faint" aria-hidden />
+                      <span className="min-w-0 truncate font-mono text-muted-foreground" title={mask.text(targetAddressLabel(selectedTarget))}>
+                        <Masked text value={targetAddressLabel(selectedTarget)} />
+                      </span>
+                      {/* The domain or IP alone, not the URL or port the label may wrap it in. */}
+                      <CopyAddress value={selectedTarget.host} />
+                    </span>
+                  )}
+                  {/* Where a domain pointed on its last probe: the address the
+                      readings below were actually taken against. */}
+                  {selectedTarget.resolvedAddress && (
+                    <span className="flex min-w-0 max-w-full items-center gap-1.5">
+                      <CornerDownRight size={14} strokeWidth={1.75} className="shrink-0 text-faint" aria-hidden />
+                      <span className="sr-only">Resolves to </span>
+                      <span className="min-w-0 truncate font-mono text-muted-foreground" title={mask.address(selectedTarget.resolvedAddress)}>
+                        <Masked value={selectedTarget.resolvedAddress} />
+                      </span>
+                      <CopyAddress value={selectedTarget.resolvedAddress} />
+                    </span>
+                  )}
+                  {/* Who runs the address the readings on screen were taken against.
+                      Nothing to look up for a cron job, which has no address, or a domain's registration. */}
+                  {selectedTarget.probeType !== 'heartbeat' && selectedTarget.probeType !== 'domainExpiry' && selectedTarget.probeType !== 'blacklist' && (
+                    <NetworkLine
+                      targetId={selectedTarget.id}
+                      probe={multiProbe ? shownProbe : undefined}
+                      family={shownFamily}
+                      refreshKey={selectedTarget.resolvedAddress ?? ''}
+                    />
+                  )}
+                </div>
+                {/* Said only once there is somewhere else it could be from. */}
+                {probeAgents.length > 0 && !multiProbe && (
+                  <ProbeChips
+                    className="mt-1.5"
+                    probes={monitorProbeIds.map(id => probeList.find(probe => probe.id === id) ?? { id, name: probeNameOf(id), local: false, state: 'offline' as const })}
+                  />
+                )}
+            </div>
 
             {/* Setting up a cron job is the first thing to do, so its URL comes before the charts. */}
             {selectedTarget.probeType === 'heartbeat' && !readOnly && <CronJobPanel key={selectedTarget.id} target={selectedTarget} />}

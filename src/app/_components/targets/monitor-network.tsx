@@ -1,11 +1,12 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { ExternalLink, MapPin } from 'lucide-react'
+import { ExternalLink, MapPin, Network } from 'lucide-react'
 import { TextShimmer } from '@/components/arc/text-shimmer/text-shimmer'
 import { Tooltip } from '@/components/arc/tooltip/tooltip'
 import { cn } from '@/lib/utils'
 import type { NetworkOf } from '@/lib/networks/lookup'
+import { ownerName } from '@/lib/networks/owner'
 import type { ProbeSummary } from '@/types/probe-agent'
 import { useMask } from '../privacy/use-privacy'
 import { PROBE_AGENT_STATE } from '../settings/probe-agent-labels'
@@ -56,9 +57,11 @@ export function NetworkLine({
   // line, so the header does not jump. Moving to another probe or family keeps
   // the last answer on screen until the new one is in, rather than flashing
   // the shimmer and nudging the page each time.
+  const icon = <Network size={14} strokeWidth={1.75} className="shrink-0 text-faint" aria-hidden />
   if (!loaded || loaded.targetId !== targetId) {
     return (
-      <span className="flex h-4 items-center overflow-hidden">
+      <span className="flex h-5 items-center gap-1.5 overflow-hidden">
+        {icon}
         <TextShimmer className="text-xs">Looking up who runs it</TextShimmer>
       </span>
     )
@@ -67,32 +70,45 @@ export function NetworkLine({
   if (!found || !found.enabled || !found.network) return null
   const { network } = found
 
-  if ('private' in network) return <span className="text-xs text-muted-foreground">Private address</span>
+  if ('private' in network) {
+    return (
+      <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
+        {icon}
+        Private address
+      </span>
+    )
+  }
 
   const href = network.asn !== null
     ? mask.hidden ? `https://ipinfo.io/AS${network.asn}` : `https://ipinfo.io/${network.address}`
     : null
+  const name = network.name ? mask.text(network.name) : null
+  const owner = name ? ownerName(name) : null
 
   return (
-    <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
+    <span className="flex min-w-0 max-w-full items-center gap-1.5 text-sm text-muted-foreground">
+      {icon}
       {network.asn !== null && href && (
         <a
           href={href}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex items-center gap-1 font-mono font-medium text-foreground underline-offset-2 hover:underline"
+          className="inline-flex shrink-0 items-center gap-1 font-mono text-foreground underline-offset-2 hover:underline"
         >
           AS{network.asn}
-          <ExternalLink size={11} strokeWidth={1.75} aria-hidden />
+          <ExternalLink size={11} strokeWidth={1.75} className="text-faint" aria-hidden />
           <span className="sr-only">on IPinfo, opens in a new tab</span>
         </a>
       )}
-      {network.name && <span className="min-w-0 truncate">{network.asn !== null ? '· ' : ''}{mask.text(network.name)}</span>}
-      {network.exchange && <span>· on {network.exchange}</span>}
+      {owner && (
+        <span className="min-w-0 truncate" title={name ?? undefined}>
+          {owner}
+        </span>
+      )}
+      {network.exchange && <span className="shrink-0 text-faint">on {network.exchange}</span>}
     </span>
   )
 }
-
 /**
  * Where a monitor's readings are taken from: a chip for each probe with a dot
  * that says whether it is working. One probe is one static chip.
