@@ -13,6 +13,7 @@ import { monitorState } from '@/lib/targets/monitor-state'
 import { uptimeText } from '@/lib/targets/uptime'
 import type { AlertResponse } from '../alerts/alerts-view'
 import { PANE, PANE_HEADER, PANE_TITLE } from '../dashboard/pane-layout'
+import { BlacklistsGlance } from './blacklists'
 import { Day } from './day'
 import { Groups } from './groups'
 import { MergeNotice } from './merge-notice'
@@ -52,6 +53,7 @@ interface OverviewPageProps {
   /** Lists the targets probed from one place in the sidebar: a probe agent's id, or `local` for this server. */
   onShowTargetsFrom: (from: string) => void
   onAddTarget: () => void
+  onOpenBlacklists: () => void
   onOpenRouting: () => void
   onOpenRoutingPrefix: (id: string) => void
   /** Settings, Probes: where monitors set up once for each probe are merged. */
@@ -73,6 +75,7 @@ export function OverviewPage({
   onSelectGroup,
   onShowTargetsFrom,
   onAddTarget,
+  onOpenBlacklists,
   onOpenRouting,
   onOpenRoutingPrefix,
   onOpenProbeSettings,
@@ -215,6 +218,8 @@ export function OverviewPage({
       ) : (
         <OverviewDaySkeleton />
       )}
+
+      <BlacklistsGlance summary={report?.blacklists} onSelectTarget={onSelectTarget} onOpenBlacklists={onOpenBlacklists} />
 
       <RoutingGlance onOpenRouting={onOpenRouting} onOpenPrefix={onOpenRoutingPrefix} />
 

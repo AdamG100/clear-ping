@@ -1721,6 +1721,7 @@ export function Dashboard() {
                 onSelectGroup={selectGroup}
                 onShowTargetsFrom={showTargetsFrom}
                 onAddTarget={() => openAddTarget()}
+                onOpenBlacklists={openBlacklists}
                 onOpenRouting={openRouting}
                 onOpenRoutingPrefix={openRoutingPrefix}
                 reportError={reportError}

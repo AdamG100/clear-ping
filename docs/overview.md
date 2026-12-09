@@ -81,6 +81,11 @@ The problems themselves are found the way the AI assistant's report finds them
 - A closed-port game server check that has never had an answer is left out: all
   it has done is fail, which says nothing about its server.
 - A paused monitor is not probed, so it is not counted as answering or not.
+- Blacklist checks are not in the uptime, latency or charts. They have a
+  **Blacklists** panel of their own, shown while you have any: how many checks are
+  listed (or *All clean*), each listed check with the lists it is on, and, with a
+  Microsoft SNDS key set, how many addresses are on its lists. A check that has not
+  been read yet is *not checked yet*, not clean.
 
 ## API
 

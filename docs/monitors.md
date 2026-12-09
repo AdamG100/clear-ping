@@ -136,8 +136,9 @@ A **blacklist** check asks public DNS blocklists whether an address or a
 domain is listed on them, so you hear that mail from it is being refused or
 sent to spam before your users do. It is about the reputation of what you send
 mail from, not about uptime or latency, so blacklist checks have their own page,
-**Blacklists** in the sidebar, and are not in the Monitors list, the Overview or
-the group charts. Alerts, maintenance windows, export and import and the
+**Blacklists** in the sidebar, and are not in the Monitors list, the Overview's
+uptime and latency or the group charts. The Overview has a **Blacklists** panel
+of their own, with the checks that are listed. Alerts, maintenance windows, export and import and the
 activity log still cover them.
 
 **Add blacklist check** (top right of **Blacklists**) opens the add page

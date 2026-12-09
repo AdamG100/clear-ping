@@ -1,7 +1,9 @@
 import type { AddressFamily, Target } from '@/types/probe'
 import type { ProbeAgentOutage } from '@/types/probe-agent'
 import type { OverviewEvent, OverviewEventScope, OverviewReport, OverviewSlice, OverviewTarget } from '@/types/overview'
-import { getAllTargets, getNeverAnswered } from '../db/database'
+import { getAllTargets, getLatestMeasurementForAllTargets, getNeverAnswered } from '../db/database'
+import { hasSndsKey } from '../blacklists/store'
+import { summarizeBlacklists } from '../blacklists/summary'
 import { isClosedPortCheck } from '../probes/config'
 import { classifyHost, FAMILY_LABEL, isDualStack, isLocalHost, isPrivateAddress } from '../probes/host'
 import { listProbeAgentSummaries, probeAgentOutages } from '../probe-agents/store'
@@ -336,8 +338,12 @@ export async function readOverview(hours = 24, now = Date.now()): Promise<Overvi
   const outages = await Promise.all(agents.map(async agent => [agent.id, await probeAgentOutages(agent.id, start, now)] as const))
 
   const report = buildOverview({ start, end: now, targets: pairs, readings, probeAgentOutages: Object.fromEntries(outages) })
+  // Blacklist checks are left out of the day, and stand on their own: where each is listed on its latest reading.
+  const checks = all.filter(isBlacklistMonitor)
+  const blacklists = checks.length > 0 ? summarizeBlacklists(checks, await getLatestMeasurementForAllTargets(), await hasSndsKey()) : null
   return {
     ...report,
+    blacklists,
     // The monitors' own figures are their first probe's.
     targets: report.targets.filter(each => !each.targetId.includes(PAIR_SEPARATOR)),
     events: report.events.map(event => ({

@@ -97,4 +97,30 @@ export interface OverviewReport {
   sliceMs: number
   /** By probe agent id: when each could not be reached. */
   probeAgentOutages: Record<string, ProbeAgentOutage[]>
+  /** Blacklist checks on their latest readings; null when there are none. They are left out of every figure above. */
+  blacklists?: OverviewBlacklists | null
+}
+
+/** One blacklist check that is listed, for the overview. */
+export interface OverviewBlacklistListed {
+  targetId: string
+  name: string
+  /** How many different lists have it. */
+  lists: number
+  /** The names of those lists, in the order they answered. */
+  listNames: string[]
+}
+
+/** Where the blacklist checks stand on their latest readings: small, so the overview carries it whole. */
+export interface OverviewBlacklists {
+  /** Checks that are running (a paused one is left out). */
+  checks: number
+  /** Checks that have no reading yet, or one from before results were kept. */
+  unchecked: number
+  /** Different lists that could not be asked on the latest readings. */
+  notAnswering: number
+  /** The checks that are listed, the most lists first. */
+  listed: OverviewBlacklistListed[]
+  /** How many addresses are on each Microsoft SNDS list, while a key is set; null without one. */
+  snds: { blocked: number; red: number; yellow: number } | null
 }
