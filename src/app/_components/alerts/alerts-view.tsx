@@ -1,9 +1,9 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { Bell, Plus } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { Button } from '@/components/arc/button/button'
-import { EmptyState } from '@/components/arc/empty-state/empty-state'
+import { EmptyScreen } from '@/components/empty-screen'
 import { Skeleton } from '@/components/arc/skeleton/skeleton'
 import { useToast } from '@/components/notifications'
 import { alertTitle } from '@/lib/alerts/delivery'
@@ -189,7 +189,8 @@ export function AlertsView({
     if (readOnly) {
       return (
         <div className="flex h-full items-center justify-center p-6">
-          <EmptyState
+          <EmptyScreen
+            art="alerts"
             title="This account can look but not change"
             description="Ask an admin or editor to make or change alerts."
             action={<Button type="button" onClick={onCloseEditor}>Back to the alerts</Button>}
@@ -207,7 +208,8 @@ export function AlertsView({
     if (editing === null) {
       return (
         <div className="flex h-full items-center justify-center p-6">
-          <EmptyState
+          <EmptyScreen
+            art="missing"
             title="That alert is not here"
             description="It may have been deleted."
             action={<Button type="button" onClick={onCloseEditor}>Back to the alerts</Button>}
@@ -261,10 +263,13 @@ export function AlertsView({
       {!loaded ? (
         <Skeleton label="Loading the alerts" lines={3} />
       ) : alerts.length === 0 ? (
-        <EmptyState
-          icon={<Bell size={24} strokeWidth={1.75} />}
+        <EmptyScreen
+          art="alerts"
           title="No alerts yet"
-          description="An alert watches the monitors you tick for a condition you set, such as not answering or latency above a limit, and tells you when it fires and when it clears. It is shown here; to be sent it as well, paste a notification URL (Discord, Slack, email, ntfy and many more) into its Notify action."
+          description={readOnly
+            ? 'An admin or editor can add alerts. An alert tells you when a monitor stops answering or slows down.'
+            : 'An alert watches the monitors you tick for a condition you set, such as not answering or latency above a limit, and tells you when it fires and when it clears. Add a notification URL (Discord, Slack, email, ntfy and many more) to have it sent to you as well.'}
+          guide="/docs/alerting"
           action={
             readOnly ? undefined : (
               <Button onClick={() => onOpenEditor('new')}>

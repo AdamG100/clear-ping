@@ -4,7 +4,7 @@ import { Fragment, useCallback, useMemo, useState } from 'react'
 import { ChevronDown, Folder, LoaderCircle, Plus, RefreshCw } from 'lucide-react'
 import { Badge, type BadgeTone } from '@/components/arc/badge/badge'
 import { Button } from '@/components/arc/button/button'
-import { EmptyState } from '@/components/arc/empty-state/empty-state'
+import { EmptyScreen } from '@/components/empty-screen'
 import { SearchField } from '@/components/arc/search-field/search-field'
 import { useToast } from '@/components/notifications'
 import { ReorderableTree, type FolderDropState, type TreeGrip } from '@/components/reorderable-tree'
@@ -291,11 +291,12 @@ export function BlacklistsPage({ targets, groupOrders, onArrange, latest, loadin
           <p className="p-6 text-sm text-muted-foreground" role="status">Loading</p>
         ) : targets.length === 0 ? (
           <div className="p-6">
-            <EmptyState
+            <EmptyScreen
+              art="blacklists"
               title="No blacklist checks yet"
               description={
                 readOnly
-                  ? 'Ask an admin or editor to add one.'
+                  ? 'An admin or editor can add blacklist checks. Until then nothing is being checked.'
                   : 'A blacklist check asks public spam blocklists whether an IP address, a range of up to 256 addresses or a domain is listed, so you hear that mail from it is being refused before your users do.'
               }
               action={
@@ -306,6 +307,7 @@ export function BlacklistsPage({ targets, groupOrders, onArrange, latest, loadin
                   </Button>
                 )
               }
+              guide="/docs/blacklists"
             />
           </div>
         ) : (
@@ -357,7 +359,7 @@ export function BlacklistsPage({ targets, groupOrders, onArrange, latest, loadin
               )}
             />
           )}
-          {shown.length === 0 && <p className="py-10 text-center text-sm text-muted-foreground">No blacklist checks match</p>}
+          {shown.length === 0 && <EmptyScreen compact art="search" title="No blacklist checks match" description="Try another address or domain, or clear the search." action={<Button type="button" variant="secondary" size="sm" onClick={() => setQuery('')}>Clear search and filters</Button>} />}
           </SearchResults>
         )}
       </section>

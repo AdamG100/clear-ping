@@ -9,7 +9,7 @@ import { Button } from '@/components/arc/button/button'
 import { CodeBlock } from '@/components/arc/code-block/code-block'
 import { Dialog, DialogContent } from '@/components/arc/dialog/dialog'
 import { Drawer, DrawerContent, useDrawerItem } from '@/components/arc/drawer/drawer'
-import { EmptyState } from '@/components/arc/empty-state/empty-state'
+import { EmptyScreen } from '@/components/empty-screen'
 import { Input } from '@/components/arc/input/input'
 import { NumberField } from '@/components/arc/number-field/number-field'
 import { SearchField } from '@/components/arc/search-field/search-field'
@@ -411,10 +411,12 @@ export function ProbeAgentsTab({ onShowTargets, onProbesChanged }: { onShowTarge
         </div>
 
         {agents.length === 0 ? (
-          <EmptyState
-            icon={<RadioTower size={24} strokeWidth={1.75} />}
+          <EmptyScreen
+            art="probes"
             title="No probe agents yet"
-            description="Every monitor is measured by the local probe. Add a probe agent to take readings from somewhere else too."
+            description="Every monitor is measured by the local probe. A probe agent on another machine takes readings from somewhere else too, so you can compare routes."
+            action={<Button type="button" onClick={() => setAdding(true)}><Plus {...ICON} />Add probe agent</Button>}
+            guide="/docs/probe-agents"
           />
         ) : (
           <>

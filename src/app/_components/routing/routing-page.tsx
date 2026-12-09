@@ -5,7 +5,7 @@ import { Database, Network, Plus, Settings } from 'lucide-react'
 import { Badge } from '@/components/arc/badge/badge'
 import { Button } from '@/components/arc/button/button'
 import { Dialog, DialogContent } from '@/components/arc/dialog/dialog'
-import { EmptyState } from '@/components/arc/empty-state/empty-state'
+import { EmptyScreen } from '@/components/empty-screen'
 import { Input } from '@/components/arc/input/input'
 import { Tooltip } from '@/components/arc/tooltip/tooltip'
 import { useToast } from '@/components/notifications'
@@ -394,9 +394,13 @@ export function RoutingPage({
             </div>
           ) : (
             <section className={`${PANEL} flex justify-center`}>
-              <EmptyState
+              <EmptyScreen
+                art="routing"
                 title="Nothing watched yet"
-                description="Add a server's IP address or one of your prefixes to see how the rest of the internet reaches it."
+                description={readOnly
+                  ? 'An admin or editor can watch a prefix. Until then there are no routes to show.'
+                  : "Add a server's IP address or one of your prefixes to see how the rest of the internet reaches it."}
+                guide="/docs/bgp-monitoring"
                 action={
                   readOnly ? undefined : (
                     <Button onClick={() => setAdding(true)}>

@@ -7,7 +7,7 @@ import { DEFAULT_LOCAL_PROBE_NAME, type ProbeAgentSummary } from '@/types/probe-
 import { Badge } from '@/components/arc/badge/badge'
 import { Button } from '@/components/arc/button/button'
 import { Checkbox } from '@/components/arc/checkbox/checkbox'
-import { EmptyState } from '@/components/arc/empty-state/empty-state'
+import { EmptyScreen } from '@/components/empty-screen'
 import { useToast } from '@/components/notifications'
 import { ReorderableTree, type TreeGrip } from '@/components/reorderable-tree'
 import { SearchResults } from '@/components/search-results'
@@ -555,9 +555,10 @@ export function MonitorsPage({
           <MonitorsSkeleton />
         ) : empty ? (
           <div className="p-6">
-            <EmptyState
+            <EmptyScreen
+              art="monitors"
               title="No monitors yet"
-              description={readOnly ? 'Ask an admin or editor to add some.' : 'Add a monitor to start measuring a host, a website, a DNS server or a game server.'}
+              description={readOnly ? 'An admin or editor can add monitors. Until then there is nothing to measure.' : 'A monitor measures a host, a website, a DNS server or a game server, so you see when it slows down or stops answering.'}
               action={
                 readOnly ? undefined : (
                   <Button type="button" onClick={() => onOpenAddTarget()}>
@@ -566,6 +567,7 @@ export function MonitorsPage({
                   </Button>
                 )
               }
+              guide="/docs/monitors"
             />
           </div>
         ) : (
@@ -631,7 +633,7 @@ export function MonitorsPage({
                         ))}
                       </div>
                     ))}
-                    {blocks.length === 0 && <p className="border-t border-border py-10 text-center text-sm text-muted-foreground">No monitors found</p>}
+                    {blocks.length === 0 && <div className="border-t border-border"><EmptyScreen compact art="search" title="No monitors match" description="Try another name or address, or clear the search and filters." action={<Button type="button" variant="secondary" size="sm" onClick={() => { changeSearch(''); changeFilter('all'); onProbeFromChange('all') }}>Clear search and filters</Button>} /></div>}
                   </>
                 ) : (
                   <ReorderableTree

@@ -1,0 +1,20 @@
+/* Arc's EmptyState puts its icon in a small bordered box; here the picture is
+   larger and stands free, so the box is taken off (Arc's module is unlayered,
+   so the selectors are longer than its own). */
+.screen { display: flex; width: 100%; justify-content: center; }
+.wide { max-width: 34rem; margin-inline: auto; }
+.screen > section > div[aria-hidden="true"] { width: auto; height: auto; border: 0; background: none; animation: none; }
+.screen > section p { max-width: 30rem; }
+.compact { margin-inline: auto; }
+.compact > section { padding-block: var(--space-6); }
+
+.art { display: block; animation: empty-art-in var(--duration-considered) var(--ease-enter) both; }
+.art > svg { animation: empty-art-idle 7s ease-in-out 1s infinite; }
+
+.links { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-4); }
+.guide { color: var(--accent); font-size: var(--text-sm); text-decoration: none; }
+.guide:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+@keyframes empty-art-in { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: scale(1); } }
+@keyframes empty-art-idle { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+@media (prefers-reduced-motion: reduce) { .art, .art > svg { animation: none; } }

@@ -9,7 +9,7 @@ import { Button } from '@/components/arc/button/button'
 import { CodeBlock } from '@/components/arc/code-block/code-block'
 import { ConfirmMorph } from '@/components/arc/confirm-morph/confirm-morph'
 import { Dialog, DialogContent } from '@/components/arc/dialog/dialog'
-import { EmptyState } from '@/components/arc/empty-state/empty-state'
+import { EmptyScreen } from '@/components/empty-screen'
 import { SearchField } from '@/components/arc/search-field/search-field'
 import { Input } from '@/components/arc/input/input'
 import { PasswordField } from '@/components/arc/password-field/password-field'
@@ -525,6 +525,9 @@ function KeysTab({ data, reload }: { data: Security; reload: () => void }) {
         </div>
       </form>
 
+      {rows.length === 0 ? (
+        <EmptyScreen compact art="keys" title="No keys yet" description="A key lets a script or an assistant use ClearPing's API and MCP tools. Create one above." guide="/docs/api" />
+      ) : (
       <SortableDataTable
         caption={admin ? 'Every key' : 'Your keys'}
         emptyMessage="No keys yet"
@@ -617,6 +620,7 @@ function KeysTab({ data, reload }: { data: Security; reload: () => void }) {
           },
         ]}
       />
+      )}
       <Dialog open={ask !== null} onOpenChange={open => { if (!open && !acting) setAsk(null) }}>
         {view && (
           <DialogContent
@@ -1438,7 +1442,7 @@ function ActivityTab() {
   if (error) return <Alert tone="danger" title="Could not load the activity">{error}</Alert>
   if (!entries) return <Skeleton label="Loading the activity" lines={4} />
   if (entries.length === 0) {
-    return <EmptyState icon={<History size={24} strokeWidth={1.75} />} title="Nothing yet" description="Changes appear here as they are made." />
+    return <EmptyScreen art="history" title="No activity yet" description="Every change, sign-in and failed sign-in is recorded here as it happens." />
   }
 
   const timeZone = displayTimeZone() ?? Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -1702,8 +1706,8 @@ export function SettingsPage({ section, onSection, onShowTargetsFrom, onOpenRout
             {loaded.state === 'failed' && <Alert tone="danger" title="Could not load the settings">{loaded.error}</Alert>}
 
             {(loaded.state === 'needsAccount' || loaded.state === 'needsSignIn') && (
-              <EmptyState
-                icon={<ShieldCheck size={24} strokeWidth={1.75} />}
+              <EmptyScreen
+                art="shield"
                 title={loaded.state === 'needsAccount' ? 'No account yet' : 'Sign in to change these'}
                 description={
                   loaded.state === 'needsAccount'

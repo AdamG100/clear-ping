@@ -23,6 +23,7 @@ import { Masked } from '../privacy/masked'
 import { COLUMN_TITLE, PANEL, PANEL_INSET } from '../overview/panel'
 import { ICON, plural } from '../overview/text'
 import type { AlertResponse } from './alerts-view'
+import { EmptyScreen } from '@/components/empty-screen'
 
 /** What an alert is doing: firing on some monitors, on and quiet, or muted. */
 type AlertStanding = 'firing' | 'ok' | 'muted'
@@ -342,7 +343,7 @@ export function AlertList({
                 onAskDelete={setDeleting}
               />
             ))}
-            {shown.length === 0 && <p className="border-t border-border py-10 text-center text-sm text-muted-foreground">No alerts found</p>}
+            {shown.length === 0 && <div className="border-t border-border"><EmptyScreen compact art="search" title="No alerts match" description="Try another name, or clear the search and filters." action={<Button type="button" variant="secondary" size="sm" onClick={() => { setSearch(''); setFilter('all') }}>Clear search and filters</Button>} /></div>}
           </SearchResults>
         </div>
       </section>

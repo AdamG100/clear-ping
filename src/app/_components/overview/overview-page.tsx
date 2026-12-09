@@ -1,12 +1,12 @@
 'use client'
 
 import { useCallback, useMemo } from 'react'
-import { ChartLine, Plus } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import type { GroupOrder, Target } from '@/types/probe'
 import type { OverviewReport } from '@/types/overview'
 import { DEFAULT_LOCAL_PROBE_NAME, type ProbeAgentSummary } from '@/types/probe-agent'
 import { Button } from '@/components/arc/button/button'
-import { EmptyState } from '@/components/arc/empty-state/empty-state'
+import { EmptyScreen } from '@/components/empty-screen'
 import { alertTitle } from '@/lib/alerts/delivery'
 import { humanDuration } from '@/lib/reports/evidence'
 import { monitorState } from '@/lib/targets/monitor-state'
@@ -130,11 +130,14 @@ export function OverviewPage({
   if (loaded && targets.length === 0) {
     return (
       <div className="flex h-full items-center justify-center p-6">
-        <EmptyState
-          icon={<ChartLine size={24} strokeWidth={1.75} />}
+        <EmptyScreen
+          art="overview"
           title="Nothing is being watched yet"
-          description="Add a monitor to start measuring its latency and packet loss. The overview fills in from its first readings."
+          description={readOnly
+            ? 'The overview fills in once a monitor has its first readings. Ask an admin or editor to add one.'
+            : 'Add a monitor to start measuring its latency and packet loss. The overview fills in from its first readings.'}
           action={readOnly ? undefined : <Button onClick={onAddTarget}><Plus {...ICON} />Add monitor</Button>}
+          guide="/docs/overview"
         />
       </div>
     )
