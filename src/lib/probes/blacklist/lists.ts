@@ -31,6 +31,8 @@ export interface BlacklistList {
   dqs?: 'zen' | 'dbl'
   /** Answers that are the list refusing the question, not an entry (all of 127.255.255.0/24 is that on every list). */
   refusals?: string[]
+  /** A list that answers with more than listings (HostKarma also says "whitelisted"): only these codes mean listed. */
+  listedCodes?: string[]
   /** Where the answer comes from: a DNS zone (the usual), or Microsoft's SNDS feeds, which need a key. */
   source?: 'dns' | 'snds'
 }
@@ -44,61 +46,108 @@ const ip = (id: string, name: string, zone: string, url: string, options: Partia
 const domain = (id: string, name: string, zone: string, url: string, options: Partial<BlacklistList> = {}): BlacklistList =>
   ({ id, name, zone, kind: 'domain', ipv6: false, url, defaultOn: true, ...options })
 
+const SPAMHAUS = 'https://check.spamhaus.org/results/'
+const BARRACUDA = 'http://www.barracudacentral.org/rbl/removal-request/'
+const PSBL = 'http://psbl.org/listing?list=PSBL+list+query'
+const UCEPROTECT = 'http://www.uceprotect.net/en/rblcheck.php'
+const SPAMRATS = 'http://www.spamrats.com/lookup.php'
+const SEM = 'https://spameatingmonkey.com/lookup/'
+const NOSOLICITADO = 'http://www.nosolicitado.org/query.xba'
+const BLOCKEDSERVERS = 'https://www.blockedservers.com/blocked/ipv4/'
+const JUNKEMAILFILTER = 'http://ipadmin.junkemailfilter.com/remove.php'
+const MAILSPIKE = 'https://mailspike.io/ip_verify'
+const SCIENTIFICSPAM = 'http://www.scientificspam.net/?page_id=10'
+const SPFBL = 'https://matrix.spfbl.net/'
+const ZAPBL = 'https://zapbl.net/lookup.php'
+const SCROLLOUT = 'http://www.scrolloutf1.com/'
+const ABUSE_RO = 'https://abuse.ro/#four'
+const FMB_LOOKUP = 'http://bl.fmb.la/lookup/'
+const POLSPAM = 'https://polspam.pl/dlst.php'
+const SUOMISPAM = 'http://suomispam.net/'
+const URIBL = 'http://lookup.uribl.com/'
+const FUSIONZERO = 'https://0spam.org/check/'
+
 export const BLACKLISTS: readonly BlacklistList[] = [
-  ip('zen', 'Spamhaus ZEN', 'zen.spamhaus.org', 'https://check.spamhaus.org/', { ipv6: true, dqs: 'zen' }),
-  ip('barracuda', 'Barracuda', 'b.barracudacentral.org', 'https://www.barracudacentral.org/lookups'),
-  ip('spamcop', 'SpamCop', 'bl.spamcop.net', 'https://www.spamcop.net/bl.shtml'),
-  ip('psbl', 'Passive Spam Block List', 'psbl.surriel.com', 'https://psbl.org/'),
-  ip('mailspike-bl', 'Mailspike BL', 'bl.mailspike.net', 'https://www.mailspike.org/iprep/', { ipv6: true }),
-  ip('mailspike-z', 'Mailspike Z', 'z.mailspike.net', 'https://www.mailspike.org/iprep/', { ipv6: true }),
-  ip('uceprotect-1', 'UCEPROTECT level 1', 'dnsbl-1.uceprotect.net', 'https://www.uceprotect.net/en/rblcheck.php', { ipv6: true }),
-  ip('uceprotect-2', 'UCEPROTECT level 2', 'dnsbl-2.uceprotect.net', 'https://www.uceprotect.net/en/rblcheck.php', { ipv6: true, defaultOn: false }),
-  ip('uceprotect-3', 'UCEPROTECT level 3', 'dnsbl-3.uceprotect.net', 'https://www.uceprotect.net/en/rblcheck.php', { ipv6: true, defaultOn: false }),
-  ip('s5h', 'S5H', 'all.s5h.net', 'https://www.usenix.org.uk/content/rbl.html', { ipv6: true }),
-  ip('spamrats', 'SpamRATS', 'all.spamrats.com', 'https://www.spamrats.com/lookup.php', { ipv6: true }),
-  ip('spameatingmonkey', 'Spam Eating Monkey', 'bl.spameatingmonkey.net', 'https://spameatingmonkey.com/services', { ipv6: true }),
-  ip('spameatingmonkey-backscatter', 'Spam Eating Monkey backscatter', 'backscatter.spameatingmonkey.net', 'https://spameatingmonkey.com/services', { defaultOn: false }),
-  ip('dronebl', 'DroneBL', 'dnsbl.dronebl.org', 'https://dronebl.org/lookup', { ipv6: true }),
-  ip('drmx', 'DRMX', 'bl.drmx.org', 'https://www.drmx.org/'),
-  ip('nosolicitado', 'NoSolicitado', 'bl.nosolicitado.org', 'https://www.nosolicitado.org/'),
-  ip('scientificspam', 'Scientific Spam', 'bl.scientificspam.net', 'https://www.scientificspam.net/'),
-  ip('suomispam', 'Suomispam', 'bl.suomispam.net', 'https://suomispam.net/'),
-  ip('junkemailfilter', 'Junk Email Filter', 'black.junkemailfilter.com', 'https://www.junkemailfilter.com/spam/'),
-  ip('justspam', 'JustSpam', 'dnsbl.justspam.org', 'https://www.justspam.org/'),
-  ip('kempt', 'Kempt', 'dnsbl.kempt.net', 'https://kempt.net/'),
-  ip('spfbl', 'SPFBL', 'dnsbl.spfbl.net', 'https://spfbl.net/en/', { ipv6: true }),
-  ip('zapbl', 'ZapBL', 'dnsbl.zapbl.net', 'https://www.zapbl.net/'),
-  ip('swinog', 'SWINOG', 'dnsrbl.swinog.ch', 'https://antispam.mailhubs.ch/'),
-  ip('interserver', 'InterServer', 'rbl.interserver.net', 'https://sshcheck.com/'),
-  ip('anonmails', 'Anonmails', 'spam.dnsbl.anonmails.de', 'https://www.anonmails.de/'),
-  ip('imp', 'IMP Spam', 'spamrbl.imp.ch', 'https://antispam.mailhubs.ch/'),
-  ip('fabel', 'Fabel spamsources', 'spamsources.fabel.dk', 'http://www.fabel.dk/'),
-  ip('abuse-ro', 'abuse.ro', 'rbl.abuse.ro', 'https://abuse.ro/'),
-  ip('gbudb', 'GBUdb Truncate', 'truncate.gbudb.net', 'https://www.gbudb.com/truncate/index.jsp'),
-  ip('blockedservers', 'BlockedServers', 'rbl.blockedservers.com', 'https://blockedservers.com/'),
+  ip('zen', 'Spamhaus ZEN', 'zen.spamhaus.org', SPAMHAUS, { ipv6: true, dqs: 'zen' }),
+  ip('sbl', 'Spamhaus SBL', 'sbl.spamhaus.org', SPAMHAUS, { ipv6: true, defaultOn: false }),
+  ip('xbl', 'Spamhaus XBL', 'xbl.spamhaus.org', SPAMHAUS, { ipv6: true, defaultOn: false }),
+  ip('pbl', 'Spamhaus PBL', 'pbl.spamhaus.org', SPAMHAUS, { ipv6: true, defaultOn: false }),
+  ip('barracuda', 'Barracuda', 'b.barracudacentral.org', BARRACUDA),
+  ip('barracuda-bb', 'Barracuda (bb)', 'bb.barracudacentral.org', BARRACUDA, { defaultOn: false }),
+  ip('spamcop', 'SpamCop', 'bl.spamcop.net', 'https://www.spamcop.net/w3m?action=checkblock'),
+  ip('psbl', 'Passive Spam Block List', 'psbl.surriel.com', PSBL),
+  ip('cart00ney', 'Cart00ney', 'cart00ney.surriel.com', PSBL, { defaultOn: false }),
+  ip('mailspike-bl', 'Mailspike BL', 'bl.mailspike.net', MAILSPIKE, { ipv6: true }),
+  ip('mailspike-z', 'Mailspike Z', 'z.mailspike.net', MAILSPIKE, { ipv6: true }),
+  ip('mailspike-rep', 'Mailspike reputation', 'rep.mailspike.net', MAILSPIKE, { ipv6: true, defaultOn: false }),
+  ip('uceprotect-1', 'UCEPROTECT level 1', 'dnsbl-1.uceprotect.net', UCEPROTECT, { ipv6: true }),
+  ip('uceprotect-2', 'UCEPROTECT level 2', 'dnsbl-2.uceprotect.net', UCEPROTECT, { ipv6: true, defaultOn: false }),
+  ip('uceprotect-3', 'UCEPROTECT level 3', 'dnsbl-3.uceprotect.net', UCEPROTECT, { ipv6: true, defaultOn: false }),
+  ip('s5h', 'S5H', 'all.s5h.net', 'http://www.usenix.org.uk/content/rbl.html', { ipv6: true }),
+  ip('spamrats', 'SpamRATS', 'all.spamrats.com', SPAMRATS, { ipv6: true }),
+  ip('spamrats-dyna', 'SpamRATS dynamic', 'dyna.spamrats.com', SPAMRATS, { ipv6: true, defaultOn: false }),
+  ip('spamrats-noptr', 'SpamRATS no reverse DNS', 'noptr.spamrats.com', SPAMRATS, { ipv6: true, defaultOn: false }),
+  ip('spamrats-spam', 'SpamRATS spam', 'spam.spamrats.com', SPAMRATS, { ipv6: true, defaultOn: false }),
+  ip('spameatingmonkey', 'Spam Eating Monkey', 'bl.spameatingmonkey.net', SEM, { ipv6: true }),
+  ip('spameatingmonkey-backscatter', 'Spam Eating Monkey backscatter', 'backscatter.spameatingmonkey.net', SEM, { defaultOn: false }),
+  ip('dronebl', 'DroneBL', 'dnsbl.dronebl.org', 'http://www.dronebl.org/lookup', { ipv6: true }),
+  ip('drmx', 'DRMX', 'bl.drmx.org', 'http://www.drmx.org/index.php'),
+  ip('nosolicitado', 'NoSolicitado', 'bl.nosolicitado.org', NOSOLICITADO),
+  ip('nosolicitado-worst', 'NoSolicitado worst', 'bl.worst.nosolicitado.org', NOSOLICITADO, { defaultOn: false }),
+  ip('polspam', 'PolSpam', 'bl.rbl.polspam.pl', POLSPAM, { defaultOn: false }),
+  ip('scrolloutf1', 'ScrolloutF1', 'bl.rbl.scrolloutf1.com', SCROLLOUT),
+  ip('scientificspam', 'Scientific Spam', 'bl.scientificspam.net', SCIENTIFICSPAM),
+  ip('suomispam', 'Suomispam', 'bl.suomispam.net', SUOMISPAM),
+  ip('junkemailfilter', 'Junk Email Filter', 'black.junkemailfilter.com', JUNKEMAILFILTER),
+  ip('hostkarma', 'Junk Email Filter HostKarma', 'hostkarma.junkemailfilter.com', JUNKEMAILFILTER, { defaultOn: false, listedCodes: ['127.0.0.2'] }),
+  ip('justspam', 'JustSpam', 'dnsbl.justspam.org', 'http://www.justspam.org/check-an-ip'),
+  ip('kempt', 'Kempt', 'dnsbl.kempt.net', 'http://www.kempt.net/spam-policy.html#unblocking'),
+  ip('spfbl', 'SPFBL', 'dnsbl.spfbl.net', SPFBL, { ipv6: true }),
+  ip('tornevall', 'Tornevall', 'dnsbl.tornevall.org', 'https://www.tornevall.net/removal/'),
+  ip('zapbl', 'ZapBL', 'dnsbl.zapbl.net', ZAPBL),
+  ip('swinog', 'SWINOG', 'dnsrbl.swinog.ch', 'https://blacklist.imp.ch/entry.php'),
+  ip('imp', 'IMP Spam', 'spamrbl.imp.ch', 'https://antispam.imp.ch/'),
+  ip('fast', 'Fast.net', 'fnrbl.fast.net', 'http://www.fast.net/'),
+  ip('dns-servicios', 'DNS Servicios', 'rbl.dns-servicios.com', 'http://rbl.dns-servicios.com/rbl.php'),
+  ip('interserver', 'InterServer', 'rbl.interserver.net', 'https://sigs.interserver.net/ip'),
+  ip('anonmails', 'Anonmails', 'spam.dnsbl.anonmails.de', 'http://www.anonmails.de/remove.php'),
+  ip('pedantic', 'Pedantic', 'spam.pedantic.org', 'http://www.pedantic.org/cgi-bin/showspam'),
+  ip('fabel', 'Fabel spamsources', 'spamsources.fabel.dk', 'http://www.spamsources.fabel.dk/delist'),
+  ip('abuse-ro', 'abuse.ro', 'rbl.abuse.ro', ABUSE_RO),
+  ip('gbudb', 'GBUdb Truncate', 'truncate.gbudb.net', 'http://www.gbudb.com/truncate/how-ips-are-removed.jsp'),
+  ip('blockedservers', 'BlockedServers', 'rbl.blockedservers.com', BLOCKEDSERVERS),
+  ip('blockedservers-netscan', 'BlockedServers netscan', 'netscan.rbl.blockedservers.com', BLOCKEDSERVERS, { defaultOn: false }),
+  ip('blockedservers-spam', 'BlockedServers spam', 'spam.rbl.blockedservers.com', BLOCKEDSERVERS, { defaultOn: false }),
   ip('torexit', 'Tor exit nodes (dan.me.uk)', 'torexit.dan.me.uk', 'https://www.dan.me.uk/dnsbl', { defaultOn: false }),
-  ip('fusionzero', '0spam', '0spam.fusionzero.com', 'https://0spam.fusionzero.com/'),
-  ip('cart00ney', 'Cart00ney', 'cart00ney.surriel.com', 'https://psbl.org/', { defaultOn: false }),
-  ip('jippg', 'JIPPG mail abuse', 'mail-abuse.blacklist.jippg.org', 'https://blacklist.jippg.org/'),
+  ip('fusionzero', '0spam', '0spam.fusionzero.com', FUSIONZERO),
+  ip('jippg', 'JIPPG mail abuse', 'mail-abuse.blacklist.jippg.org', 'http://blacklist.jippg.org/cgi-local/query.cgi'),
 
   ip('snds-blocked', 'Microsoft SNDS Blocklist', 'snds:blocked', 'https://sender.office.com/', { source: 'snds' }),
   ip('snds-red', 'Microsoft SNDS Red', 'snds:red', 'https://sender.office.com/', { source: 'snds' }),
   ip('snds-yellow', 'Microsoft SNDS Yellow', 'snds:yellow', 'https://sendersupport.olc.protection.outlook.com/snds/', { source: 'snds' }),
 
-  domain('dbl', 'Spamhaus DBL', 'dbl.spamhaus.org', 'https://check.spamhaus.org/', { dqs: 'dbl', refusals: ['127.0.1.255'] }),
-  domain('surbl', 'SURBL', 'multi.surbl.org', 'https://surbl.org/surbl-analysis'),
-  domain('uribl-black', 'URIBL black', 'black.uribl.com', 'https://uribl.com/', { refusals: ['127.0.0.1'] }),
-  domain('uribl-red', 'URIBL red', 'red.uribl.com', 'https://uribl.com/', { defaultOn: false, refusals: ['127.0.0.1'] }),
-  domain('sem-uribl', 'Spam Eating Monkey URIBL', 'uribl.spameatingmonkey.net', 'https://spameatingmonkey.com/services'),
-  domain('suomispam-dbl', 'Suomispam DBL', 'dbl.suomispam.net', 'https://suomispam.net/'),
-  domain('zapbl-rhs', 'ZapBL domains', 'rhsbl.zapbl.net', 'https://www.zapbl.net/'),
-  domain('abuse-ro-uribl', 'abuse.ro URIBL', 'uribl.abuse.ro', 'https://abuse.ro/'),
-  domain('swinog-uribl', 'SWINOG URIBL', 'uribl.swinog.ch', 'https://antispam.mailhubs.ch/'),
-  domain('spamlookup', 'SpamLookup', 'bsb.spamlookup.net', 'https://spamlookup.net/'),
-  domain('fusionzero-url', '0spam URL', '0spamurl.fusionzero.com', 'https://0spam.fusionzero.com/'),
-  domain('fmb', 'FMB NSBL', 'nsbl.fmb.la', 'https://fmb.la/'),
-  domain('scientificspam-rhs', 'Scientific Spam domains', 'rhsbl.scientificspam.net', 'https://www.scientificspam.net/'),
-  domain('spfbl-domain', 'SPFBL domains', 'dnsbl.spfbl.net', 'https://spfbl.net/en/'),
+  domain('dbl', 'Spamhaus DBL', 'dbl.spamhaus.org', SPAMHAUS, { dqs: 'dbl', refusals: ['127.0.1.255'] }),
+  domain('surbl', 'SURBL', 'multi.surbl.org', 'http://www.surbl.org/surbl-analysis'),
+  domain('uribl-black', 'URIBL black', 'black.uribl.com', URIBL, { refusals: ['127.0.0.1'] }),
+  domain('uribl-red', 'URIBL red', 'red.uribl.com', URIBL, { defaultOn: false, refusals: ['127.0.0.1'] }),
+  domain('sem-uribl', 'Spam Eating Monkey URIBL', 'uribl.spameatingmonkey.net', SEM),
+  domain('suomispam-dbl', 'Suomispam DBL', 'dbl.suomispam.net', SUOMISPAM),
+  domain('zapbl-rhs', 'ZapBL domains', 'rhsbl.zapbl.net', 'http://zapbl.net/lookup.php'),
+  domain('abuse-ro-uribl', 'abuse.ro URIBL', 'uribl.abuse.ro', ABUSE_RO),
+  domain('swinog-uribl', 'SWINOG URIBL', 'uribl.swinog.ch', 'http://antispam.imp.ch/05-uribl.php?lng=1'),
+  domain('spamlookup', 'SpamLookup', 'bsb.spamlookup.net', 'http://bsb.spamlookup.net/lookup/'),
+  domain('fusionzero-url', '0spam URL', '0spamurl.fusionzero.com', 'http://0spam.fusionzero.com/'),
+  domain('fmb', 'FMB NSBL', 'nsbl.fmb.la', FMB_LOOKUP),
+  domain('fmb-bl', 'FMB domains', 'bl.fmb.la', 'https://fmb.la/domain/'),
+  domain('fmb-short', 'FMB short links', 'short.fmb.la', FMB_LOOKUP, { defaultOn: false }),
+  domain('scientificspam-rhs', 'Scientific Spam domains', 'rhsbl.scientificspam.net', SCIENTIFICSPAM),
+  domain('spfbl-domain', 'SPFBL domains', 'dnsbl.spfbl.net', SPFBL),
+  domain('scrolloutf1-domain', 'ScrolloutF1 domains', 'bl.rbl.scrolloutf1.com', SCROLLOUT),
+  domain('hostkarma-domain', 'Junk Email Filter HostKarma domains', 'hostkarma.junkemailfilter.com', JUNKEMAILFILTER, { defaultOn: false, listedCodes: ['127.0.0.2'] }),
+  domain('polspam-domain', 'PolSpam domains', 'rhsbl.rbl.polspam.pl', POLSPAM, { defaultOn: false }),
+  domain('netcore', 'Netcore', 'blacklist.netcore.co.in', 'https://ecm.netcore.co.in/cgi-bin/blacklist'),
+  domain('pofon', 'Pofon', 'uribl.pofon.foobar.hu', 'http://foobar.grin.hu/rbl/pofon/feedback/index.cgi'),
+  domain('pccc', 'PCCC', 'wild.pccc.com', 'https://raptor.pccc.com/raptor.cgim?template=RBL'),
 ]
 
 const BY_ID = new Map(BLACKLISTS.map(list => [list.id, list]))
@@ -161,6 +210,12 @@ const SURBL_BITS: [number, string][] = [[8, 'Phishing'], [16, 'Malware'], [64, '
 
 const URIBL_BITS: [number, string][] = [[2, 'Black list'], [4, 'Grey list'], [8, 'Red list']]
 
+const HOSTKARMA: Record<string, string> = {
+  '127.0.0.2': 'On the black list',
+  '127.0.0.3': 'On the yellow list (not trusted either way)',
+  '127.0.0.4': 'On the brown list (sends spam and legitimate mail)',
+}
+
 const bits = (code: string, table: [number, string][]): string[] => {
   const value = Number(code.split('.')[3])
   return table.filter(([bit]) => (value & bit) !== 0).map(([, text]) => text)
@@ -173,6 +228,7 @@ export function meaningOf(list: BlacklistList, codes: readonly string[]): string
     const known =
       list.id === 'zen' ? [ZEN[code]]
       : list.id === 'dbl' ? [DBL[code]]
+      : list.id.startsWith('hostkarma') ? [HOSTKARMA[code]]
       : list.id === 'surbl' ? bits(code, SURBL_BITS)
       : list.id.startsWith('uribl-') ? bits(code, URIBL_BITS)
       : []

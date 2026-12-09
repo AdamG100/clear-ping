@@ -60,3 +60,20 @@ describe('what the codes mean', () => {
     expect(meaningOf(blacklistById('barracuda')!, ['127.0.0.2'])).toEqual([])
   })
 })
+
+describe('the catalogue of lists', () => {
+  it('keeps the ids stored choices point at', () => {
+    for (const id of ['zen', 'barracuda', 'spamcop', 'uceprotect-1', 'dbl', 'surbl', 'fmb', 'snds-red']) expect(blacklistById(id)).toBeDefined()
+  })
+
+  it('has the parts of Spamhaus ZEN, off, and HostKarma, which lists only for 127.0.0.2', () => {
+    for (const id of ['sbl', 'xbl', 'pbl', 'hostkarma']) expect(DEFAULT_BLACKLIST_IDS).not.toContain(id)
+    expect(blacklistById('hostkarma')!.listedCodes).toEqual(['127.0.0.2'])
+    expect(blacklistById('hostkarma-domain')!.kind).toBe('domain')
+  })
+
+  it('does not hold the lists that are left out', () => {
+    const zones = BLACKLISTS.map(list => list.zone)
+    for (const zone of ['cbl.abuseat.org', 'ips.backscatterer.org', 'dnsbl.net.ua', 'rbl2.triumf.ca']) expect(zones).not.toContain(zone)
+  })
+})

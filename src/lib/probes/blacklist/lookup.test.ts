@@ -53,7 +53,7 @@ describe('checkBlacklists', () => {
         codes: ['127.0.0.2', '127.0.0.4'],
         meaning: ['Spamhaus SBL: a source of spam', 'Exploited machine (XBL)'],
         reason: 'Blocked - see https://example.net/query',
-        url: 'https://check.spamhaus.org/',
+        url: 'https://check.spamhaus.org/results/',
       },
     ])
     expect(reading.checked).toBe(1)
@@ -181,5 +181,14 @@ describe('readAnswers', () => {
   it('reads URIBL answering 127.0.0.1 as being blocked, not listed', () => {
     expect(readAnswers(blacklistById('uribl-black')!, ['127.0.0.1']).state).toBe('unknown')
     expect(readAnswers(blacklistById('uribl-black')!, ['127.0.0.2'])).toEqual({ state: 'listed', codes: ['127.0.0.2'] })
+  })
+})
+
+describe('HostKarma', () => {
+  it('lists only for 127.0.0.2: a whitelist answer is clean', () => {
+    const list = blacklistById('hostkarma')!
+    expect(readAnswers(list, ['127.0.0.1']).state).toBe('clean')
+    expect(readAnswers(list, ['127.0.0.5']).state).toBe('clean')
+    expect(readAnswers(list, ['127.0.0.2'])).toEqual({ state: 'listed', codes: ['127.0.0.2'] })
   })
 })

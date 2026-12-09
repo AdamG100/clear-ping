@@ -167,7 +167,7 @@ How it works:
 - It is **up** while it is on none of the lists, and **down** when it is on any,
   with the reason `Listed on 3: Spamhaus ZEN, Barracuda, SpamCop`. The usual
   down and up [alerts](alerting.md) cover "listed" and "delisted", and the
-  message names the lists. About thirty lists of addresses and a dozen of
+  message names the lists. About fifty lists of addresses and twenty of
   domains are known; the monitor's settings switch each one on or off. The
   lists of whole networks (UCEPROTECT levels 2 and 3), Tor exit nodes and the
   like are off to begin with.
@@ -195,6 +195,20 @@ How it works:
   **Request removal** link to the list's own page, how many lists have it clean,
   and, quietly, the lists that could not be checked. Under it is a strip of the
   last 30 days of checks. It has no time range, and no route to trace.
+
+### Lists not included
+
+A few well-known lists are left out on purpose, because they cannot be asked
+for free over DNS from a dashboard like this:
+
+- **Abusix**, **invaluement**, **Trend Micro (mail-abuse.com)**, **Cisco Talos**
+  and **Validity** need a paid feed or an account key, and **PhishTank** and
+  **NordSpam** are not DNS lists at all. (Abusix has a free key, so it may come
+  later.)
+- **CBL** is part of Spamhaus XBL now, which is asked as part of **Spamhaus ZEN**.
+- **dnsbl.net.ua** and **rbl2.triumf.ca** no longer exist.
+- **ips.backscatterer.org** answers a non-blocklist address for every lookup, so
+  it can't tell a listed address from a clean one.
 
 ### Microsoft SNDS
 

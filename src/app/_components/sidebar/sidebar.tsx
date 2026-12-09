@@ -2,7 +2,8 @@
 
 import { memo, useEffect, useMemo, useRef } from 'react'
 import type { ReactNode } from 'react'
-import { BookOpen, Bell, Gamepad2, LayoutDashboard, ListChecks, Network, PanelLeftClose, ScrollText, Settings, ShieldAlert, X } from 'lucide-react'
+import { PanelLeftClose, X } from 'lucide-react'
+import { AlertsIcon, BlacklistsIcon, GamePingIcon, GuidesIcon, MonitorsIcon, OverviewIcon, PatchNotesIcon, ProbesIcon, SettingsIcon } from './nav-icons'
 import { motion, useReducedMotion, type TargetAndTransition } from 'motion/react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/arc/button/button'
@@ -210,10 +211,10 @@ function SidebarView({
   // before, and a tool is left out where it is not offered at all.
   const pages = useMemo<NavItem[]>(() => {
     const items: NavItem[] = [
-      { key: 'overview', icon: <LayoutDashboard {...ICON} />, label: 'Overview', current: current === 'overview', onOpen: onOpenOverview },
+      { key: 'overview', icon: <OverviewIcon {...ICON} />, label: 'Overview', current: current === 'overview', onOpen: onOpenOverview },
       {
         key: 'monitors',
-        icon: <ListChecks {...ICON} />,
+        icon: <MonitorsIcon {...ICON} />,
         label: 'Monitors',
         current: current === 'monitors',
         onOpen: onOpenMonitors,
@@ -224,7 +225,7 @@ function SidebarView({
         ? [
             {
               key: 'blacklists',
-              icon: <ShieldAlert {...ICON} />,
+              icon: <BlacklistsIcon {...ICON} />,
               label: 'Blacklists',
               current: current === 'blacklists',
               onOpen: onOpenBlacklists,
@@ -235,7 +236,7 @@ function SidebarView({
         : []),
       {
         key: 'alerts',
-        icon: <Bell {...ICON} />,
+        icon: <AlertsIcon {...ICON} />,
         label: 'Alerts',
         current: current === 'alerts',
         onOpen: onOpenAlerts,
@@ -246,7 +247,7 @@ function SidebarView({
     if (onOpenRouting) {
       items.push({
         key: 'routing',
-        icon: <Network {...ICON} />,
+        icon: <ProbesIcon {...ICON} />,
         label: 'Routing',
         current: current === 'routing',
         // Off, it is still the way to where it is turned on.
@@ -262,11 +263,11 @@ function SidebarView({
       })
     }
     if (onOpenGamePing) {
-      items.push({ key: 'game-ping', icon: <Gamepad2 {...ICON} />, label: 'Game Server Ping', current: current === 'game-ping', onOpen: onOpenGamePing })
+      items.push({ key: 'game-ping', icon: <GamePingIcon {...ICON} />, label: 'Game Server Ping', current: current === 'game-ping', onOpen: onOpenGamePing })
     }
     items.push({
       key: 'settings',
-      icon: <Settings {...ICON} />,
+      icon: <SettingsIcon {...ICON} />,
       label: 'Settings',
       current: current === 'settings',
       onOpen: onOpenSettings,
@@ -278,12 +279,12 @@ function SidebarView({
     () => [
       {
         key: 'docs',
-        icon: <BookOpen {...ICON} />,
+        icon: <GuidesIcon {...ICON} />,
         label: 'Documentation',
         current: false,
         onOpen: () => window.location.assign(DOCS_URL),
       },
-      { key: 'patch-notes', icon: <ScrollText {...ICON} />, label: 'Patch notes', current: current === 'patch-notes', onOpen: onOpenPatchNotes },
+      { key: 'patch-notes', icon: <PatchNotesIcon {...ICON} />, label: 'Patch notes', current: current === 'patch-notes', onOpen: onOpenPatchNotes },
     ],
     [current, onOpenPatchNotes]
   )

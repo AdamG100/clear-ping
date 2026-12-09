@@ -83,6 +83,11 @@ export function readAnswers(list: BlacklistList, answers: string[]): Answer {
   }
   const codes = answers.filter(isLoopback)
   if (codes.length === 0) return { state: 'unknown', why: `it answered with ${answers[0] ?? 'nothing'}, which is not a listing code` }
+  // A list that also says good things (HostKarma's whitelist) lists only for some of its codes.
+  if (list.listedCodes) {
+    const listing = codes.filter(code => list.listedCodes!.includes(code))
+    return listing.length > 0 ? { state: 'listed', codes: listing } : { state: 'clean' }
+  }
   return { state: 'listed', codes }
 }
 
