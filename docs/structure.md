@@ -76,7 +76,7 @@ installs Arc components that import it as `@/lib/utils`.
 |--------|---------------|
 | `shell/` | What wraps every page: theme, service worker, install prompt, session watcher, the logo. |
 | `dashboard/` | The dashboard frame: the page itself, its top bar, panes, skeletons. |
-| `sidebar/` | The sidebar: navigation only. Its pages (`nav-row.tsx`), the collapsed rail, the signed-in user card and the version badge. |
+| `sidebar/` | The sidebar: navigation only. Its pages (`nav-row.tsx`) and their icons (`nav-icons.tsx`), the collapsed rail, the signed-in user card and the version badge. |
 | `navigation/` | Getting around: the breadcrumbs above a page (`page-crumbs.tsx`), the quick switcher, the shortcuts dialog and the one hook that hears every shortcut (`use-shortcuts.ts`). |
 | `overview/` | The Overview page: its status panel (`summary.tsx`), the last 24 hours and who had trouble (`day.tsx`), routing, groups and probes, each in the panel and row style of the Monitors page (`panel.tsx`), and placeholders shaped like them (`skeleton.tsx`). |
 | `blacklists/` | The Blacklists page: one row for each blacklist check, with where it is listed (`blacklists-page.tsx`). |
