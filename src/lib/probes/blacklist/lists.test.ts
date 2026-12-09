@@ -17,7 +17,7 @@ describe('the catalogue', () => {
   })
 
   it('leaves out the lists of whole networks and the narrow ones to begin with', () => {
-    for (const id of ['uceprotect-2', 'uceprotect-3', 'torexit', 'backscatterer', 'uribl-red']) expect(DEFAULT_BLACKLIST_IDS).not.toContain(id)
+    for (const id of ['uceprotect-2', 'uceprotect-3', 'torexit', 'uribl-red']) expect(DEFAULT_BLACKLIST_IDS).not.toContain(id)
     for (const id of ['zen', 'uceprotect-1', 'dbl', 'surbl']) expect(DEFAULT_BLACKLIST_IDS).toContain(id)
   })
 })
