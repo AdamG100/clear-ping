@@ -18,6 +18,7 @@ import { announceSndsChanged, takeKeyFieldFocus } from '../targets/use-snds'
 
 const HINT = 'text-xs leading-relaxed text-muted-foreground'
 const SNDS_URL = 'https://sendersupport.olc.protection.outlook.com/snds/'
+const GUIDE_URL = '/docs/blacklists#microsoft-snds-outlook-hotmail-and-live'
 
 type Test = { ok: true; ranges: number; addresses: number } | { ok: false; why: string }
 
@@ -132,27 +133,40 @@ export function BlacklistsTab() {
       <div className="space-y-2">
         <p className="text-sm font-medium text-card-foreground">Microsoft SNDS</p>
         <p className={HINT}>
-          Outlook, Hotmail and Live have no blocklist to ask. They tell the owner of an address how they rate it through
-          Smart Network Data Services (SNDS). Register your addresses there, turn on Automated Data Access, and paste the key
-          it gives you here: blacklist checks of those addresses then include Microsoft SNDS Blocklist, Red and Yellow.
-          One key covers every address registered to that account.
+          Outlook, Hotmail and Live have no blocklist to ask. Microsoft tells the owner of an address how it rates it
+          through Smart Network Data Services (SNDS), and with its key blacklist checks include Microsoft SNDS Blocklist,
+          Red and Yellow. One key covers every address registered to that account.
         </p>
-        <a
-          href={SNDS_URL}
-          target="_blank"
-          rel="noreferrer noopener"
-          className="inline-flex items-center gap-1 text-sm font-medium text-accent hover:underline"
-        >
-          Open Microsoft SNDS
-          <ExternalLink size={14} strokeWidth={1.75} aria-hidden="true" />
-        </a>
       </div>
+
+      {!configured && (
+        <Alert tone="info" title="How to get a key">
+          <ol className="list-decimal space-y-1 pl-5">
+            <li>
+              Sign in at{' '}
+              <a href={SNDS_URL} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 font-medium text-primary underline-offset-2 hover:underline">
+                Microsoft SNDS
+                <ExternalLink size={12} strokeWidth={1.75} aria-hidden="true" />
+              </a>{' '}
+              with a Microsoft account.
+            </li>
+            <li>Choose <strong>Request Access</strong> and add the IP ranges you send mail from. Microsoft emails the contact for each range to confirm it is yours.</li>
+            <li>Open <strong>Automated Data Access</strong>, turn it on, and copy the key it shows.</li>
+            <li>Paste it below, then <strong>Save</strong> and <strong>Test</strong>.</li>
+          </ol>
+          <p className="mt-2">
+            <a href={GUIDE_URL} target="_blank" rel="noreferrer noopener" className="font-medium text-primary underline-offset-2 hover:underline">
+              Read more in the Blacklists guide
+            </a>
+          </p>
+        </Alert>
+      )}
 
       <PasswordField
         id="snds-key"
         label="SNDS key"
-        placeholder={configured ? 'Leave blank to keep' : 'Optional'}
-        description={configured ? 'A key is kept. Type one to replace it.' : 'From Automated Data Access in SNDS. Without one, Microsoft is left out of blacklist checks.'}
+        placeholder={configured ? 'Leave blank to keep' : 'Paste the key from Automated Data Access'}
+        description={configured ? 'A key is kept. Type one to replace it.' : 'Until a key is saved, the Microsoft lists show as not answering.'}
         value={key}
         onChange={event => setKey(event.target.value)}
         autoComplete="off"
