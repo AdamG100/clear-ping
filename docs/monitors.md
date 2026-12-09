@@ -215,8 +215,9 @@ Click a monitor on the Monitors page to open it.
   first (most loss, then the slowest), and a square for each stretch of the
   period you chose. The stronger the blue, the slower the replies in that
   stretch; the legend under the grid gives the fastest and slowest times it
-  runs between. A square with a coloured ring had packet loss (or failed
-  requests, for monitors that are not pings), in the colour of its band: Minor
+  runs between. A square that had packet loss (or failed requests, for
+  monitors that are not pings) is filled with the colour of its band instead
+  of blue: Minor
   1-5%, Moderate 5-10%, High 10-15%, Severe 15-20% and Critical over 20%. A
   hollow square has no readings. Point at a square, or move to it with the
   arrow keys, to read the probe, the stretch of time, the average response

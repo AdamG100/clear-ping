@@ -302,7 +302,7 @@ export function ProbeHeatmap({
           )}
         </span>
         <span className={styles.scale}>
-          <span>{lossLabel} ring:</span>
+          <span>{lossLabel}:</span>
         </span>
         {PACKET_LOSS_BANDS.slice(1).map(band => (
           <span key={band.label} className={styles.ringKey} style={{ '--ring': band.cssVar } as CSSProperties}>
