@@ -517,11 +517,12 @@ export function ComparePanel({
                 caption={heatmap ? 'The probes, figures over the period' : 'The lines on the chart'}
                 itemName={heatmap ? { one: 'probe', other: 'probes' } : { one: 'line', other: 'lines' }}
                 rowKey="key"
-                rows={rows.map(({ line, name, tag, target, statistics, now }) => ({
+                rows={rows.map(({ line, name, tag, target, probe, statistics, now }) => ({
                   key: line.key,
                   label: line.label,
                   name,
                   tag,
+                  probe,
                   now: now ? now.p50Latency ?? now.latency ?? -1 : null,
                   median: statistics?.medianLatency ?? null,
                   avg: statistics?.avgLatency ?? null,
@@ -535,9 +536,14 @@ export function ComparePanel({
                 columns={[
                   {
                     key: 'label',
-                    label: 'Line',
-                    render: (_, { line, name, tag, target }) => {
+                    label: heatmap ? 'Probe' : 'Line',
+                    render: (_, { line, name, tag, target, probe }) => {
                       const off = hidden.has(line.key)
+                      const openRow = probe && onSelectProbe
+                        ? { label: `Show ${name}`, onClick: () => onSelectProbe(probe) }
+                        : onSelectTarget
+                          ? { label: `Open ${target.name}`, onClick: () => onSelectTarget(target.id) }
+                          : null
                       const legend = (
                         <span
                           className="flex items-center gap-2"
@@ -560,11 +566,11 @@ export function ComparePanel({
                               style={heatmap ? undefined : ({ '--control-on': line.color, '--control-glyph': 'var(--surface)' } as CSSProperties)}
                             />
                           </span>
-                          {onSelectTarget ? (
-                            <Tooltip content={`Open ${target.name}`}>
+                          {openRow ? (
+                            <Tooltip content={openRow.label}>
                               <button
                                 type="button"
-                                onClick={() => onSelectTarget(target.id)}
+                                onClick={openRow.onClick}
                                 onFocus={() => setHighlighted(line.key)}
                                 onBlur={() => setHighlighted(null)}
                                 className={cn(
