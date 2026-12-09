@@ -50,7 +50,8 @@ function useNow(): number {
 export function ProbePanel({
   probes,
   readings,
-  lossLabel,
+  lossLabel = 'loss',
+  probeDetail,
   selected,
   onSelect,
   onIntent,
@@ -58,9 +59,11 @@ export function ProbePanel({
 }: {
   probes: ProbeSummary[]
   /** Each probe's newest reading of this monitor, where it has one. */
-  readings: Record<ProbeId, ProbeReading | undefined>
+  readings?: Record<ProbeId, ProbeReading | undefined>
   /** What loss is called for this kind of monitor, lower case: "packet loss", "failed requests". */
-  lossLabel: string
+  lossLabel?: string
+  /** Optional line per probe card when no single-monitor readings are shown (e.g. a group's monitor count). */
+  probeDetail?: (probe: ProbeSummary) => string
   /** The probe in view, or null while they are compared. */
   selected: ProbeId | null
   /** A probe's id, or COMPARE_PROBES. */
@@ -82,6 +85,7 @@ export function ProbePanel({
   const offline = probes.filter(probe => probe.state !== 'online').length
   const online = probes.length - offline
 
+  const single = probes.length === 1
   const shown = selected ? probes.find(probe => probe.id === selected) : undefined
   const showing = shown ? shown.name : 'Compare all'
   // Switching to "One probe" from the comparison goes to a working probe first.
@@ -93,31 +97,39 @@ export function ProbePanel({
       <Badge size="sm">{probes.length}</Badge>
       {online > 0 && <Badge size="sm" tone="success">{online} online</Badge>}
       {offline > 0 && <Badge size="sm" tone="danger">{offline} offline</Badge>}
-      <span className={cn('font-normal text-muted-foreground', shown && 'pr-28')}>· Showing: <span className="font-medium text-foreground">{mask.text(showing)}</span></span>
+      <span className={cn('font-normal text-muted-foreground', shown && !single && 'pr-28')}>· Showing: <span className="font-medium text-foreground">{mask.text(showing)}</span></span>
     </span>
   )
 
   const cards = (
     <div className="space-y-3 pb-1">
-    <SegmentedControl
-      label="Measured from"
-      value={shown ? 'one' : COMPARE_PROBES}
-      onValueChange={value => {
-        if (value === COMPARE_PROBES) onSelect(COMPARE_PROBES)
-        else if (!shown && firstOne) onSelect(firstOne)
-      }}
-      options={[
-        { value: COMPARE_PROBES, label: 'Compare all' },
-        { value: 'one', label: 'One probe' },
-      ]}
-    />
+    {!single && (
+      <SegmentedControl
+        label="Measured from"
+        value={shown ? 'one' : COMPARE_PROBES}
+        onValueChange={value => {
+          if (value === COMPARE_PROBES) onSelect(COMPARE_PROBES)
+          else if (!shown && firstOne) onSelect(firstOne)
+        }}
+        options={[
+          { value: COMPARE_PROBES, label: 'Compare all' },
+          { value: 'one', label: 'One probe' },
+        ]}
+      />
+    )}
     <p className="text-xs text-muted-foreground">
-      {shown ? `Readings taken from ${mask.text(shown.name)} only. Pick another probe below.` : 'Every probe at once. Pick a probe below for its full readings.'}
+      {single
+        ? `Readings taken from ${mask.text(shown?.name ?? probes[0]?.name ?? '')}.`
+        : shown
+          ? `Readings taken from ${mask.text(shown.name)} only. Pick another probe below.`
+          : readings
+            ? 'Every probe at once. Pick a probe below for its full readings.'
+            : 'Every probe at once. Pick a probe below to filter to its readings.'}
     </p>
     <ul className="grid grid-cols-1 gap-2 py-1 min-[28rem]:grid-cols-2 @2xl/main:grid-cols-3 @5xl/main:grid-cols-4" aria-label="Probes">
       {ordered.map(probe => {
         const state = PROBE_AGENT_STATE[probe.state]
-        const reading = readings[probe.id]
+        const reading = readings?.[probe.id]
         const isSelected = selected === probe.id
         const host = probe.local ? 'Runs with the dashboard, so it is always on' : mask.address(probe.hostname ?? probe.address ?? '')
         return (
@@ -149,11 +161,13 @@ export function ProbePanel({
                 {!probe.local && probe.state !== 'online' && ` · ${probe.lastSeenAt ? `seen ${ago(probe.lastSeenAt, now).toLowerCase()}` : 'never seen'}`}
               </span>
               <span className="text-foreground">
-                {reading
-                  ? reading.success && reading.latency !== null
-                    ? `${Math.round(reading.latency)} ms · ${Math.round(reading.packetLoss)}% ${lossLabel}`
-                    : `No reply · ${Math.round(reading.packetLoss)}% ${lossLabel}`
-                  : <span className="text-muted-foreground">No reading yet</span>}
+                {probeDetail
+                  ? probeDetail(probe)
+                  : reading
+                    ? reading.success && reading.latency !== null
+                      ? `${Math.round(reading.latency)} ms · ${Math.round(reading.packetLoss)}% ${lossLabel}`
+                      : `No reply · ${Math.round(reading.packetLoss)}% ${lossLabel}`
+                    : <span className="text-muted-foreground">No reading yet</span>}
               </span>
               {isSelected && <span className="sr-only">In view below</span>}
             </button>
@@ -169,7 +183,7 @@ export function ProbePanel({
       {/* The accordion draws a line above and below itself; the card's own border replaces them. */}
       <p className="sr-only" role="status" aria-live="polite">Showing {showing}</p>
       <div className="relative -my-px">
-        {shown && (
+        {shown && !single && (
           // Beside the trigger, not inside it: a button cannot hold a button.
           <div className="absolute right-9 top-0 z-10 flex h-[var(--control-height-lg)] items-center">
             <Button variant="secondary" size="sm" onClick={() => onSelect(COMPARE_PROBES)}>Compare all</Button>

@@ -359,10 +359,11 @@ export function ComparePanel({
   // Until the viewer ticks something, a change in how many lines there are
   // (a resolver added to the list) settles it again.
   const [choice, setChoice] = useState<{ owner: string; count: number; hidden: ReadonlySet<string>; untouched: boolean } | null>(null)
-  // One monitor from every probe: a heatmap, a row for each probe, reads better than many lines.
-  const heatmap = probes === 'all' && !split && !drawn && targets.length === 1 && onSelectProbe !== undefined
+  // Many monitors in a group, or one monitor from every probe: a heatmap reads better than many lines.
+  const byProbe = probes === 'all' && !split && !drawn && targets.length === 1 && onSelectProbe !== undefined
+  const heatmap = !split && !drawn && (byProbe || onSelectTarget !== undefined)
   if (owner !== null && rows.length > 0 && (choice?.owner !== owner || (choice.untouched && choice.count !== rows.length))) {
-    // A heatmap stays readable with every probe in it, so it starts with all of them.
+    // A heatmap stays readable with every row in it, so it starts with all of them.
     setChoice({ owner, count: rows.length, hidden: heatmap ? NONE_HIDDEN : hiddenAtFirst(rows), untouched: true })
   }
   const hidden = choice?.owner === owner ? choice.hidden : NONE_HIDDEN
@@ -379,7 +380,7 @@ export function ComparePanel({
 
   const lines = useMemo(() => rows.map(row => row.line).filter(line => !hidden.has(line.key)), [rows, hidden])
   const hiddenCount = rows.length - lines.length
-  const lineWord = heatmap ? 'probe' : 'line'
+  const lineWord = heatmap ? (byProbe ? 'probe' : 'monitor') : 'line'
   const hasMeasurements = rows.some(row => (row.statistics?.sampleCount ?? 0) > 0)
 
   return (
@@ -437,21 +438,27 @@ export function ComparePanel({
               {heatmap && lines.length > 0 ? (
                 <ProbeHeatmap
                   probes={rows.flatMap(row =>
-                    row.probe && !hidden.has(row.line.key)
+                    !hidden.has(row.line.key)
                       ? [{
-                          id: row.probe,
-                          name: probeNames?.get(row.probe) ?? row.probe,
+                          id: row.line.key,
+                          name: row.name,
                           points: row.points,
                           median: row.statistics?.medianLatency ?? null,
                           loss: row.statistics?.packetLoss ?? 0,
-                          online: probeOnline?.get(row.probe),
+                          online: byProbe && row.probe ? probeOnline?.get(row.probe) : undefined,
                         }]
                       : []
                   )}
                   start={snapshot.start}
                   end={snapshot.end}
                   lossLabel={lossLabel}
-                  onSelectProbe={onSelectProbe}
+                  itemWord={lineWord}
+                  onSelectProbe={id => {
+                    const row = rows.find(entry => entry.line.key === id)
+                    if (!row) return
+                    if (byProbe && row.probe) onSelectProbe?.(row.probe)
+                    else onSelectTarget?.(row.target.id)
+                  }}
                   mask={mask.text}
                 />
               ) : !heatmap && lines.length > 0 ? (
@@ -489,7 +496,7 @@ export function ComparePanel({
             {rows.length > 1 && (
               <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 pl-1">
                 <Checkbox
-                  label={heatmap ? 'All probes' : 'All lines'}
+                  label={heatmap ? (byProbe ? 'All probes' : 'All monitors') : 'All lines'}
                   checked={hiddenCount === 0 ? true : hiddenCount === rows.length ? false : 'indeterminate'}
                   onCheckedChange={() => setHidden(hiddenCount === 0 ? new Set(rows.map(row => row.line.key)) : new Set())}
                 />
@@ -498,7 +505,7 @@ export function ComparePanel({
                     {hiddenCount === 0 ? `All ${rows.length} shown` : `${lines.length} of ${rows.length} shown`}
                   </span>
                   {' · '}
-                  {rows.length > CROWDED && choice?.untouched
+                  {!heatmap && rows.length > CROWDED && choice?.untouched
                     ? `With this many, the chart starts with the ${DRAWN_AT_FIRST} that lost the most, or else the slowest. Tick others to add them.`
                     : `Tick or untick a ${lineWord} to show or hide it.`}
                 </p>
@@ -514,8 +521,8 @@ export function ComparePanel({
                 then the two that say again what the median and the loss do. */}
             <div className={rows.length > 1 ? 'mt-2' : 'mt-4'}>
               <SortableDataTable
-                caption={heatmap ? 'The probes, figures over the period' : 'The lines on the chart'}
-                itemName={heatmap ? { one: 'probe', other: 'probes' } : { one: 'line', other: 'lines' }}
+                caption={heatmap ? (byProbe ? 'The probes, figures over the period' : 'The monitors, figures over the period') : 'The lines on the chart'}
+                itemName={heatmap ? (byProbe ? { one: 'probe', other: 'probes' } : { one: 'monitor', other: 'monitors' }) : { one: 'line', other: 'lines' }}
                 rowKey="key"
                 rows={rows.map(({ line, name, tag, target, probe, statistics, now }) => ({
                   key: line.key,
@@ -536,7 +543,7 @@ export function ComparePanel({
                 columns={[
                   {
                     key: 'label',
-                    label: heatmap ? 'Probe' : 'Line',
+                    label: heatmap ? (byProbe ? 'Probe' : 'Monitor') : 'Line',
                     render: (_, { line, name, tag, target, probe }) => {
                       const off = hidden.has(line.key)
                       const openRow = probe && onSelectProbe
@@ -649,7 +656,7 @@ export function ComparePanel({
                 Time columns are in milliseconds, over the period shown.{' '}
                 <span className="touch:hidden">
                   {heatmap
-                    ? 'Click a probe or a square to see that probe on its own.'
+                    ? `Click a ${lineWord} or a square to ${byProbe ? 'see that probe on its own.' : 'open that monitor.'}`
                     : <>
                         {rows.length > 2 && 'Point at a line or its loss strip to pick it out. '}
                         {zoom ? 'Drag to zoom further · double-click the chart to reset.' : 'Drag across the chart to zoom in.'}
@@ -657,7 +664,7 @@ export function ComparePanel({
                 </span>
                 <span className="hidden touch:inline">
                   {heatmap
-                    ? 'Tap a probe or a square to see that probe on its own.'
+                    ? `Tap a ${lineWord} or a square to ${byProbe ? 'see that probe on its own.' : 'open that monitor.'}`
                     : zoom
                       ? 'Tap the chart for readings · drag sideways to zoom further.'
                       : 'Tap the chart for readings · drag sideways to zoom in.'}

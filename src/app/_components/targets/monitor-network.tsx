@@ -1,15 +1,11 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { ExternalLink, MapPin, Network } from 'lucide-react'
+import { ExternalLink, Network } from 'lucide-react'
 import { TextShimmer } from '@/components/arc/text-shimmer/text-shimmer'
-import { Tooltip } from '@/components/arc/tooltip/tooltip'
-import { cn } from '@/lib/utils'
 import type { NetworkOf } from '@/lib/networks/lookup'
 import { ownerName } from '@/lib/networks/owner'
-import type { ProbeSummary } from '@/types/probe-agent'
 import { useMask } from '../privacy/use-privacy'
-import { PROBE_AGENT_STATE } from '../settings/probe-agent-labels'
 
 interface Found {
   enabled: boolean
@@ -107,39 +103,5 @@ export function NetworkLine({
       )}
       {network.exchange && <span className="shrink-0 text-faint">on {network.exchange}</span>}
     </span>
-  )
-}
-/**
- * Where a monitor's readings are taken from: a chip for each probe with a dot
- * that says whether it is working. One probe is one static chip.
- */
-export function ProbeChips({ probes, className }: { probes: ProbeSummary[]; className?: string }) {
-  const mask = useMask()
-  return (
-    <ul className={cn('flex flex-wrap items-center gap-1.5', className)} aria-label="Measured from">
-      <li className="flex items-center gap-1 text-xs text-muted-foreground">
-        <MapPin size={12} strokeWidth={1.75} aria-hidden />
-        Measured from
-      </li>
-      {probes.map(probe => {
-        const state = PROBE_AGENT_STATE[probe.state]
-        const working = probe.state === 'online'
-        const host = probe.local ? 'Local heartbeat: runs with the dashboard, so it is always on' : mask.address(probe.hostname ?? probe.address ?? '')
-        return (
-          <li key={probe.id}>
-            <Tooltip content={`${probe.name}: ${state.label.toLowerCase()}. ${host}`}>
-              <span className="inline-flex max-w-[16rem] items-center gap-1.5 rounded-full border border-border bg-background px-2 py-0.5 text-xs text-foreground">
-                <span
-                  className={cn('h-1.5 w-1.5 shrink-0 rounded-full', working ? 'bg-success' : state.tone === 'danger' ? 'bg-destructive' : 'bg-warning')}
-                  aria-hidden
-                />
-                <span className="truncate">{probe.name}</span>
-                <span className="sr-only">, {state.label.toLowerCase()}</span>
-              </span>
-            </Tooltip>
-          </li>
-        )
-      })}
-    </ul>
   )
 }
