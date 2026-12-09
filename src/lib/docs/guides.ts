@@ -39,6 +39,7 @@ export const SECTIONS: GuideSection[] = [
     guides: [
       { slug: 'automatic-probing', about: 'What each kind of check measures, groups, comparisons and traceroute' },
       { slug: 'probe-agents', about: 'Measuring from other machines, over a tailnet or the internet' },
+      { slug: 'blacklists', about: 'Whether your mail addresses and domains are on spam blocklists, and Microsoft SNDS' },
       { slug: 'game-server-ping', about: "A game's regions pinged from every probe" },
       { slug: 'bgp-monitoring', about: 'Watching your prefixes in BGP' },
     ],

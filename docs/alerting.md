@@ -43,7 +43,7 @@ history and delete it.
 | Certificate expires in | Fewer days than the threshold remain on the certificate of an HTTPS or SSL certificate monitor |
 | Domain expires in | Fewer days than the threshold remain on the registration of a domain expiry monitor |
 
-There is no condition for a [blacklist](monitors.md#blacklist) monitor of its own: it is down while it is listed on any
+There is no condition for a [blacklist](blacklists.md) monitor of its own: it is down while it is listed on any
 blocklist, so **Unreachable** alerts when it is listed and again when it is delisted, and the message names the lists.
 
 The certificate condition is the one that fires when a value falls *below* its
