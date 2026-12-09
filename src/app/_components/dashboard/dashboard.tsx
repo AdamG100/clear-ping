@@ -61,6 +61,7 @@ import type { MonitorPreset } from '../targets/target-page'
 import { SetupAdvice } from './setup-advice'
 import { useDashboardPage } from './use-dashboard-page'
 import { useSignedIn } from './use-signed-in'
+import { onOpenSndsSettings } from '../targets/use-snds'
 import { ADMIN_ONLY_SETTINGS, DEFAULT_SETTINGS_SECTION, isSettingsSection, pathOf, SETTINGS_SECTION_LABELS, SETTINGS_SECTIONS, type DashboardPage } from '@/lib/dashboard-pages'
 import { ProbeDetailsPanel } from '../targets/probe-details'
 import { CronJobPanel } from '../targets/cron-job-panel'
@@ -969,6 +970,9 @@ export function Dashboard() {
       openPage({ kind: 'settings', section: isSettingsSection(section) ? section : DEFAULT_SETTINGS_SECTION }),
     [openPage]
   )
+
+  // "Add key" beside Microsoft's blacklists, wherever it is shown.
+  useEffect(() => onOpenSndsSettings(() => openSettings('blacklists')), [openSettings])
 
   // A group on screen keeps being on screen under its new name.
   const handleMoveGroup = useCallback(async (from: string, to: string) => {

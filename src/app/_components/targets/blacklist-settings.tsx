@@ -6,10 +6,11 @@ import { Input } from '@/components/arc/input/input'
 import { PasswordField } from '@/components/arc/password-field/password-field'
 import { Select } from '@/components/arc/select/select'
 import { DEFAULT_BLACKLIST_HOURS, MAX_BLACKLIST_HOURS, MIN_BLACKLIST_HOURS } from '@/lib/probes/blacklist/cadence'
-import { BLACKLISTS, DEFAULT_BLACKLIST_IDS, isSndsList, type BlacklistKind } from '@/lib/probes/blacklist/lists'
+import { BLACKLISTS, DEFAULT_BLACKLIST_IDS, isSndsList, type BlacklistKind, type BlacklistList } from '@/lib/probes/blacklist/lists'
 import { DQS_KEY_HEADER, hasDqsKey } from '@/lib/probes/blacklist/settings'
 import type { ProbeConfig } from '@/types/probe'
-import { SNDS_HINT, useSndsConfigured } from './use-snds'
+import { AddSndsKey } from './snds-key-button'
+import { useSndsSetup } from './use-snds'
 
 /**
  * What a blacklist monitor can be told: how often to ask, which lists, which
@@ -66,7 +67,9 @@ export function BlacklistFields({
   onChange: (changes: Partial<BlacklistDraft>) => void
 }) {
   const lists = BLACKLISTS.filter(list => kinds.includes(list.kind))
-  const sndsMissing = useSndsConfigured() === false && lists.some(isSndsList) && draft.lists.some(id => id.startsWith('snds-'))
+  const snds = useSndsSetup()
+  // Microsoft's lists cannot be asked without a key: shown, but not to be ticked.
+  const needsKey = (list: Pick<BlacklistList, 'source'>) => snds.configured === false && isSndsList(list)
   const hours = [...new Set([...HOURS, draft.checkHours])].filter(hour => hour >= MIN_BLACKLIST_HOURS && hour <= MAX_BLACKLIST_HOURS).sort((a, b) => a - b)
   const toggle = (id: string, on: boolean) => onChange({ lists: on ? [...draft.lists, id] : draft.lists.filter(each => each !== id) })
 
@@ -87,22 +90,31 @@ export function BlacklistFields({
           <fieldset key={kind} className="space-y-2">
             <legend className="pb-1 text-sm font-medium">{kind === 'domain' ? 'Lists of domains to ask' : 'Lists of addresses to ask'}</legend>
             <div className="grid max-h-64 gap-x-4 gap-y-2 overflow-y-auto sm:grid-cols-2">
-              {ofKind.map(list => (
-                <Checkbox
-                  key={list.id}
-                  id={`${idPrefix}-list-${list.id}`}
-                  label={list.name}
-                  checked={draft.lists.includes(list.id)}
-                  onCheckedChange={checked => toggle(list.id, checked === true)}
-                />
-              ))}
+              {ofKind.map(list =>
+                needsKey(list) ? (
+                  <div key={list.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground">
+                    <span className="opacity-60">
+                      <Checkbox id={`${idPrefix}-list-${list.id}`} label={list.name} checked={false} disabled onCheckedChange={() => {}} />
+                    </span>
+                    <span className="text-xs">Key required</span>
+                    <AddSndsKey canAdd={snds.canAdd} newTab />
+                  </div>
+                ) : (
+                  <Checkbox
+                    key={list.id}
+                    id={`${idPrefix}-list-${list.id}`}
+                    label={list.name}
+                    checked={draft.lists.includes(list.id)}
+                    onCheckedChange={checked => toggle(list.id, checked === true)}
+                  />
+                )
+              )}
             </div>
-            {kind === 'ip' && sndsMissing && <p className="text-xs text-muted-foreground">{SNDS_HINT}.</p>}
             <div className="flex gap-2 pt-1">
-              <Button type="button" variant="secondary" size="sm" onClick={() => onChange({ lists: [...others, ...ofKind.map(list => list.id)] })}>
+              <Button type="button" variant="secondary" size="sm" onClick={() => onChange({ lists: [...others, ...ofKind.filter(list => !needsKey(list)).map(list => list.id)] })}>
                 Ask all
               </Button>
-              <Button type="button" variant="secondary" size="sm" onClick={() => onChange({ lists: [...others, ...ofKind.filter(list => list.defaultOn).map(list => list.id)] })}>
+              <Button type="button" variant="secondary" size="sm" onClick={() => onChange({ lists: [...others, ...ofKind.filter(list => list.defaultOn && !needsKey(list)).map(list => list.id)] })}>
                 Usual lists
               </Button>
             </div>

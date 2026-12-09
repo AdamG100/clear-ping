@@ -9,7 +9,9 @@ import { blacklistRows, countRows, filterRows, summaryOf, type BlacklistFilter }
 import { formatInZone } from '@/lib/time-zone'
 import { Lookups } from './domain-panel'
 import { BlacklistTable } from './blacklist-table'
-import { SNDS_HINT } from './use-snds'
+import { BLACKLISTS, isSndsList } from '@/lib/probes/blacklist/lists'
+import { AddSndsKey } from './snds-key-button'
+import { useSndsSetup } from './use-snds'
 import { useBlacklistHistory } from './use-blacklist-history'
 import { Masked } from '../privacy/masked'
 import type { DataPoint, LatestMeasurement, ProbeConfig, TargetStatistics } from '@/types/probe'
@@ -58,6 +60,12 @@ export function BlacklistPanel({ targetId, host, latest, statistics, points, con
   const history = useBlacklistHistory(targetId, latest?.timestamp)
   const [filter, setFilter] = useState<BlacklistFilter>('all')
   const items = useMemo(() => blacklistItems(host), [host])
+  const snds = useSndsSetup()
+  // Microsoft's lists need a key: until there is one they are shown greyed, not left out.
+  const keyRequired = useMemo(
+    () => (snds.configured === false && items.some(item => /^\d+\.\d+\.\d+\.\d+/.test(item)) ? BLACKLISTS.filter(isSndsList) : []),
+    [snds.configured, items]
+  )
   const asked = reading !== undefined && Array.isArray(reading.results)
 
   return (
@@ -95,13 +103,17 @@ export function BlacklistPanel({ targetId, host, latest, statistics, points, con
                   {' '}· {summary.ip} IP · {summary.domain} domain
                   {summary.snds ? ' · Microsoft SNDS included' : ''}
                 </span>
+                {keyRequired.length > 0 && (
+                  <span className="text-muted-foreground">
+                    {' '}· Microsoft SNDS: key required{' '}
+                    <span className="align-middle"><AddSndsKey canAdd={snds.canAdd} variant="ghost" /></span>
+                  </span>
+                )}
               </p>
               <p className="text-sm font-medium tabular-nums" style={{ color: summary.listed > 0 ? 'var(--danger)' : 'var(--success)' }}>
                 {summary.listed > 0 ? `Listed on ${summary.listed} of ${summary.lists}` : `Clean on all ${counts.clean} that answered`}
               </p>
             </div>
-
-            {reading.sndsKeyMissing && <p className="text-xs text-muted-foreground">{SNDS_HINT}.</p>}
 
             <SegmentedControl
               label="Show"
@@ -110,7 +122,7 @@ export function BlacklistPanel({ targetId, host, latest, statistics, points, con
               options={FILTERS.map(each => ({
                 value: each.value,
                 label: each.label,
-                accessory: <span className="tabular-nums text-muted-foreground">{counts[each.value]}</span>,
+                accessory: <span className="tabular-nums text-muted-foreground">{counts[each.value] + (each.value === 'all' ? keyRequired.length : 0)}</span>,
               }))}
             />
           </div>
@@ -122,6 +134,7 @@ export function BlacklistPanel({ targetId, host, latest, statistics, points, con
               checkedAt={latest?.timestamp}
               history={history}
               emptyMessage={EMPTY[filter]}
+              keyRequired={filter === 'all' && keyRequired.length > 0 ? { lists: keyRequired, canAdd: snds.canAdd } : undefined}
             />
           </div>
 

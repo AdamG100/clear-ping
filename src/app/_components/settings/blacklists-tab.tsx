@@ -7,7 +7,7 @@ import { Button } from '@/components/arc/button/button'
 import { PasswordField } from '@/components/arc/password-field/password-field'
 import { Skeleton } from '@/components/arc/skeleton/skeleton'
 import { useToast } from '@/components/notifications'
-import { announceSndsChanged } from '../targets/use-snds'
+import { announceSndsChanged, takeKeyFieldFocus } from '../targets/use-snds'
 
 /**
  * Settings → Blacklists: the Microsoft SNDS key. Microsoft has no blocklist to
@@ -50,6 +50,12 @@ export function BlacklistsTab() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load()
   }, [load])
+
+  // Someone who came here to add the key is put in its field.
+  useEffect(() => {
+    if (configured === null) return
+    if (takeKeyFieldFocus() && !configured) document.getElementById('snds-key')?.focus()
+  }, [configured])
 
   const save = async (event: FormEvent) => {
     event.preventDefault()
@@ -143,6 +149,7 @@ export function BlacklistsTab() {
       </div>
 
       <PasswordField
+        id="snds-key"
         label="SNDS key"
         placeholder={configured ? 'Leave blank to keep' : 'Optional'}
         description={configured ? 'A key is kept. Type one to replace it.' : 'From Automated Data Access in SNDS. Without one, Microsoft is left out of blacklist checks.'}

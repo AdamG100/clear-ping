@@ -5,6 +5,8 @@ import { ChevronRight } from 'lucide-react'
 import { Button } from '@/components/arc/button/button'
 import type { OverviewBlacklistListed, OverviewBlacklists } from '@/types/overview'
 import { cn } from '@/lib/utils'
+import { AddSndsKey } from '../targets/snds-key-button'
+import { useSndsSetup } from '../targets/use-snds'
 import { Pill } from '../monitors/status-pill'
 import { Masked } from '../privacy/masked'
 import { NOTE_CELL, PANEL, PanelHeader, PILL_CELL, PILL_ROW, TEXT_CELL } from './panel'
@@ -61,14 +63,15 @@ export function BlacklistsGlance({
   onSelectTarget: (id: string) => void
   onOpenBlacklists: () => void
 }) {
+  const snds = useSndsSetup()
   if (!summary) return null
   const { text, tone, quiet } = blacklistHeadline(summary)
-  const snds = summary.snds && summary.snds.blocked + summary.snds.red + summary.snds.yellow > 0 ? summary.snds : null
-  const sndsParts = snds
+  const sndsReadings = summary.snds && summary.snds.blocked + summary.snds.red + summary.snds.yellow > 0 ? summary.snds : null
+  const sndsParts = sndsReadings
     ? [
-        snds.blocked > 0 ? `${snds.blocked} on the Blocklist` : null,
-        snds.red > 0 ? `${snds.red} Red` : null,
-        snds.yellow > 0 ? `${snds.yellow} Yellow` : null,
+        sndsReadings.blocked > 0 ? `${sndsReadings.blocked} on the Blocklist` : null,
+        sndsReadings.red > 0 ? `${sndsReadings.red} Red` : null,
+        sndsReadings.yellow > 0 ? `${sndsReadings.yellow} Yellow` : null,
       ].filter(Boolean)
     : []
   const shown = summary.listed.slice(0, SHOWN)
@@ -106,9 +109,14 @@ export function BlacklistsGlance({
           on the Blacklists page
         </p>
       )}
-      {snds && (
+      {sndsReadings && (
         <p className="border-t border-border px-3 py-3 text-sm text-muted-foreground @3xl/main:px-4">
           Microsoft SNDS: {sndsParts.join(', ')}
+        </p>
+      )}
+      {snds.configured === false && (
+        <p className="flex flex-wrap items-center gap-x-1 border-t border-border px-3 py-2 text-sm text-muted-foreground @3xl/main:px-4">
+          Microsoft SNDS not set up · <AddSndsKey canAdd={snds.canAdd} variant="ghost" />
         </p>
       )}
     </section>

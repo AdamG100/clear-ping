@@ -8,7 +8,9 @@ import type { BlacklistRow } from '@/lib/probes/blacklist/rows'
 import { cn } from '@/lib/utils'
 import { LastCheck } from '../monitors/last-check'
 import { Masked } from '../privacy/masked'
+import type { BlacklistList } from '@/lib/probes/blacklist/lists'
 import { BlacklistWeek } from './blacklist-week'
+import { AddSndsKey } from './snds-key-button'
 
 /**
  * The lists a check asked, one row each: what the list is, how it answered,
@@ -30,9 +32,11 @@ interface BlacklistTableProps {
   checkedAt: Date | number | undefined
   history: BlacklistHistory | null
   emptyMessage: string
+  /** Microsoft's lists, which are asked only with a key: shown greyed after the answered ones, with where to add it. */
+  keyRequired?: { lists: BlacklistList[]; canAdd: boolean }
 }
 
-export function BlacklistTable({ rows, addresses, checkedAt, history, emptyMessage }: BlacklistTableProps) {
+export function BlacklistTable({ rows, addresses, checkedAt, history, emptyMessage, keyRequired }: BlacklistTableProps) {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
   const toggle = (id: string) =>
     setOpen(held => {
@@ -41,7 +45,7 @@ export function BlacklistTable({ rows, addresses, checkedAt, history, emptyMessa
       return next
     })
 
-  if (rows.length === 0) return <p className="px-4 py-6 text-sm text-muted-foreground">{emptyMessage}</p>
+  if (rows.length === 0 && !keyRequired) return <p className="px-4 py-6 text-sm text-muted-foreground">{emptyMessage}</p>
 
   return (
     <div className="overflow-x-auto">
@@ -151,6 +155,26 @@ export function BlacklistTable({ rows, addresses, checkedAt, history, emptyMessa
               </Fragment>
             )
           })}
+          {keyRequired?.lists.map(list => (
+            <tr key={list.id} className="text-muted-foreground">
+              <td className={cn(CELL, 'opacity-60')}>
+                <span className="block font-medium">{list.name}</span>
+                <span className="block font-mono text-xs">Microsoft SNDS</span>
+              </td>
+              <td className={cn(CELL, 'opacity-60')}>
+                <Badge size="sm" tone="neutral">IPv4</Badge>
+              </td>
+              <td className={cn(CELL, 'opacity-60')}>
+                <Badge size="sm" tone="neutral">Key required</Badge>
+              </td>
+              <td className={cn(CELL, 'whitespace-nowrap text-xs opacity-60')}>-</td>
+              <td className={cn(CELL, 'whitespace-nowrap text-right opacity-60')}>-</td>
+              <td className={CELL} />
+              <td className={cn(CELL, 'whitespace-nowrap')}>
+                <AddSndsKey canAdd={keyRequired.canAdd} variant="ghost" />
+              </td>
+            </tr>
+          ))}
         </tbody>
       </table>
     </div>

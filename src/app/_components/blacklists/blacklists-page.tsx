@@ -13,6 +13,8 @@ import { monitorMenuItems, type MonitorActions } from '../monitors/menu'
 import { LastCheck } from '../monitors/last-check'
 import { RowMenu } from '../monitors/row-menu'
 import { PANE, PANE_ACTION, PANE_ACTIONS, PANE_HEADER, PANE_TITLE } from '../dashboard/pane-layout'
+import { AddSndsKey } from '../targets/snds-key-button'
+import { useSndsSetup } from '../targets/use-snds'
 import { Masked } from '../privacy/masked'
 import { BlacklistPanel } from '../targets/blacklist-panel'
 import { cn } from '@/lib/utils'
@@ -50,6 +52,7 @@ interface BlacklistsPageProps {
 export function BlacklistsPage({ targets, latest, loading, readOnly, checking, onAdd, onCheckNow, onOpen, actions }: BlacklistsPageProps) {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
   const [query, setQuery] = useState('')
+  const snds = useSndsSetup()
   const needle = query.trim().toLowerCase()
   const shown = needle
     ? targets.filter(target =>
@@ -83,6 +86,12 @@ export function BlacklistsPage({ targets, latest, loading, readOnly, checking, o
         </div>
         <div className={PANE_ACTIONS}>{addButton}</div>
       </header>
+
+      {targets.length > 0 && !loading && snds.configured === false && (
+        <p className="flex flex-wrap items-center gap-x-1 text-sm text-muted-foreground">
+          Microsoft SNDS not set up · <AddSndsKey canAdd={snds.canAdd} variant="ghost" />
+        </p>
+      )}
 
       {targets.length > 0 && !loading && (
         <div className="max-w-md">
