@@ -218,9 +218,11 @@ Click a monitor on the Monitors page to open it.
   runs between. A square with a coloured ring had packet loss (or failed
   requests, for monitors that are not pings), in the colour of its band: Minor
   1-5%, Moderate 5-10%, High 10-15%, Severe 15-20% and Critical over 20%. A
-  faint square has no readings. Point at a square, or move to it with the
-  arrow keys, to read the probe, the time, the average response time and the
-  loss in words. Click a probe's name or one of its squares to see that probe
+  hollow square has no readings. Point at a square, or move to it with the
+  arrow keys, to read the probe, the stretch of time, the average response
+  time, the fastest and slowest reply in it, the probe's usual response time
+  over the period, the loss and its band, and how many readings it holds,
+  each beside its colour from the grid. Click a probe's name or one of its squares to see that probe
   on its own. On a narrow screen the grid scrolls sideways inside its card.
   The table under the heatmap gives each probe's figures for the period.
 - **IPv4 and IPv6**: a name measured over both has a line for each

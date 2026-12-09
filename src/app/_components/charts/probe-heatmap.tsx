@@ -34,6 +34,7 @@ export interface HeatmapProbe {
 
 const ms = (value: number) => `${value < 10 ? value.toFixed(1) : Math.round(value)} ms`
 const lossText = (value: number) => `${value === 0 ? 0 : value < 10 ? value.toFixed(1) : Math.round(value)}%`
+const clockTime = (time: number) => formatInZone(time, 'en-US', { hour: '2-digit', minute: '2-digit' })
 const cellTime = (time: number) =>
   formatInZone(time, 'en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 
@@ -73,7 +74,15 @@ export function ProbeHeatmap({
   const [width, setWidth] = useState(720)
   const [reveal, setReveal] = useState<'hidden' | 'revealing'>('hidden')
   const [active, setActive] = useState<Active | null>(null)
-  const [tip, setTip] = useState<{ x: number; y: number; shift: string } | null>(null)
+  // Where the bubble sits is kept while it is closed, so it opens where it is needed instead of gliding in from a corner.
+  const [tip, setTip] = useState<{ x: number; y: number; shift: string; glide: boolean; row: number; col: number }>({ x: 0, y: 0, shift: "-50%", glide: false, row: 0, col: 0 })
+  const [open, setOpen] = useState(false)
+  const openRef = useRef(false)
+  const hide = useCallback(() => {
+    openRef.current = false
+    setOpen(false)
+    setActive(null)
+  }, [])
 
   useLayoutEffect(() => {
     const root = rootRef.current
@@ -112,6 +121,8 @@ export function ProbeHeatmap({
             latency: point.latency,
             loss: point.packetLoss,
             samples: point.sampleCount,
+            min: point.minLatency ?? null,
+            max: point.maxLatency ?? null,
           })),
           start,
           end,
@@ -133,38 +144,42 @@ export function ProbeHeatmap({
       if (!entry || !cell) return null
       const from = start + col * columnMs
       const name = mask(entry.probe.name)
+      const time = `${cellTime(from)} to ${clockTime(from + columnMs)}`
       const response =
-        cell.samples === 0
-          ? 'No readings'
-          : cell.latency === null
-            ? 'No reply'
-            : `Response time ${ms(cell.latency)} on average`
-      const loss =
-        cell.loss === null || cell.samples === 0
-          ? null
-          : `${lossLabel} ${lossText(cell.loss)}${cell.loss > LOSS_NOISE_FLOOR ? ` (${PACKET_LOSS_BANDS[lossBandIndex(cell.loss)].label.toLowerCase()})` : ''}`
-      return { name, time: cellTime(from), response, loss }
+        cell.samples === 0 ? 'No readings' : cell.latency === null ? 'No reply' : `${ms(cell.latency)} average`
+      const range = cell.min !== null && cell.max !== null && cell.max > cell.min ? `${ms(cell.min)} to ${ms(cell.max)}` : null
+      const usual = entry.probe.median !== null ? ms(entry.probe.median) : null
+      const band = cell.loss !== null && cell.loss > LOSS_NOISE_FLOOR ? PACKET_LOSS_BANDS[lossBandIndex(cell.loss)] : null
+      const loss = cell.loss === null || cell.samples === 0 ? null : `${lossText(cell.loss)}${band ? ` · ${band.label}` : ''}`
+      const level = cell.latency !== null && bounds ? latencyStep(cell.latency, bounds) : null
+      const readings = `${cell.samples} ${cell.samples === 1 ? 'reading' : 'readings'}`
+      return { name, online: entry.probe.online, time, response, range, usual, level, loss, band, readings }
     },
-    [rows, start, columnMs, lossLabel, mask]
+    [rows, start, columnMs, mask, bounds]
   )
 
   const place = useCallback((cell: Element | null) => {
     const root = rootRef.current
-    if (!root || !cell) return setTip(null)
+    if (!root || !cell) return hide()
     const box = cell.getBoundingClientRect()
     const rootBox = root.getBoundingClientRect()
     const x = box.left - rootBox.left + box.width / 2
-    const shift = x < 120 ? '-12%' : x > rootBox.width - 120 ? '-88%' : '-50%'
-    setTip({ x, y: box.top - rootBox.top, shift })
-  }, [])
+    // Near an edge the bubble hangs to one side; one fixed shift each way, so it does not hop as the pointer moves.
+    const shift = x < 150 ? '-14%' : x > rootBox.width - 150 ? '-86%' : '-50%'
+    setTip({ x, y: box.top - rootBox.top, shift, glide: openRef.current, row: Number((cell as HTMLElement).dataset.r), col: Number((cell as HTMLElement).dataset.c) })
+    openRef.current = true
+    setOpen(true)
+  }, [hide])
 
   const pointerOver = (event: PointerEvent<HTMLDivElement>) => {
-    const cell = (event.target as HTMLElement).closest<HTMLElement>('[data-r]')
-    if (!cell || cell.hasAttribute('data-empty')) {
-      setActive(null)
-      setTip(null)
+    const target = event.target as HTMLElement
+    const cell = target.closest<HTMLElement>('[data-r]')
+    // The gaps between squares keep the bubble where it is; only leaving the grid, a name or an empty square closes it.
+    if (!cell) {
+      if (target.closest('button')) hide()
       return
     }
+    if (cell.hasAttribute('data-empty')) return hide()
     setActive({ row: Number(cell.dataset.r), col: Number(cell.dataset.c) })
     place(cell)
   }
@@ -188,8 +203,7 @@ export function ProbeHeatmap({
       return
     }
     if (event.key === 'Escape') {
-      setActive(null)
-      setTip(null)
+      hide()
       return
     }
     const next = move[event.key]
@@ -199,8 +213,7 @@ export function ProbeHeatmap({
     place(canvasRef.current?.querySelector(`[data-r="${next.row}"][data-c="${next.col}"]`) ?? null)
   }
 
-  const said = active ? describe(active.row, active.col) : null
-  const shown = said
+  const shown = describe(tip.row, tip.col)
   const dotClass = (online: boolean) => (online ? 'bg-success' : 'bg-destructive')
 
   return (
@@ -216,14 +229,12 @@ export function ProbeHeatmap({
           onKeyDown={onKeyDown}
           onBlur={event => {
             if (event.target === event.currentTarget) {
-              setActive(null)
-              setTip(null)
+              hide()
             }
           }}
           onPointerOver={pointerOver}
           onPointerLeave={() => {
-            setActive(null)
-            setTip(null)
+            hide()
           }}
           style={{ '--cols': columns } as CSSProperties}
         >
@@ -309,19 +320,62 @@ export function ProbeHeatmap({
 
       <div
         className={styles.tip}
-        data-open={tip && shown ? '' : undefined}
-        style={{ transform: `translate(${tip?.x ?? 0}px, ${tip?.y ?? 0}px)`, '--shift': tip?.shift ?? '-50%' } as CSSProperties}
+        data-open={open && shown ? '' : undefined}
+        data-glide={tip.glide ? '' : undefined}
+        style={{ transform: `translate(${tip.x}px, ${tip.y}px)`, '--shift': tip.shift } as CSSProperties}
         aria-hidden
       >
-        <span className={styles.bubble}>
-          <span className={styles.tipPrimary}>{shown?.name}</span>
-          <span className={styles.tipSecondary}>{shown?.time}</span>
-          <span className={styles.tipSecondary}>{shown?.response}</span>
-          {shown?.loss && <span className={styles.tipSecondary}>{shown.loss}</span>}
-        </span>
+        {shown && (
+          <span className={styles.bubble}>
+            <span className={styles.tipHead}>
+              {shown.online !== undefined && <span className={cn(styles.dot, dotClass(shown.online))} />}
+              <span className={styles.tipPrimary}>{shown.name}</span>
+            </span>
+            <span className={styles.tipSecondary}>{shown.time}</span>
+            <span className={styles.tipRows}>
+              <span className={styles.tipKey}>
+                <span className={styles.tipSwatch} data-level={shown.level ?? undefined} data-none={shown.level === null ? '' : undefined} />
+                Response
+              </span>
+              <span className={styles.tipValue}>{shown.response}</span>
+              {shown.range && (
+                <>
+                  <span className={styles.tipKey}>
+                    <span className={styles.tipGap} />
+                    Range
+                  </span>
+                  <span className={styles.tipValue}>{shown.range}</span>
+                </>
+              )}
+              {shown.usual && (
+                <>
+                  <span className={styles.tipKey}>
+                    <span className={styles.tipGap} />
+                    Usually
+                  </span>
+                  <span className={styles.tipValue}>{shown.usual}</span>
+                </>
+              )}
+              {shown.loss && (
+                <>
+                  <span className={styles.tipKey}>
+                    <span
+                      className={styles.tipRing}
+                      data-clear={shown.band ? undefined : ''}
+                      style={shown.band ? ({ '--ring': shown.band.cssVar } as CSSProperties) : undefined}
+                    />
+                    {lossLabel}
+                  </span>
+                  <span className={styles.tipValue}>{shown.loss}</span>
+                </>
+              )}
+            </span>
+            <span className={styles.tipSecondary}>{shown.readings}</span>
+          </span>
+        )}
       </div>
       <p className={styles.srOnly} role="status" aria-live="polite">
-        {shown ? [shown.name, shown.time, shown.response, shown.loss].filter(Boolean).join('. ') : ''}
+        {open && shown ? [shown.name, shown.time, `Response ${shown.response}`, shown.range && `Range ${shown.range}`, shown.loss && `${lossLabel} ${shown.loss}`].filter(Boolean).join('. ') : ''}
       </p>
     </div>
   )

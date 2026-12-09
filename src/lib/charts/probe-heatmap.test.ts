@@ -17,7 +17,8 @@ describe('foldIntoColumns', () => {
     expect(cells[0].latency).toBeCloseTo(32.5)
     expect(cells[0].loss).toBeCloseTo(7.5)
     expect(cells[0].samples).toBe(4)
-    expect(cells[1]).toEqual({ latency: null, loss: null, samples: 0 })
+    expect(cells[1]).toEqual({ latency: null, loss: null, samples: 0, min: null, max: null })
+    expect(cells[0]).toMatchObject({ min: 10, max: 40 })
     expect(cells[3].latency).toBe(5)
   })
 
@@ -40,7 +41,7 @@ describe('worstFirst', () => {
 
 describe('latency scale', () => {
   it('runs from the fastest to the 95th percentile in five steps', () => {
-    const cells = [10, 20, 30, 40, 50].map(latency => ({ latency, loss: 0, samples: 1 }))
+    const cells = [10, 20, 30, 40, 50].map(latency => ({ latency, loss: 0, samples: 1, min: null, max: null }))
     const bounds = latencyBounds(cells)!
     expect(bounds.min).toBe(10)
     expect(latencyStep(10, bounds)).toBe(0)
@@ -48,8 +49,14 @@ describe('latency scale', () => {
     expect(latencyStep(1000, bounds)).toBe(4)
   })
 
+  it('spreads fast response times on a log scale', () => {
+    const bounds = { min: 20, max: 500 }
+    expect(latencyStep(60, bounds)).toBeGreaterThan(latencyStep(25, bounds))
+    expect(latencyStep(110, bounds)).toBeGreaterThan(latencyStep(60, bounds))
+  })
+
   it('has no bounds without readings and one step when all are equal', () => {
-    expect(latencyBounds([{ latency: null, loss: null, samples: 0 }])).toBeNull()
+    expect(latencyBounds([{ latency: null, loss: null, samples: 0, min: null, max: null }])).toBeNull()
     expect(latencyStep(5, { min: 5, max: 5 })).toBe(0)
   })
 })

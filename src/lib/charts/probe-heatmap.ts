@@ -12,6 +12,9 @@ export interface HeatCell {
   loss: number | null
   /** How many readings are in it; 0 is an empty square. */
   samples: number
+  /** The fastest and slowest reply in it, in ms, where the readings say. */
+  min: number | null
+  max: number | null
 }
 
 export interface HeatPoint {
@@ -19,6 +22,8 @@ export interface HeatPoint {
   latency: number | null
   loss: number | null
   samples: number
+  min?: number | null
+  max?: number | null
 }
 
 /** How many columns of squares fit a width: about 12px each, within what stays readable. */
@@ -32,7 +37,15 @@ export function columnCount(widthPx: number): number {
 
 /** Fold readings into `columns` equal stretches of [start, end], weighting each by how many readings it holds. */
 export function foldIntoColumns(points: readonly HeatPoint[], start: number, end: number, columns: number): HeatCell[] {
-  const sums = Array.from({ length: columns }, () => ({ latency: 0, latencySamples: 0, loss: 0, lossSamples: 0, samples: 0 }))
+  const sums = Array.from({ length: columns }, () => ({
+    latency: 0,
+    latencySamples: 0,
+    loss: 0,
+    lossSamples: 0,
+    samples: 0,
+    min: null as number | null,
+    max: null as number | null,
+  }))
   const span = end - start
   if (span > 0 && columns > 0) {
     for (const point of points) {
@@ -43,6 +56,10 @@ export function foldIntoColumns(points: readonly HeatPoint[], start: number, end
       if (point.latency !== null) {
         sum.latency += point.latency * point.samples
         sum.latencySamples += point.samples
+        const low = point.min ?? point.latency
+        const high = point.max ?? point.latency
+        sum.min = sum.min === null ? low : Math.min(sum.min, low)
+        sum.max = sum.max === null ? high : Math.max(sum.max, high)
       }
       if (point.loss !== null) {
         sum.loss += point.loss * point.samples
@@ -54,6 +71,8 @@ export function foldIntoColumns(points: readonly HeatPoint[], start: number, end
     latency: sum.latencySamples > 0 ? sum.latency / sum.latencySamples : null,
     loss: sum.lossSamples > 0 ? sum.loss / sum.lossSamples : null,
     samples: sum.samples,
+    min: sum.min,
+    max: sum.max,
   }))
 }
 
