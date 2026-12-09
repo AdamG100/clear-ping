@@ -40,6 +40,12 @@ export interface BlacklistList {
 /** The lists of Microsoft's Smart Network Data Services, which are not in DNS. */
 export const isSndsList = (list: Pick<BlacklistList, 'source'>): boolean => list.source === 'snds'
 
+/** The key a list is asked with, named for people ("Microsoft SNDS"), or null for a list that needs none. */
+export const keyNeededBy = (list: Pick<BlacklistList, 'source'>): string | null => (isSndsList(list) ? 'Microsoft SNDS' : null)
+
+/** What a list says while it has no key: shown as not answering, never as listed or clean. */
+export const needsKeyWhy = (list: Pick<BlacklistList, 'source'>): string => `Needs a ${keyNeededBy(list)} key`
+
 const ip = (id: string, name: string, zone: string, url: string, options: Partial<BlacklistList> = {}): BlacklistList =>
   ({ id, name, zone, kind: 'ip', ipv6: false, url, defaultOn: true, ...options })
 

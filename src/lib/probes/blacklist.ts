@@ -73,12 +73,12 @@ export async function executeBlacklistProbe(
   const what = subject.text.length > 60 ? `${subject.text.slice(0, 57)}...` : subject.text
 
   if (reading.lookup === 'error') {
-    const why = reading.results.find(result => result.why)?.why
+    const why = (reading.results.find(result => result.why && !result.needsKey) ?? reading.results.find(result => result.why))?.why
     console.log(`[Blacklist] ${what}: no list could be checked${why ? `: ${why}` : ''}`)
     return failedProbe(
       targetId,
       timestamp,
-      reading.results.length > 0
+      reading.results.length > 0 && !reading.results.every(result => result.needsKey)
         ? `None of the ${reading.results.length} lists could be checked: ${why}`
         : reading.sndsKeyMissing
           ? 'Only Microsoft SNDS lists are chosen and no SNDS key is set: add one in Settings'

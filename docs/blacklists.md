@@ -171,9 +171,14 @@ To set it up:
    it sees, or why it couldn't. Only an admin can see this page.
 
 Until a key is saved, the three Microsoft lists are still shown in every check
-and in its list of lists, greyed out with **Key required** and an **Add key**
-button that opens **Settings → Blacklists**. They count as neither clean nor
-not answering.
+and in its list of lists as **Not answering**. Open the status and it says it
+needs a Microsoft SNDS key, with an **Add key** button (also in the Delisting
+column) that opens **Settings → Blacklists**; anyone who is not an admin is
+told to ask one. They are counted with the other lists that do not answer, but
+never as listed: they cannot make a check down or send an alert, and a check
+that asks only these stays grey until a key is added. In the list of lists
+when you add or edit a check they can be ticked, with a note that they need a
+key.
 
 The key is one for the whole dashboard and covers every address registered to
 that SNDS account. It is a secret: it is never shown again, returned by the

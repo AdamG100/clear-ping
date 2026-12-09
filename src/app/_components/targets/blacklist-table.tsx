@@ -1,12 +1,11 @@
 'use client'
 
-import { useMemo, type ReactNode } from 'react'
+import { useMemo } from 'react'
 import { ExternalLink } from 'lucide-react'
 import { Badge } from '@/components/arc/badge/badge'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/arc/popover/popover'
 import { SortableDataTable, type DataColumn } from '@/components/arc/sortable-data-table/sortable-data-table'
 import type { BlacklistHistory } from '@/lib/probes/blacklist/history'
-import type { BlacklistList } from '@/lib/probes/blacklist/lists'
 import type { BlacklistRow } from '@/lib/probes/blacklist/rows'
 import { LastCheck } from '../monitors/last-check'
 import { Masked } from '../privacy/masked'
@@ -23,8 +22,8 @@ import { AddSndsKey } from './snds-key-button'
 /** How many addresses a status panel lists before saying how many more there are. */
 const SHOWN_HITS = 5
 
-/** Listed first, then not answering, then clean, then the lists that need a key. */
-const RANK = { listed: 0, unanswered: 1, clean: 2, key: 3 } as const
+/** Listed first, then not answering (lists that need a key included), then clean. */
+const RANK = { listed: 0, unanswered: 1, clean: 2 } as const
 
 const TYPE_LABEL = (row: BlacklistRow) => (row.kind === 'domain' ? 'Domain' : row.ipv6 ? 'IPv4 + IPv6' : 'IPv4')
 const dot = <span className="size-1.5 rounded-full bg-current" />
@@ -39,8 +38,7 @@ type Item = {
   checked: number | null
   week: number | null
   delisting: string
-  row: BlacklistRow | null
-  list: BlacklistList | null
+  row: BlacklistRow
 }
 
 interface BlacklistTableProps {
@@ -48,15 +46,11 @@ interface BlacklistTableProps {
   checkedAt: Date | number | undefined
   history: BlacklistHistory | null
   emptyMessage: string
-  /** Microsoft's lists, which are asked only with a key: shown greyed after the answered ones, with where to add it. */
-  keyRequired?: { lists: BlacklistList[]; canAdd: boolean }
+  /** Whether this person may add the key that lists needing one are asked with. */
+  canAddKey?: boolean
 }
 
-function Dimmed({ on, children }: { on: boolean; children: ReactNode }) {
-  return on ? <span className="block text-muted-foreground opacity-60">{children}</span> : <>{children}</>
-}
-
-function StatusCell({ row }: { row: BlacklistRow }) {
+function StatusCell({ row, canAddKey }: { row: BlacklistRow; canAddKey: boolean }) {
   if (row.state === 'clean') return <Badge size="sm" tone="success" icon={dot}>Clean</Badge>
   const listed = row.state === 'listed'
   const badge = listed ? (
@@ -91,6 +85,11 @@ function StatusCell({ row }: { row: BlacklistRow }) {
             </ul>
             {more > 0 && <p className="mt-2 text-xs text-muted-foreground">+{more} more</p>}
           </>
+        ) : row.needsKey ? (
+          <div className="space-y-2">
+            {canAddKey && <p className="text-muted-foreground">{row.why}</p>}
+            <AddSndsKey canAdd={canAddKey} variant="secondary" />
+          </div>
         ) : (
           <p className="text-muted-foreground">{row.why}</p>
         )}
@@ -99,10 +98,10 @@ function StatusCell({ row }: { row: BlacklistRow }) {
   )
 }
 
-export function BlacklistTable({ rows, checkedAt, history, emptyMessage, keyRequired }: BlacklistTableProps) {
+export function BlacklistTable({ rows, checkedAt, history, emptyMessage, canAddKey = false }: BlacklistTableProps) {
   const checked = checkedAt === undefined ? null : new Date(checkedAt).getTime()
   const items = useMemo<Item[]>(() => {
-    const answered = rows.map((row): Item => {
+    return rows.map((row): Item => {
       const days = history ? (history.lists[row.id] ?? []) : null
       return {
         id: row.id,
@@ -114,23 +113,9 @@ export function BlacklistTable({ rows, checkedAt, history, emptyMessage, keyRequ
         week: days ? days.reduce((sum, count) => sum + count, 0) : null,
         delisting: row.url,
         row,
-        list: null,
       }
     })
-    const needKey = (keyRequired?.lists ?? []).map((list): Item => ({
-      id: list.id,
-      name: list.name,
-      zone: 'Microsoft SNDS',
-      type: 'IPv4',
-      status: `${RANK.key} ${list.name}`,
-      checked: null,
-      week: null,
-      delisting: '',
-      row: null,
-      list,
-    }))
-    return [...answered, ...needKey]
-  }, [rows, keyRequired, history, checked])
+  }, [rows, history, checked])
 
   const columns = useMemo<DataColumn<Item>[]>(
     () => [
@@ -138,37 +123,32 @@ export function BlacklistTable({ rows, checkedAt, history, emptyMessage, keyRequ
         key: 'name',
         label: 'Blacklist',
         render: (_, item) => (
-          <Dimmed on={!item.row}>
+          <>
             <span className="block font-medium">{item.name}</span>
-            <span className="block font-mono text-xs text-muted-foreground">{item.row?.zone.startsWith('snds:') ? 'Microsoft SNDS' : item.zone}</span>
-          </Dimmed>
+            <span className="block font-mono text-xs text-muted-foreground">{item.row.zone.startsWith('snds:') ? 'Microsoft SNDS' : item.zone}</span>
+          </>
         ),
       },
       {
         key: 'type',
         label: 'Type',
-        render: (_, item) => (
-          <Dimmed on={!item.row}>
-            <Badge size="sm" tone={item.type === 'Domain' ? 'info' : 'neutral'}>{item.type}</Badge>
-          </Dimmed>
-        ),
+        render: (_, item) => <Badge size="sm" tone={item.type === 'Domain' ? 'info' : 'neutral'}>{item.type}</Badge>,
       },
       {
         key: 'status',
         label: 'Status',
-        render: (_, item) =>
-          item.row ? <StatusCell row={item.row} /> : <Dimmed on><Badge size="sm" tone="neutral">Key required</Badge></Dimmed>,
+        render: (_, item) => <StatusCell row={item.row} canAddKey={canAddKey} />,
       },
       {
         key: 'checked',
         label: 'Last test',
-        render: (_, item) => (item.row ? <span className="whitespace-nowrap text-xs text-muted-foreground"><LastCheck at={item.checked ?? undefined} /></span> : <Dimmed on>-</Dimmed>),
+        render: (_, item) => (item.row.needsKey ? <span className="text-xs text-muted-foreground">-</span> : <span className="whitespace-nowrap text-xs text-muted-foreground"><LastCheck at={item.checked ?? undefined} /></span>),
       },
       {
         key: 'week',
         label: 'Listings 7 days',
         render: (_, item) =>
-          item.row && history ? (
+          history && !item.row.needsKey ? (
             <BlacklistWeek days={history.lists[item.row.id] ?? Array(history.days).fill(0)} name={item.name} />
           ) : (
             <span className="text-xs text-muted-foreground">-</span>
@@ -179,14 +159,14 @@ export function BlacklistTable({ rows, checkedAt, history, emptyMessage, keyRequ
         label: 'Delisting',
         sortable: false,
         render: (_, item) =>
-          item.list ? (
-            <AddSndsKey canAdd={keyRequired?.canAdd ?? false} variant="ghost" />
+          item.row.needsKey ? (
+            <AddSndsKey canAdd={canAddKey} variant="ghost" />
           ) : item.delisting ? (
             <a
               href={item.delisting}
               target="_blank"
               rel="noreferrer noopener"
-              className="inline-flex items-center gap-1 whitespace-nowrap text-sm font-medium text-accent hover:underline"
+              className="inline-flex items-center gap-1 whitespace-nowrap text-sm font-medium text-primary underline-offset-2 hover:underline"
             >
               Request removal
               <ExternalLink size={14} strokeWidth={1.75} aria-hidden="true" />
@@ -195,7 +175,7 @@ export function BlacklistTable({ rows, checkedAt, history, emptyMessage, keyRequ
           ) : null,
       },
     ],
-    [history, keyRequired?.canAdd]
+    [history, canAddKey]
   )
 
   return (

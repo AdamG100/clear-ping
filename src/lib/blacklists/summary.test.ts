@@ -34,6 +34,16 @@ describe('summarizeBlacklists', () => {
     expect(summary?.notAnswering).toBe(1)
   })
 
+  it('counts the lists that need a key as not answering, never as listed', () => {
+    const waiting = (list: string): BlacklistListResult => ({ list, state: 'unanswered', why: 'Needs a Microsoft SNDS key', needsKey: true })
+    const summary = summarizeBlacklists(
+      [target('a'), target('b')],
+      { a: read({ list: 'zen', state: 'clean' }, waiting('snds-red'), waiting('snds-yellow')), b: read(waiting('snds-red')) },
+      false
+    )
+    expect(summary).toMatchObject({ checks: 2, unchecked: 0, notAnswering: 2, listed: [] })
+  })
+
   it('counts the addresses on each SNDS list while a key is set', () => {
     const readings = { a: read(listed('snds-blocked', 2), listed('snds-yellow')) }
     expect(summarizeBlacklists([target('a')], readings, true)?.snds).toEqual({ blocked: 2, red: 0, yellow: 1 })

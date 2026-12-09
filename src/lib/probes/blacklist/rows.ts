@@ -1,5 +1,5 @@
 import type { BlacklistHit, BlacklistReading } from '@/types/probe'
-import { blacklistById } from './lists'
+import { blacklistById, needsKeyWhy, type BlacklistList } from './lists'
 import { hitsOf, resultsOf } from './standing'
 
 /**
@@ -23,9 +23,14 @@ export interface BlacklistRow {
   /** How many addresses the list has. */
   listedCount: number
   why?: string
+  /** Not asked because the key it needs is not set: reads as not answering, and offers to add the key. */
+  needsKey?: true
 }
 
 const ORDER = { listed: 0, unanswered: 1, clean: 2 } as const
+
+const byState = (a: BlacklistRow, b: BlacklistRow) =>
+  ORDER[a.state] - ORDER[b.state] || a.name.localeCompare(b.name, 'en', { sensitivity: 'base' })
 
 export function blacklistRows(reading: BlacklistReading | undefined): BlacklistRow[] {
   return resultsOf(reading)
@@ -42,9 +47,33 @@ export function blacklistRows(reading: BlacklistReading | undefined): BlacklistR
         hits: result.hits ?? [],
         listedCount: hitsOf(result),
         ...(result.why ? { why: result.why } : {}),
+        ...(result.needsKey ? { needsKey: true as const } : {}),
       }
     })
-    .sort((a, b) => ORDER[a.state] - ORDER[b.state] || a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }))
+    .sort(byState)
+}
+
+/**
+ * Rows for lists that need a key which is not set and that the reading does not
+ * hold (a reading from before they were kept): not answering, like the rest.
+ */
+export function withMissingKeys(rows: BlacklistRow[], lists: BlacklistList[]): BlacklistRow[] {
+  const missing = lists.filter(list => !rows.some(row => row.id === list.id))
+  if (missing.length === 0) return rows
+  const added = missing.map((list): BlacklistRow => ({
+    id: list.id,
+    name: list.name,
+    zone: list.zone,
+    kind: list.kind,
+    ipv6: list.ipv6,
+    url: list.url,
+    state: 'unanswered',
+    hits: [],
+    listedCount: 0,
+    why: needsKeyWhy(list),
+    needsKey: true,
+  }))
+  return [...rows, ...added].sort(byState)
 }
 
 export function filterRows(rows: BlacklistRow[], filter: BlacklistFilter): BlacklistRow[] {
@@ -66,7 +95,7 @@ export function summaryOf(rows: BlacklistRow[]) {
     lists: rows.length,
     ip: rows.filter(row => row.kind === 'ip').length,
     domain: rows.filter(row => row.kind === 'domain').length,
-    snds: rows.some(row => row.id.startsWith('snds-')),
+    snds: rows.some(row => row.id.startsWith('snds-') && !row.needsKey),
     listed: rows.filter(row => row.state === 'listed').length,
   }
 }

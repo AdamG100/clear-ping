@@ -130,13 +130,22 @@ describe('the lists in a check', () => {
     expect(blacklistById('snds-yellow')!.url).toContain('/snds/')
   })
 
-  it('are left out entirely without a key: not checked, not unchecked, and the reading says so', async () => {
+  it('read as not answering without a key, and a check of only these stays not checked', async () => {
     const lists = listsFor('ip', ['snds-blocked', 'snds-red', 'snds-yellow'])
     const reading = await checkBlacklists(subject('192.0.2.1'), { lists, resolver: NO_DNS })
-    expect(reading).toMatchObject({ checked: 0, results: [], sndsKeyMissing: true, lookup: 'error' })
+    expect(reading).toMatchObject({ checked: 0, results: [
+      { list: 'snds-blocked', state: 'unanswered', why: 'Needs a Microsoft SNDS key', needsKey: true },
+      { list: 'snds-red', state: 'unanswered', why: 'Needs a Microsoft SNDS key', needsKey: true },
+      { list: 'snds-yellow', state: 'unanswered', why: 'Needs a Microsoft SNDS key', needsKey: true },
+    ], sndsKeyMissing: true, lookup: 'error' })
 
     const withDns = await checkBlacklists(subject('192.0.2.1'), { lists: listsFor('ip', ['zen', 'snds-red']), resolver: NO_DNS })
-    expect(withDns).toEqual({ checked: 1, results: [{ list: 'zen', state: 'clean' }], sndsKeyMissing: true, addresses: 1 })
+    expect(withDns).toEqual({
+      checked: 1,
+      results: [{ list: 'zen', state: 'clean' }, { list: 'snds-red', state: 'unanswered', why: 'Needs a Microsoft SNDS key', needsKey: true }],
+      sndsKeyMissing: true,
+      addresses: 1,
+    })
   })
 
   it('say nothing of a key to a domain or an IPv6 address, which they do not take', async () => {

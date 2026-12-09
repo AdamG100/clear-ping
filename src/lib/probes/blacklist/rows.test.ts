@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { BlacklistReading } from '@/types/probe'
-import { blacklistRows, countRows, filterRows, summaryOf } from './rows'
+import { blacklistById } from './lists'
+import { blacklistRows, countRows, filterRows, summaryOf, withMissingKeys } from './rows'
 
 const reading: BlacklistReading = {
   checked: 4,
@@ -32,6 +33,32 @@ describe('blacklistRows', () => {
     expect(countRows(rows)).toEqual({ all: 6, listed: 2, clean: 3, unanswered: 1 })
     expect(filterRows(rows, 'clean').map(row => row.id)).toEqual(['abuse-ro', 'snds-red', 'spamcop'])
     expect(filterRows(rows, 'all')).toHaveLength(6)
+  })
+
+  it('counts a list that needs a key as not answering, and not as Microsoft SNDS included', () => {
+    const keyed: BlacklistReading = {
+      checked: 1,
+      addresses: 1,
+      results: [
+        { list: 'zen', state: 'clean' },
+        { list: 'snds-red', state: 'unanswered', why: 'Needs a Microsoft SNDS key', needsKey: true },
+      ],
+    }
+    const own = blacklistRows(keyed)
+    expect(own.map(row => [row.id, row.state, row.needsKey])).toEqual([['snds-red', 'unanswered', true], ['zen', 'clean', undefined]])
+    expect(countRows(own)).toEqual({ all: 2, listed: 0, clean: 1, unanswered: 1 })
+    expect(summaryOf(own)).toMatchObject({ snds: false, listed: 0 })
+  })
+
+  it('adds the lists that need a key to a reading from before they were kept, once', () => {
+    const lists = ['snds-red', 'snds-yellow'].map(id => blacklistById(id)!)
+    const added = withMissingKeys(blacklistRows(reading).filter(row => row.id !== 'snds-red'), lists)
+    expect(added.filter(row => row.needsKey).map(row => [row.id, row.state, row.why])).toEqual([
+      ['snds-red', 'unanswered', 'Needs a Microsoft SNDS key'],
+      ['snds-yellow', 'unanswered', 'Needs a Microsoft SNDS key'],
+    ])
+    expect(withMissingKeys(added, lists)).toBe(added)
+    expect(countRows(added).unanswered).toBe(3)
   })
 
   it('summarises what it is of', () => {

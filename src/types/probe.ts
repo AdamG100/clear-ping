@@ -250,6 +250,8 @@ export interface BlacklistListResult {
   hitCount?: number;
   /** unanswered: why. */
   why?: string;
+  /** unanswered: the list was not asked because the key it needs is not set. */
+  needsKey?: true;
 }
 
 /** Where a monitored set of addresses and domains is listed, as of one check: a result for every list asked. */

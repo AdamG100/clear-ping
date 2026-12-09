@@ -6,7 +6,7 @@ import { Input } from '@/components/arc/input/input'
 import { PasswordField } from '@/components/arc/password-field/password-field'
 import { Select } from '@/components/arc/select/select'
 import { DEFAULT_BLACKLIST_HOURS, MAX_BLACKLIST_HOURS, MIN_BLACKLIST_HOURS } from '@/lib/probes/blacklist/cadence'
-import { BLACKLISTS, DEFAULT_BLACKLIST_IDS, isSndsList, type BlacklistKind, type BlacklistList } from '@/lib/probes/blacklist/lists'
+import { BLACKLISTS, DEFAULT_BLACKLIST_IDS, keyNeededBy, type BlacklistKind, type BlacklistList } from '@/lib/probes/blacklist/lists'
 import { DQS_KEY_HEADER, hasDqsKey } from '@/lib/probes/blacklist/settings'
 import type { ProbeConfig } from '@/types/probe'
 import { AddSndsKey } from './snds-key-button'
@@ -68,8 +68,8 @@ export function BlacklistFields({
 }) {
   const lists = BLACKLISTS.filter(list => kinds.includes(list.kind))
   const snds = useSndsSetup()
-  // Microsoft's lists cannot be asked without a key: shown, but not to be ticked.
-  const needsKey = (list: Pick<BlacklistList, 'source'>) => snds.configured === false && isSndsList(list)
+  // Lists that need a key can be ticked; they read as not answering until it is added.
+  const needsKey = (list: Pick<BlacklistList, 'source'>) => snds.configured === false && keyNeededBy(list) !== null
   const hours = [...new Set([...HOURS, draft.checkHours])].filter(hour => hour >= MIN_BLACKLIST_HOURS && hour <= MAX_BLACKLIST_HOURS).sort((a, b) => a - b)
   const toggle = (id: string, on: boolean) => onChange({ lists: on ? [...draft.lists, id] : draft.lists.filter(each => each !== id) })
 
@@ -91,30 +91,27 @@ export function BlacklistFields({
             <legend className="pb-1 text-sm font-medium">{kind === 'domain' ? 'Lists of domains to ask' : 'Lists of addresses to ask'}</legend>
             <div className="grid max-h-64 gap-x-4 gap-y-2 overflow-y-auto sm:grid-cols-2">
               {ofKind.map(list =>
-                needsKey(list) ? (
-                  <div key={list.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground">
-                    <span className="opacity-60">
-                      <Checkbox id={`${idPrefix}-list-${list.id}`} label={list.name} checked={false} disabled onCheckedChange={() => {}} />
-                    </span>
-                    <span className="text-xs">Key required</span>
-                    <AddSndsKey canAdd={snds.canAdd} newTab />
-                  </div>
-                ) : (
+                <div key={list.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <Checkbox
-                    key={list.id}
                     id={`${idPrefix}-list-${list.id}`}
                     label={list.name}
                     checked={draft.lists.includes(list.id)}
                     onCheckedChange={checked => toggle(list.id, checked === true)}
                   />
-                )
+                  {needsKey(list) && (
+                    <>
+                      <span className="text-xs text-muted-foreground">Needs a key</span>
+                      <AddSndsKey canAdd={snds.canAdd} newTab />
+                    </>
+                  )}
+                </div>
               )}
             </div>
             <div className="flex gap-2 pt-1">
-              <Button type="button" variant="secondary" size="sm" onClick={() => onChange({ lists: [...others, ...ofKind.filter(list => !needsKey(list)).map(list => list.id)] })}>
+              <Button type="button" variant="secondary" size="sm" onClick={() => onChange({ lists: [...others, ...ofKind.map(list => list.id)] })}>
                 Ask all
               </Button>
-              <Button type="button" variant="secondary" size="sm" onClick={() => onChange({ lists: [...others, ...ofKind.filter(list => list.defaultOn && !needsKey(list)).map(list => list.id)] })}>
+              <Button type="button" variant="secondary" size="sm" onClick={() => onChange({ lists: [...others, ...ofKind.filter(list => list.defaultOn).map(list => list.id)] })}>
                 Usual lists
               </Button>
             </div>

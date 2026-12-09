@@ -24,7 +24,7 @@ describe('executeBlacklistProbe', () => {
   it('is up while it is on no list, with how many were asked', async () => {
     const result = await executeBlacklistProbe('t', '192.0.2.1', {}, { resolver: resolverOf({}), now: at })
     expect(result).toMatchObject({ success: true, latency: null, packetLoss: 0 })
-    expect(resultsOf(result.details?.blacklist).every(each => each.state === 'clean')).toBe(true)
+    expect(resultsOf(result.details?.blacklist).filter(each => !each.needsKey).every(each => each.state === 'clean')).toBe(true)
     expect(result.details?.blacklist?.checked).toBeGreaterThan(10)
     expect(isNotRecorded(result)).toBe(false)
   })
@@ -47,6 +47,25 @@ describe('executeBlacklistProbe', () => {
     expect(refused.errorMessage).toMatch(/^None of the \d+ lists could be checked/)
     expect(isNotChecked(refused)).toBe(true)
     expect(isNotRecorded(refused)).toBe(true)
+  })
+
+  it('reads the lists that need a missing key as not answering, and stays up', async () => {
+    const result = await executeBlacklistProbe('t', '192.0.2.1', {}, { resolver: resolverOf({}), now: at, snds: null })
+    expect(result.success).toBe(true)
+    expect(resultsOf(result.details?.blacklist).filter(each => each.needsKey).map(each => [each.list, each.state])).toEqual([
+      ['snds-blocked', 'unanswered'],
+      ['snds-red', 'unanswered'],
+      ['snds-yellow', 'unanswered'],
+    ])
+    expect(result.details?.blacklist?.checked).toBe(resultsOf(result.details?.blacklist).length - 3)
+  })
+
+  it('is neither up nor down when only lists that need a missing key are chosen', async () => {
+    const result = await executeBlacklistProbe('t', '192.0.2.1', { lists: ['snds-red', 'snds-yellow'] }, { resolver: resolverOf({}), now: at, snds: null })
+    expect(result.success).toBe(false)
+    expect(result.errorMessage).toBe('Only Microsoft SNDS lists are chosen and no SNDS key is set: add one in Settings')
+    expect(isNotChecked(result)).toBe(true)
+    expect(isNotRecorded(result)).toBe(true)
   })
 
   it('does not call a domain listed on the lists of addresses', async () => {

@@ -5,12 +5,11 @@ import { Alert } from '@/components/arc/alert/alert'
 import SegmentedControl from '@/components/arc/segmented-control/segmented-control'
 import { blacklistItems } from '@/lib/probes/blacklist/address'
 import { DEFAULT_BLACKLIST_HOURS } from '@/lib/probes/blacklist/cadence'
-import { blacklistRows, countRows, filterRows, summaryOf, type BlacklistFilter } from '@/lib/probes/blacklist/rows'
+import { blacklistRows, countRows, filterRows, summaryOf, withMissingKeys, type BlacklistFilter } from '@/lib/probes/blacklist/rows'
 import { formatInZone } from '@/lib/time-zone'
 import { Lookups } from './domain-panel'
 import { BlacklistTable } from './blacklist-table'
-import { BLACKLISTS, isSndsList } from '@/lib/probes/blacklist/lists'
-import { AddSndsKey } from './snds-key-button'
+import { BLACKLISTS, keyNeededBy } from '@/lib/probes/blacklist/lists'
 import { useSndsSetup } from './use-snds'
 import { useBlacklistHistory } from './use-blacklist-history'
 import { Masked } from '../privacy/masked'
@@ -54,18 +53,18 @@ const EMPTY: Record<BlacklistFilter, string> = {
 export function BlacklistPanel({ targetId, host, latest, statistics, points, config, compact }: BlacklistPanelProps) {
   const reading = latest?.details?.blacklist
   const hours = config?.checkHours ?? DEFAULT_BLACKLIST_HOURS
-  const rows = useMemo(() => blacklistRows(reading), [reading])
+  const items = useMemo(() => blacklistItems(host), [host])
+  const snds = useSndsSetup()
+  // Lists that need a key read as not answering until there is one, also in a reading from before they were kept.
+  const rows = useMemo(() => {
+    const own = blacklistRows(reading)
+    if (snds.configured !== false || !items.some(item => /^\d+\.\d+\.\d+\.\d+/.test(item))) return own
+    return withMissingKeys(own, BLACKLISTS.filter(list => list.kind === 'ip' && keyNeededBy(list) !== null))
+  }, [reading, snds.configured, items])
   const counts = useMemo(() => countRows(rows), [rows])
   const summary = useMemo(() => summaryOf(rows), [rows])
   const history = useBlacklistHistory(targetId, latest?.timestamp)
   const [filter, setFilter] = useState<BlacklistFilter>('all')
-  const items = useMemo(() => blacklistItems(host), [host])
-  const snds = useSndsSetup()
-  // Microsoft's lists need a key: until there is one they are shown greyed, not left out.
-  const keyRequired = useMemo(
-    () => (snds.configured === false && items.some(item => /^\d+\.\d+\.\d+\.\d+/.test(item)) ? BLACKLISTS.filter(isSndsList) : []),
-    [snds.configured, items]
-  )
   const asked = reading !== undefined && Array.isArray(reading.results)
 
   return (
@@ -103,12 +102,6 @@ export function BlacklistPanel({ targetId, host, latest, statistics, points, con
                   {' '}· {summary.ip} IP · {summary.domain} domain
                   {summary.snds ? ' · Microsoft SNDS included' : ''}
                 </span>
-                {keyRequired.length > 0 && (
-                  <span className="text-muted-foreground">
-                    {' '}· Microsoft SNDS: key required{' '}
-                    <span className="align-middle"><AddSndsKey canAdd={snds.canAdd} variant="ghost" /></span>
-                  </span>
-                )}
               </p>
               <p className="text-sm font-medium tabular-nums" style={{ color: summary.listed > 0 ? 'var(--danger)' : 'var(--success)' }}>
                 {summary.listed > 0 ? `Listed on ${summary.listed} of ${summary.lists}` : `Clean on all ${counts.clean} that answered`}
@@ -122,7 +115,7 @@ export function BlacklistPanel({ targetId, host, latest, statistics, points, con
               options={FILTERS.map(each => ({
                 value: each.value,
                 label: each.label,
-                accessory: <span className="tabular-nums text-muted-foreground">{counts[each.value] + (each.value === 'all' ? keyRequired.length : 0)}</span>,
+                accessory: <span className="tabular-nums text-muted-foreground">{counts[each.value]}</span>,
               }))}
             />
           </div>
@@ -133,7 +126,7 @@ export function BlacklistPanel({ targetId, host, latest, statistics, points, con
               checkedAt={latest?.timestamp}
               history={history}
               emptyMessage={EMPTY[filter]}
-              keyRequired={filter === 'all' && keyRequired.length > 0 ? { lists: keyRequired, canAdd: snds.canAdd } : undefined}
+              canAddKey={snds.canAdd}
             />
           </div>
 

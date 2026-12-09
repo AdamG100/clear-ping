@@ -1,7 +1,7 @@
 import { Resolver } from 'node:dns/promises'
 import type { BlacklistHit, BlacklistListResult, BlacklistReading } from '@/types/probe'
 import { reverseAddress, type BlacklistSubject } from './address'
-import { isSndsList, meaningOf, zoneFor, type BlacklistList } from './lists'
+import { isSndsList, meaningOf, needsKeyWhy, zoneFor, type BlacklistList } from './lists'
 import { askSnds, type SndsFeeds } from './snds'
 
 /**
@@ -138,9 +138,9 @@ export async function checkBlacklists(subject: BlacklistSubject, options: Blackl
   const resolver = resolverFor(options)
   const feeds = options.snds ?? null
   const hasIpv4 = subject.ips.some(address => !address.includes(':'))
-  // Without a key the SNDS lists are neither checked nor unchecked: the page says how to add one.
+  // Without a key the SNDS lists are not asked: they read as not answering, and say a key is needed.
   const sndsKeyMissing = !feeds && hasIpv4 && options.lists.some(list => list.kind === 'ip' && isSndsList(list))
-  const lists = options.lists.filter(list => !isSndsList(list) || feeds)
+  const lists = options.lists
 
   const results = new Map<string, BlacklistListResult>()
 
@@ -173,7 +173,9 @@ export async function checkBlacklists(subject: BlacklistSubject, options: Blackl
 
   async function checkList(list: BlacklistList): Promise<void> {
     if (isSndsList(list)) {
-      if (feeds && hasIpv4) checkSndsList(list, feeds)
+      if (!hasIpv4) return
+      if (feeds) checkSndsList(list, feeds)
+      else results.set(list.id, { list: list.id, state: 'unanswered', why: needsKeyWhy(list), needsKey: true })
       return
     }
     const items = itemsFor(subject, list)
