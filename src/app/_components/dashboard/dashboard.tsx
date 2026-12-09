@@ -2184,39 +2184,13 @@ export function Dashboard() {
                 probes={monitorProbeIds.map(id => probeList.find(probe => probe.id === id) ?? { id, name: probeNameOf(id), local: false, state: 'offline' as const })}
                 readings={latest[selectedTarget.id]?.byProbe ?? {}}
                 lossLabel={vocabulary.lossTitle.toLowerCase()}
-                selected={comparingProbes ? null : shownProbe}
+                selected={switchingProbe && probeTabPressed ? (probeTabPressed === COMPARE_PROBES ? null : probeTabPressed) : comparingProbes ? null : shownProbe}
                 onSelect={view => {
                   setProbeTabPressed(view)
                   startProbeSwitch(() => { setProbeChoice({ targetId: selectedTargetId, view }); setZoom(null) })
                 }}
+                onIntent={prefetch}
               />
-            )}
-
-            {multiProbe && (
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                <ProbeSwitch
-                  probes={monitorProbeIds.map(id => probeList.find(probe => probe.id === id) ?? { id, name: probeNameOf(id), local: false, state: 'offline' as const })}
-                  value={switchingProbe && probeTabPressed ? probeTabPressed : comparingProbes ? COMPARE_PROBES : shownProbe}
-                  onChange={view => {
-                    setProbeTabPressed(view)
-                    startProbeSwitch(() => { setProbeChoice({ targetId: selectedTargetId, view }); setZoom(null) })
-                  }}
-                  onIntent={view => { if (view !== COMPARE_PROBES) prefetch(view) }}
-                />
-                <AnimatePresence mode="wait" initial={false}>
-                  <motion.p
-                    key={comparingProbes ? COMPARE_PROBES : shownProbe}
-                    className="text-xs text-muted-foreground"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1, transition: { duration: 0.18 } }}
-                    exit={{ opacity: 0, transition: { duration: 0.08 } }}
-                  >
-                    {comparingProbes
-                      ? 'Measured from every probe at once. Pick one for its full readings.'
-                      : `Readings taken from ${probeNameOf(shownProbe)} only.`}
-                  </motion.p>
-                </AnimatePresence>
-              </div>
             )}
 
             {dualStack && (

@@ -200,14 +200,16 @@ Click a monitor on the Monitors page to open it.
 
   ![A day of response times with one spike to over a second in a band along the top](screenshots/spikes.jpg)
 
-- **Probes**: a monitor measured from several probes has a **Probes** line
-  under its name that says how many there are and how many are offline. Open it
-  for a card for each probe (offline ones first) with its newest reading and,
-  for a probe agent that is offline, when it was last seen. Click a card to
-  look at that probe alone. It stays open or closed the way you left it.
-- **Which probe**: a monitor measured from several probes has a switch for
-  them, and **Compare**, where its page opens, draws every probe's line on one chart, which is how
-  you tell a problem near one probe from a problem at the monitor itself.
+- **Probes**: a monitor measured from several probes has a **Probes** card
+  under its name, and it is where you choose what the page shows. Folded, it
+  says how many probes there are, how many are online and offline, and what is
+  showing: **Compare all**, where the page opens and every probe's line is on
+  one chart (which is how you tell a problem near one probe from a problem at
+  the monitor itself), or one probe by name, with a **Compare all** button to go
+  back. Open it for a card for each probe, offline ones first, with how it is
+  connected, its newest reading and, for a probe agent that is offline, when it
+  was last seen. Click a card to see that probe's full readings. It stays open
+  or closed the way you left it.
 - **IPv4 and IPv6**: a name measured over both has a line for each
   ([IPv4 and IPv6](automatic-probing.md#ipv4-and-ipv6)).
 - **What the latest reading learned** beyond its timings: the status a web
