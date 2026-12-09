@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { Badge } from '@/components/arc/badge/badge'
 import { Accordion } from '@/components/arc/accordion/accordion'
 import { cn } from '@/lib/utils'
 import type { ProbeReading } from '@/types/probe'
@@ -76,9 +77,9 @@ export function ProbePanel({
   const summary = (
     <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
       <span>Probes</span>
-      <span className="font-normal text-muted-foreground">· {probes.length}</span>
-      <span className="font-normal text-muted-foreground">· {online} online</span>
-      {offline > 0 && <span className="font-normal text-destructive">· {offline} offline</span>}
+      <Badge size="sm">{probes.length}</Badge>
+      {online > 0 && <Badge size="sm" tone="success">{online} online</Badge>}
+      {offline > 0 && <Badge size="sm" tone="danger">{offline} offline</Badge>}
     </span>
   )
 
@@ -97,15 +98,17 @@ export function ProbePanel({
               onClick={() => onSelect(probe.id)}
               title={host}
               className={cn(
-                'flex h-full w-full min-w-0 flex-col gap-1 rounded-lg border bg-surface px-3 py-2 text-left text-xs text-muted-foreground transition-colors hover:bg-surface-muted',
-                isSelected ? 'border-primary' : 'border-border'
+                'flex h-full w-full min-w-0 flex-col gap-1 rounded-lg border px-3 py-2 text-left text-xs text-muted-foreground transition-colors',
+                isSelected
+                  ? 'border-primary bg-[var(--accent-subtle)]'
+                  : 'border-border-strong bg-[var(--surface-muted)] hover:border-primary/60 hover:bg-[var(--surface-muted)]'
               )}
             >
               <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-foreground">
                 <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', dotClass(probe))} aria-hidden />
                 <span className="truncate">{probe.name}</span>
               </span>
-              <span className={cn(state.tone === 'danger' && 'text-destructive')}>
+              <span className={cn('font-medium', state.tone === 'success' ? 'text-success' : state.tone === 'danger' ? 'text-destructive' : 'text-warning')}>
                 {probe.local ? 'Local probe' : state.label}
                 {probe.local && <span> · {state.label.toLowerCase()}</span>}
                 {!probe.local && probe.state !== 'online' && ` · ${probe.lastSeenAt ? `seen ${ago(probe.lastSeenAt, now).toLowerCase()}` : 'never seen'}`}
@@ -126,10 +129,12 @@ export function ProbePanel({
   )
 
   return (
-    <div className={className}>
+    <div className={cn('overflow-hidden rounded-xl border border-border bg-card px-4', className)}>
+      {/* The accordion draws a line above and below itself; the card's own border replaces them. */}
+      <div className="-my-px">
       {stored === null ? (
         // A line of the same height holds the place until the stored choice is known.
-        <div className="border-y border-border py-3 text-sm font-medium text-foreground">{summary}</div>
+        <div className="py-3 text-sm font-medium text-foreground">{summary}</div>
       ) : (
         <Accordion
           // Remounts once, when the stored choice arrives.
@@ -145,6 +150,7 @@ export function ProbePanel({
           items={[{ title: summary, content: cards }]}
         />
       )}
+      </div>
     </div>
   )
 }
