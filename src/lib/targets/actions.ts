@@ -3,7 +3,7 @@ import type { ProbeMeasurement, ProbeResult, Target, TargetDefinition } from '@/
 import { createTarget, getAllTargets, setResolvedAddress, storeMeasurement } from '../db/database';
 import { runProbes } from '../probe-agents/client';
 import { measurementFrom, worstOf } from '../probes/result';
-import { isNotRecorded } from '../probes/domain';
+import { isNotRecorded } from '../probes/unrecorded';
 import { getScheduler } from '../scheduler';
 import { agentIdOf, primaryProbeOf, probeOf } from './probes';
 import { recordPairRound } from './store';
@@ -74,6 +74,8 @@ export class TooSoonError extends Error {}
 
 /** A domain is looked up by a registry that is not ours: one manual lookup of it a minute is plenty. */
 export const DOMAIN_LOOKUP_GAP_MS = 60_000;
+/** The blocklists ban whoever asks too often, so a manual check of one monitor waits longer. */
+export const BLACKLIST_LOOKUP_GAP_MS = 5 * 60_000;
 const lastDomainLookup = new Map<string, number>();
 
 /** For the tests: forget the lookups made. */
@@ -85,12 +87,16 @@ export function probeNow(target: Target, probes: ProbeId[] = [primaryProbeOf(tar
   if (target.probeType === 'heartbeat') {
     return Promise.reject(new NotMeasuredError('A cron job is not measured: it is heard when the job calls its URL'));
   }
-  if (target.probeType === 'domainExpiry') {
+  if (target.probeType === 'domainExpiry' || target.probeType === 'blacklist') {
+    const gap = target.probeType === 'blacklist' ? BLACKLIST_LOOKUP_GAP_MS : DOMAIN_LOOKUP_GAP_MS;
     const now = Date.now();
     const last = lastDomainLookup.get(target.id);
     const running = [...roundsRunning.keys()].some(key => key.startsWith(`${target.id}:`));
-    if (!running && last !== undefined && now - last < DOMAIN_LOOKUP_GAP_MS) {
-      return Promise.reject(new TooSoonError(`The registration was looked up ${Math.max(1, Math.round((now - last) / 1000))} seconds ago. Wait a minute before asking again`));
+    if (!running && last !== undefined && now - last < gap) {
+      const ago = Math.max(1, Math.round((now - last) / 1000));
+      return Promise.reject(new TooSoonError(target.probeType === 'blacklist'
+        ? `The blocklists were asked ${ago} seconds ago. Wait ${Math.ceil((gap - (now - last)) / 60_000)} minutes before asking again`
+        : `The registration was looked up ${ago} seconds ago. Wait a minute before asking again`));
     }
     if (!running) lastDomainLookup.set(target.id, now);
   }

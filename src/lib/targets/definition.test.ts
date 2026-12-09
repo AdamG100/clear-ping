@@ -135,3 +135,25 @@ describe('a cron job', () => {
     expect(validateTargetDefinition({ name: 'Router', probeType: 'ping', interval: 60 }).ok).toBe(false)
   })
 })
+
+describe('validateTargetDefinition for a blacklist monitor', () => {
+  it('takes an IP address, a range or a domain, with no interval, and keeps it as a standing 6 hours', () => {
+    for (const host of ['192.0.2.1', '192.0.2.0/24', '192.0.2.1 - 192.0.2.20', 'example.net']) {
+      const checked = validateTargetDefinition({ name: 'Mail', host, probeType: 'blacklist' })
+      expect(checked).toMatchObject({ ok: true, target: { probeType: 'blacklist', interval: 21_600 } })
+    }
+  })
+
+  it('writes a range the same way whatever spaces it was typed with', () => {
+    expect(validateTargetDefinition({ name: 'Mail', host: ' 192.0.2.1 - 192.0.2.20 ', probeType: 'blacklist' })).toMatchObject({ ok: true, target: { host: '192.0.2.1-192.0.2.20' } })
+  })
+
+  it('takes the hours from its settings', () => {
+    expect(validateTargetDefinition({ name: 'Mail', host: '192.0.2.1', probeType: 'blacklist', probeConfig: { checkHours: 2 } })).toMatchObject({ ok: true, target: { interval: 7200, probeConfig: { checkHours: 2 } } })
+  })
+
+  it('says why an address is not one', () => {
+    expect(validateTargetDefinition({ name: 'Mail', host: '192.0.2.0/16', probeType: 'blacklist' })).toMatchObject({ ok: false, error: expect.stringContaining('/24') })
+    expect(validateTargetDefinition({ name: 'Mail', host: '192.0.2.0/24', probeType: 'ping', interval: 60 })).toMatchObject({ ok: false })
+  })
+})

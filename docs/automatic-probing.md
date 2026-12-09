@@ -668,6 +668,7 @@ src/lib/
 │   ├── tcp.ts         TCP connect
 │   ├── http.ts        HTTP(S), certificate expiry included
 │   ├── domain.ts      When a domain expires (domain/ asks the registry over RDAP and reads the answer)
+│   ├── blacklist.ts   Whether an address or a domain is on public blocklists (blacklist/ holds the lists and asks them over DNS)
 │   ├── ssl.ts         The certificate a server presents (ssl/ judges the certificate and starts TLS on a mail port)
 │   ├── dns.ts         DNS, with dns/ for the wire format, transports and resolvers
 │   ├── game.ts        Game servers, with game/ for each game's query

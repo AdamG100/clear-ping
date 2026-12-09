@@ -468,3 +468,24 @@ describe('validateProbeConfig for a domain', () => {
     expect(validateProbeConfig('domainExpiry', 'localhost', {})).toMatchObject({ ok: false })
   })
 })
+
+describe('validateProbeConfig for a blacklist monitor', () => {
+  it('takes an address, a range or a domain, and refuses what is not one', () => {
+    expect(validateProbeConfig('blacklist', '192.0.2.1', {})).toEqual({ ok: true, config: {} })
+    expect(validateProbeConfig('blacklist', '192.0.2.0/24', undefined)).toEqual({ ok: true, config: {} })
+    expect(validateProbeConfig('blacklist', 'example.net', {})).toEqual({ ok: true, config: {} })
+    expect(validateProbeConfig('blacklist', '192.0.2.0/22', {})).toMatchObject({ ok: false })
+    expect(validateProbeConfig('blacklist', 'localhost', {})).toMatchObject({ ok: false })
+  })
+
+  it('keeps only its own settings, and the DQS key as a header whose value is a secret', () => {
+    expect(validateProbeConfig('blacklist', '192.0.2.1', { port: 80, path: '/x', checkHours: 12, resolver: '192.0.2.53', dqsKey: 'abc123' })).toEqual({
+      ok: true,
+      config: { checkHours: 12, resolver: '192.0.2.53', headers: [{ name: 'dqs-key', value: 'abc123' }] },
+    })
+  })
+
+  it('refuses hours out of range', () => {
+    expect(validateProbeConfig('blacklist', '192.0.2.1', { checkHours: 48 })).toMatchObject({ ok: false })
+  })
+})

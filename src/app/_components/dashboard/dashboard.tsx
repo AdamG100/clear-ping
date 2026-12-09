@@ -67,6 +67,7 @@ import { DomainNotice } from '../targets/domain-notice'
 import { CronRuns } from '../targets/cron-runs'
 import { CertificatePanel } from '../targets/certificate-panel'
 import { DomainPanel } from '../targets/domain-panel'
+import { BlacklistPanel } from '../targets/blacklist-panel'
 import { agentDown, holdReason, type ProbeFromFilter } from '../targets/probed-from'
 import { TraceroutePanel } from '../targets/traceroute-panel'
 import { CopyAddress } from './copy-address'
@@ -1996,7 +1997,7 @@ export function Dashboard() {
                 </p>
                 {/* Who runs the address the readings on screen were taken against. */}
                 {/* Nothing to look up for a cron job, which has no address, or a domain's registration. */}
-                {selectedTarget.probeType !== 'heartbeat' && selectedTarget.probeType !== 'domainExpiry' && (
+                {selectedTarget.probeType !== 'heartbeat' && selectedTarget.probeType !== 'domainExpiry' && selectedTarget.probeType !== 'blacklist' && (
                 <div className="mt-1.5">
                   <NetworkLine
                     targetId={selectedTarget.id}
@@ -2015,7 +2016,7 @@ export function Dashboard() {
                 )}
               </div>
               <div className={PANE_ACTIONS}>
-                {selectedTarget.probeType !== 'domainExpiry' && (
+                {selectedTarget.probeType !== 'domainExpiry' && selectedTarget.probeType !== 'blacklist' && (
                   <TimeRangeSelector value={timeRange} onChange={handleTimeRangeChange} busy={pending} shortest={shortestRange} />
                 )}
                 {!readOnly && selectedTarget.probeType !== 'heartbeat' && (
@@ -2213,6 +2214,18 @@ export function Dashboard() {
                     )
                   })}
                 </>
+              ) : selectedTarget.probeType === 'blacklist' ? (
+                // A blocklist check has no timings or loss: where it is listed, and whether the lists are answered.
+                showSpinner ? (
+                  <ReadoutSkeleton />
+                ) : (
+                  <BlacklistPanel
+                    latest={latestReading}
+                    statistics={statistics}
+                    points={points}
+                    config={selectedTarget.probeConfig}
+                  />
+                )
               ) : selectedTarget.probeType === 'domainExpiry' ? (
                 // A registration has no timings or loss: when it runs out, and whether the lookups are answered.
                 <>
@@ -2402,7 +2415,7 @@ export function Dashboard() {
               </ViewSwap>
 
                 {/* Where the loss breakdown's "Trace the route" goes. A cron job has no address to trace, nor does a registration, and a device found by ARP is on the same network. */}
-                {selectedTarget.probeType !== 'heartbeat' && selectedTarget.probeType !== 'domainExpiry' && selectedTarget.probeType !== 'arp' && (
+                {selectedTarget.probeType !== 'heartbeat' && selectedTarget.probeType !== 'domainExpiry' && selectedTarget.probeType !== 'blacklist' && selectedTarget.probeType !== 'arp' && (
                 <div id="route" className="scroll-mt-4">
                   <ErrorBoundary label="Route">
                     <TraceroutePanel

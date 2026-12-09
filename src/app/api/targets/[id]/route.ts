@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getTargetById, updateTarget, deleteTarget, pruneEmptyGroups } from '@/lib/db/database';
+import { parseBlacklistTarget } from '@/lib/probes/blacklist/address';
 import { IP_VERSIONS, isIpVersion, isValidHost, normalizeHost } from '@/lib/probes/host';
 import { ipVersionProblem, isProbeType, PROBE_TYPES, validateProbeConfig } from '@/lib/probes/config';
 import { getScheduler } from '@/lib/scheduler';
@@ -63,13 +64,15 @@ export async function PATCH(
 
     if (body.host !== undefined) {
       const host = normalizeHost(String(body.host));
-      if (!isValidHost(host)) {
+      // A blacklist monitor's address may also be a range of addresses.
+      const range = isValidHost(host) ? null : parseBlacklistTarget(host);
+      if (!isValidHost(host) && !range?.ok) {
         return NextResponse.json(
           { error: 'Invalid host: must be a hostname or an IPv4/IPv6 address' },
           { status: 400 }
         );
       }
-      updates.host = host;
+      updates.host = range?.ok ? range.subject.text : host;
     }
 
     if (body.ipVersion !== undefined) {

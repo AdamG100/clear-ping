@@ -5,7 +5,7 @@ import type { ProbeConfig, ProbeType } from '@/types/probe'
  * about something, and mostly one probe type: a website and an API are both
  * HTTP, told apart by the `api` setting.
  */
-export const MONITOR_KINDS = ['website', 'api', 'cron', 'ssl', 'domain', 'port', 'ping', 'dns', 'arp', 'game'] as const
+export const MONITOR_KINDS = ['website', 'api', 'cron', 'ssl', 'domain', 'blacklist', 'port', 'ping', 'dns', 'arp', 'game'] as const
 
 export type MonitorKind = (typeof MONITOR_KINDS)[number]
 
@@ -68,6 +68,15 @@ export const MONITOR_KIND_INFO: Record<MonitorKind, MonitorKindInfo> = {
     formTitle: 'Add a domain expiry monitor',
     subtitle: 'The domain name is needed. ClearPing looks up its registration twice a day and tells you before it runs out.',
     probeType: 'domainExpiry',
+    probeConfig: {},
+  },
+  blacklist: {
+    id: 'blacklist',
+    title: 'Blacklist',
+    description: 'Is an IP address, a range or a domain on a spam or abuse blocklist?',
+    formTitle: 'Add a blacklist monitor',
+    subtitle: 'An IP address, an IPv4 range of up to 256 addresses or a domain name is needed. ClearPing asks public blocklists every few hours and tells you when it is listed.',
+    probeType: 'blacklist',
     probeConfig: {},
   },
   port: {

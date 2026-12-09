@@ -6,7 +6,16 @@ import type { ProbeResult } from '@/types/probe';
  * expired". Null when the reading does not say. Only a guess from the message
  * a probe gave, so the notification says "likely".
  */
+/** How a cause that is a blocklist listing begins, which a notification's headline looks for. */
+export const LISTED_CAUSE = 'it is listed on ';
+
 export function likelyCause(result: Pick<ProbeResult, 'success' | 'errorMessage' | 'details' | 'packetLoss' | 'latency'>, now: number): string | null {
+  const listed = result.details?.blacklist?.listed;
+  if (listed && listed.length > 0) {
+    const names = [...new Set(listed.map(entry => entry.name))];
+    return `${LISTED_CAUSE}${names.slice(0, 6).join(', ')}${names.length > 6 ? ` and ${names.length - 6} more` : ''}`;
+  }
+
   const expires = result.details?.certExpiresAt;
   if (expires !== undefined && expires <= now) return 'its certificate has expired';
 

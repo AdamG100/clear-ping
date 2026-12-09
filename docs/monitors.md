@@ -10,7 +10,7 @@ kind of check measures is in [Automatic probing](automatic-probing.md).
 
 **Add monitor** (top right of **Monitors** in the sidebar, or in the quick switcher) first asks what you
 want to monitor, with a card for each kind: **Website**, **API**, **Cron job**,
-**SSL certificate**, **Domain expiry**, **Port**, **Ping**, **DNS**, **ARP** and
+**SSL certificate**, **Domain expiry**, **Blacklist**, **Port**, **Ping**, **DNS**, **ARP** and
 **Game server**. Each card has the same icon in the Monitors list and the quick
 switcher. Choosing one opens the add monitor page with that kind already set and
 shown as one line with a **Change** link back to the cards, so pasting an address
@@ -23,7 +23,7 @@ sections are numbered in the order the questions come up:
    check's settings.
 2. **Name.** Optional. Left blank, it is called by its address.
 3. **Check**: Ping, ARP, TCP port, Web page (HTTP or HTTPS), DNS
-   lookup, Game server, SSL certificate, Domain expiry or Cron job, with the settings of that kind, and how often to
+   lookup, Game server, SSL certificate, Domain expiry, Blacklist or Cron job, with the settings of that kind, and how often to
    measure it (every 30 seconds up to every hour; 5 minutes unless you change
    it).
 4. **Probes**: the probes that measure it. The first one ticked is its
@@ -130,6 +130,59 @@ Give it the domain itself, such as `example.com`.
   what the name resolves to, for the servers IANA's list names and for any
   redirect they send.
 
+## Blacklist
+
+A **blacklist** monitor asks public DNS blocklists whether an address or a
+domain is listed on them, so you hear that mail from it is being refused or
+sent to spam before your users do. Give it one of:
+
+- an **IPv4 address** (`192.0.2.1`),
+- an **IPv4 range** of at most 256 addresses: a network from `/24` to `/32`
+  (`192.0.2.0/24`) or a range (`192.0.2.1 - 192.0.2.20`),
+- an **IPv6 address**, which is asked only of the lists that take them, or
+- a **domain name** (`example.net`), which is asked of the lists of domains
+  (URIBL and DBL lists) and not of the lists of addresses.
+
+How it works:
+
+- An address is asked of a list as its octets backwards in front of the list's
+  name (`192.0.2.1` at `zen.example` is `1.2.0.192.zen.example`; IPv6 is asked a
+  hex digit at a time), a domain as itself in front of it. "No such name" is
+  not listed. An answer in `127.0.0.0/8` is a listing: its codes, the list's own
+  reason (from its TXT record) and where to ask for removal are kept and shown.
+  Spamhaus's codes are explained (SBL, exploited machines, PBL and so on).
+- It is **up** while it is on none of the lists, and **down** when it is on any,
+  with the reason `Listed on 3: Spamhaus ZEN, Barracuda, SpamCop`. The usual
+  down and up [alerts](alerting.md) cover "listed" and "delisted", and the
+  message names the lists. About thirty lists of addresses and a dozen of
+  domains are known; the monitor's settings switch each one on or off. The
+  lists of whole networks (UCEPROTECT levels 2 and 3), Tor exit nodes and the
+  like are off to begin with.
+- It is checked **every 6 hours**, or every 1 to 24 hours as you set, whatever
+  the monitor's interval: blocklists ban those who ask often. There is no
+  interval to choose, and no probe either: it is asked from the dashboard, never
+  from a probe agent. Measure now asks the lists again, at most once in 5
+  minutes. A range is asked address by address, one list at a time, so a /24
+  takes a while.
+- **A list that could not be asked is not a list that has it.** A list that
+  fails, does not answer in time, refuses, or answers with something that is not
+  a listing code is shown as "could not be checked" with the reason, and is never
+  counted as listed. When no list at all could be asked, the monitor stays grey
+  with nothing recorded and alerts on nothing, as a domain that can't be looked up
+  does.
+- **Spamhaus refuses public resolvers** (it answers `127.255.255.254`), and
+  any resolver that asks too much (`127.255.255.255`). Public resolvers are
+  what most machines use, so out of the box Spamhaus often shows as "could not be
+  checked". Two ways round it, both in the monitor's settings: a **Spamhaus DQS
+  key** (free for low use; Spamhaus is then asked at its own servers, under the
+  name the key gives), or a **DNS server** of your own to ask through, which
+  must be an IP address. The key is kept as a secret: it is never shown again,
+  returned by the API, or put in an export.
+- The monitor's page lists where it is listed, with the codes, the reason and a
+  **Request removal** link to the list's own page, how many lists have it clean,
+  and, quietly, the lists that could not be checked. Under it is a strip of the
+  last 30 days of checks. It has no time range, and no route to trace.
+
 ## Cron jobs
 
 ![A cron job's page: the URL for the job to call, a crontab line, and how long runs take and how many were missed](screenshots/cron-job.jpg)
@@ -181,8 +234,9 @@ Click a monitor on the Monitors page to open it.
   7, 30 or 90 days. Drag across a chart to zoom in on part of it.
 - **Measure now** takes a reading straight away, from the probe in view (or
   from every probe while they are being compared), without waiting for the
-  interval. A cron job has no button, as it is heard and not measured, and a
-  domain is looked up at most once a minute.
+  interval. A cron job has no button, as it is heard and not measured, a
+  domain is looked up at most once a minute and a blacklist monitor's lists are
+  asked at most once in 5 minutes.
 - **The cards**: median latency, packet loss and jitter over the period, and
   how long ago the last reading was.
 - **The chart**: each reading's median as a line, with the spread of its
@@ -227,6 +281,9 @@ Some kinds show less, or something else, because the rest does not apply to them
 - **Domain expiry**: has no time range. It opens on the registration (days
   left, registrar, status), with a strip of the last 30 days of lookups under
   it. There is no route to trace.
+- **Blacklist**: has no time range. It opens on where the address or domain is
+  listed, with a count of the lists that have it clean, and a strip of the last
+  30 days of checks under it. There is no route to trace.
 - **Cron job**: the time range starts at the shortest that holds a few of its
   runs, so a job that runs daily is not shown the last hour. Under the
   cards, each run is a mark, green for a call that came in and red for a
