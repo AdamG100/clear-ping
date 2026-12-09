@@ -1,5 +1,19 @@
 @AGENTS.md
 
+## Keeping sessions light
+
+Everything read stays in the conversation and is read again on every reply,
+so read only what the task needs:
+- Search first, then read the part that matters (`offset`/`limit`), not whole
+  files; the big ones (`dashboard.tsx`, `settings-page.tsx`, `database.ts`,
+  `tools.ts`, `migrations.ts`) are thousands of lines.
+- Read only the Next.js guide in `node_modules/next/dist/docs/` that the change
+  touches, not the folder.
+- To check the UI, take one screenshot of the part that changed. Avoid
+  full-page accessibility snapshots, which can be hundreds of kilobytes each.
+- Hand searches and routine edits to a Sonnet or Haiku subagent, which reports
+  back a summary instead of filling this conversation.
+
 ## Getting work to main
 
 Commit on a short-lived branch from `main`, never on `main`. When the work is
