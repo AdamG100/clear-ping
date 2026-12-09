@@ -1,4 +1,4 @@
-import type { AddressFamily, LatestMeasurement, Target, TargetDefinition } from '@/types/probe'
+import type { AddressFamily, BlacklistReading, LatestMeasurement, Target, TargetDefinition } from '@/types/probe'
 import { currentBuild } from '../version'
 import {
   getAllTargets,
@@ -26,6 +26,8 @@ import { groupLabel, isWithinGroup, normalizeGroupPath } from '../targets/group-
 import { FAMILY_LABEL, IP_VERSIONS, isDualStack, isPrivateAddress, isTraceFamilies, TRACE_FAMILIES } from '../probes/host'
 import { ToolError, type McpPrompt, type McpServer, type McpTool } from './protocol'
 import { round } from '../probes/metrics'
+import { blacklistById } from '../probes/blacklist/lists'
+import { resultsOf } from '../probes/blacklist/standing'
 import type { Incident } from '../reports/outages'
 import { parseAddressInput, PROBE_TYPES, targetAddressLabel } from '../probes/config'
 import { ProbeAgentUnavailableError } from '../probe-agents/client'
@@ -70,6 +72,7 @@ const PROBE_NAME: Record<Target['probeType'], string> = {
   heartbeat: 'Cron job (the job calls a URL, and a missed run is down)',
   ssl: 'TLS handshake and certificate check',
   domainExpiry: 'Registry (RDAP) lookup of when the domain expires',
+  blacklist: 'DNS lookups of the address or domain on public blocklists (DNSBL, URIBL)',
 }
 
 // ─── Arguments ──────────────────────────────────────────────────────────────
@@ -259,7 +262,7 @@ function describeTarget(target: Target, name: string, probedFrom?: string | stri
     // Readings from a probe agent show the network as seen from that machine.
     ...(typeof probedFrom === 'string' ? { probedFrom: `probe agent ${probedFrom}` } : {}),
     ...(Array.isArray(probedFrom) ? { measuredFrom: probedFrom } : {}),
-    address: targetAddressLabel(target),
+    address: target.probeType === 'blacklist' ? target.host : targetAddressLabel(target),
     ...(target.resolvedAddress && target.resolvedAddress !== target.host ? { resolvesTo: target.resolvedAddress } : {}),
     probe: PROBE_NAME[target.probeType],
     ...describeRequest(target),
@@ -281,6 +284,34 @@ function describeLatest(latest: Omit<LatestMeasurement, 'byFamily'> | undefined,
     lossPercent: round(latest.packetLoss, 1),
     latencyMs: latest.latency === null ? null : round(latest.latency, 2),
     ...(latest.errorMessage ? { error: latest.errorMessage } : {}),
+    ...(latest.details?.blacklist ? { blacklist: describeBlacklist(latest.details.blacklist) } : {}),
+  }
+}
+
+/** Where a blacklist monitor is listed, for an assistant: the codes and reasons the lists gave, and where to ask for removal. */
+function describeBlacklist(reading: BlacklistReading) {
+  const results = resultsOf(reading)
+  const unanswered = results.filter(each => each.state === 'unanswered')
+  return {
+    listsChecked: reading.checked,
+    addressesChecked: reading.addresses,
+    listedOn: results
+      .filter(each => each.state === 'listed')
+      .map(each => {
+        const list = blacklistById(each.list)
+        return {
+          list: list?.name ?? each.list,
+          ...(each.hitCount ? { listedAddressCount: each.hitCount } : {}),
+          addresses: (each.hits ?? []).map(hit => ({
+            address: hit.address,
+            codes: hit.codes,
+            ...(hit.meaning ? { meaning: hit.meaning } : {}),
+            ...(hit.reason ? { reason: hit.reason } : {}),
+          })),
+          ...(list ? { requestRemovalAt: list.url } : {}),
+        }
+      }),
+    ...(unanswered.length > 0 ? { couldNotBeChecked: unanswered.map(each => `${blacklistById(each.list)?.name ?? each.list}: ${each.why}`) } : {}),
   }
 }
 
@@ -763,7 +794,7 @@ const TARGET_PROPERTIES = {
     type: 'string',
     enum: PROBE_TYPES,
     description:
-      'How to check it: "ping" (ICMP), "arp" (a device on the same network as the probe answers ARP, even if it ignores ping; IPv4 and Linux only, so usually from a probe agent on that network), "tcp" (a port accepts connections), "game" (a game server answers its query), "http" (a page loads), "dns" (a lookup answers), "ssl" (the certificate the server presents is valid, and how long it has left), "domainExpiry" (the address is a domain name; the registry says it is registered and until when, looked up from here twice a day) or "heartbeat" (a cron job that has to call a URL of its own, which its owner finds on the monitor page in the dashboard; a run that does not come is down. It has no address and is never probed from anywhere). Left out, it is taken from the address: a URL is http, udp://host:port is game, host:port is tcp, anything else ping.',
+      'How to check it: "ping" (ICMP), "arp" (a device on the same network as the probe answers ARP, even if it ignores ping; IPv4 and Linux only, so usually from a probe agent on that network), "tcp" (a port accepts connections), "game" (a game server answers its query), "http" (a page loads), "dns" (a lookup answers), "ssl" (the certificate the server presents is valid, and how long it has left), "domainExpiry" (the address is a domain name; the registry says it is registered and until when, looked up from here twice a day), "blacklist" (the address is a list of IP addresses, IPv4 ranges such as 192.0.2.0/24 and domain names, up to 256 addresses in all, separated by commas, such as \"192.0.2.10, 198.51.100.0/28, example.net\"; public DNS blocklists are asked whether it is listed, every 6 hours unless settings.checkHours says 1 to 24, from here), or "heartbeat" (a cron job that has to call a URL of its own, which its owner finds on the monitor page in the dashboard; a run that does not come is down. It has no address and is never probed from anywhere). Left out, it is taken from the address: a URL is http, udp://host:port is game, host:port is tcp, anything else ping.',
   },
   group: { type: 'string', description: 'The group to put it in, as a path: "Home/Network". Made if it is not there. An empty string for no group.' },
   interval_seconds: { type: 'number', description: 'How often to probe it, from 10 to 86400 seconds. 300 unless said.' },
@@ -786,6 +817,7 @@ const TARGET_PROPERTIES = {
     type: 'object',
     description:
       'What only that probe has. ping: packets (echo requests per probe, 5 to 100, default 20; loss is read in steps of 100/packets percent). arp: packets (ARP requests per probe, the same). tcp: port (required unless it is in the address). ' +
+      'blacklist: checkHours (how often the lists are asked, 1 to 24 hours; 6 unless said, whatever interval_seconds is), lists (the ids of the lists to ask, instead of the usual ones), resolver (the IP address of a DNS server to ask through: Spamhaus refuses public resolvers), headers (a list holding { name: "dqs-key", value } for a Spamhaus DQS key, which is a secret, never shown again). ' +
       'game: port (required unless it is in the address; for a Steam game, its query port), gameQuery ("source" for Steam games such as CS2, Rust, ARK and Valheim, the default; "minecraft" for Minecraft Java; "bedrock" for Minecraft Bedrock; "quake" for FiveM, RedM and Quake 3; "unreachable" for games that answer no query, such as Call of Duty, Valorant and League of Legends: it times the "port unreachable" the server sends for closed ports, needs ClearPing on Linux, and cannot measure a server whose firewall drops such packets, as on Google Cloud). http: scheme ("http" or "https"), port, path, expectedStatus, keyword (text the page must contain). An API check also takes api (true), method (GET, POST, PUT, PATCH, DELETE or HEAD), headers (a list of { name, value }: a value is a secret, kept where it is never shown again, and a header sent without one keeps the value it had), body and bodyType (for a method that has one), and jsonChecks (a list of { path: "data.items[0].status", operator: "equals" | "notEquals" | "contains" | "exists" | "lessThan" | "greaterThan", value }, all of which have to hold). ' +
       'ssl: port (443 unless said), starttls ("smtp", "imap" or "pop3" for a mail port that starts TLS after a plain greeting; left out for a port that is TLS from the start). ' +
       'heartbeat: period (seconds between runs, 60 to 2678400, 3600 unless said) and grace (seconds it may be late, 0 to 604800, 300 unless said). ' +

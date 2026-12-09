@@ -1,0 +1,193 @@
+'use client'
+
+import { useMemo } from 'react'
+import { ExternalLink } from 'lucide-react'
+import { Badge } from '@/components/arc/badge/badge'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/arc/popover/popover'
+import { SortableDataTable, type DataColumn } from '@/components/arc/sortable-data-table/sortable-data-table'
+import type { BlacklistHistory } from '@/lib/probes/blacklist/history'
+import type { BlacklistRow } from '@/lib/probes/blacklist/rows'
+import { LastCheck } from '../monitors/last-check'
+import { Masked } from '../privacy/masked'
+import { BlacklistWeek } from './blacklist-week'
+import { AddSndsKey } from './snds-key-button'
+
+/**
+ * The lists a check asked, one row each: what the list is, how it answered,
+ * when, the last week of that, and where to ask for removal. Columns sort by
+ * their header; a listed row's status opens a panel with the addresses, codes
+ * and the list's own reason.
+ */
+
+/** How many addresses a status panel lists before saying how many more there are. */
+const SHOWN_HITS = 5
+
+/** Listed first, then not answering (lists that need a key included), then clean. */
+const RANK = { listed: 0, unanswered: 1, clean: 2 } as const
+
+const TYPE_LABEL = (row: BlacklistRow) => (row.kind === 'domain' ? 'Domain' : row.ipv6 ? 'IPv4 + IPv6' : 'IPv4')
+const dot = <span className="size-1.5 rounded-full bg-current" />
+
+type Item = {
+  id: string
+  name: string
+  zone: string
+  type: string
+  /** What the Status column sorts by: the rank, then the name. */
+  status: string
+  checked: number | null
+  week: number | null
+  delisting: string
+  row: BlacklistRow
+}
+
+interface BlacklistTableProps {
+  rows: BlacklistRow[]
+  checkedAt: Date | number | undefined
+  history: BlacklistHistory | null
+  emptyMessage: string
+  /** Whether this person may add the key that lists needing one are asked with. */
+  canAddKey?: boolean
+}
+
+function StatusCell({ row, canAddKey }: { row: BlacklistRow; canAddKey: boolean }) {
+  if (row.state === 'clean') return <Badge size="sm" tone="success" icon={dot}>Clean</Badge>
+  const listed = row.state === 'listed'
+  const badge = listed ? (
+    <Badge size="sm" tone="danger" icon={dot}>Listed on {row.listedCount}</Badge>
+  ) : (
+    <Badge size="sm" tone="warning" icon={dot}>Not answering</Badge>
+  )
+  if (!listed && !row.why) return badge
+  const more = row.listedCount - Math.min(row.hits.length, SHOWN_HITS)
+  return (
+    <Popover>
+      <PopoverTrigger
+        className="inline-flex cursor-pointer rounded-full outline-none focus-visible:ring-2 focus-visible:ring-(--focus-color)"
+        aria-label={`${listed ? `What ${row.name} has` : `Why ${row.name} is not answering`}`}
+      >
+        {badge}
+      </PopoverTrigger>
+      <PopoverContent className="w-[min(26rem,calc(100vw-2rem))] text-sm text-foreground">
+        {listed ? (
+          <>
+            <ul className="divide-y divide-border" aria-label={`What ${row.name} has`}>
+              {row.hits.slice(0, SHOWN_HITS).map((hit, index) => (
+                <li key={`${hit.address}-${index}`} className="space-y-1 py-2 first:pt-0 last:pb-0">
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-mono text-xs"><Masked value={hit.address} /></span>
+                    {hit.codes.map(code => <Badge key={code} size="sm" tone="danger">{code}</Badge>)}
+                  </span>
+                  {hit.meaning && hit.meaning.length > 0 && <span className="block">{hit.meaning.join('. ')}</span>}
+                  {hit.reason && <span className="block break-words text-muted-foreground">{hit.reason}</span>}
+                </li>
+              ))}
+            </ul>
+            {more > 0 && <p className="mt-2 text-xs text-muted-foreground">+{more} more</p>}
+          </>
+        ) : row.needsKey ? (
+          <div className="space-y-2">
+            {canAddKey && <p className="text-muted-foreground">{row.why}</p>}
+            <AddSndsKey canAdd={canAddKey} variant="secondary" />
+          </div>
+        ) : (
+          <p className="text-muted-foreground">{row.why}</p>
+        )}
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+export function BlacklistTable({ rows, checkedAt, history, emptyMessage, canAddKey = false }: BlacklistTableProps) {
+  const checked = checkedAt === undefined ? null : new Date(checkedAt).getTime()
+  const items = useMemo<Item[]>(() => {
+    return rows.map((row): Item => {
+      const days = history ? (history.lists[row.id] ?? []) : null
+      return {
+        id: row.id,
+        name: row.name,
+        zone: row.zone,
+        type: TYPE_LABEL(row),
+        status: `${RANK[row.state]} ${row.name}`,
+        checked,
+        week: days ? days.reduce((sum, count) => sum + count, 0) : null,
+        delisting: row.url,
+        row,
+      }
+    })
+  }, [rows, history, checked])
+
+  const columns = useMemo<DataColumn<Item>[]>(
+    () => [
+      {
+        key: 'name',
+        label: 'Blacklist',
+        render: (_, item) => (
+          <>
+            <span className="block font-medium">{item.name}</span>
+            <span className="block font-mono text-xs text-muted-foreground">{item.row.zone.startsWith('snds:') ? 'Microsoft SNDS' : item.zone}</span>
+          </>
+        ),
+      },
+      {
+        key: 'type',
+        label: 'Type',
+        render: (_, item) => <Badge size="sm" tone={item.type === 'Domain' ? 'info' : 'neutral'}>{item.type}</Badge>,
+      },
+      {
+        key: 'status',
+        label: 'Status',
+        render: (_, item) => <StatusCell row={item.row} canAddKey={canAddKey} />,
+      },
+      {
+        key: 'checked',
+        label: 'Last test',
+        render: (_, item) => (item.row.needsKey ? <span className="text-xs text-muted-foreground">-</span> : <span className="whitespace-nowrap text-xs text-muted-foreground"><LastCheck at={item.checked ?? undefined} /></span>),
+      },
+      {
+        key: 'week',
+        label: 'Listings 7 days',
+        render: (_, item) =>
+          history && !item.row.needsKey ? (
+            <BlacklistWeek days={history.lists[item.row.id] ?? Array(history.days).fill(0)} name={item.name} />
+          ) : (
+            <span className="text-xs text-muted-foreground">-</span>
+          ),
+      },
+      {
+        key: 'delisting',
+        label: 'Delisting',
+        sortable: false,
+        render: (_, item) =>
+          item.row.needsKey ? (
+            <AddSndsKey canAdd={canAddKey} variant="ghost" />
+          ) : item.delisting ? (
+            <a
+              href={item.delisting}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="inline-flex items-center gap-1 whitespace-nowrap text-sm font-medium text-primary underline-offset-2 hover:underline"
+            >
+              Request removal
+              <ExternalLink size={14} strokeWidth={1.75} aria-hidden="true" />
+              <span className="sr-only"> from {item.name} (opens in a new tab)</span>
+            </a>
+          ) : null,
+      },
+    ],
+    [history, canAddKey]
+  )
+
+  return (
+    <SortableDataTable
+      rows={items}
+      columns={columns}
+      rowKey="id"
+      caption="Blacklists asked"
+      emptyMessage={emptyMessage}
+      defaultSort={{ key: 'status', direction: 'asc' }}
+      itemName={{ one: 'list', other: 'lists' }}
+      selectable={false}
+    />
+  )
+}

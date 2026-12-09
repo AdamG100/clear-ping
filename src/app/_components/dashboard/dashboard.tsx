@@ -1,5 +1,6 @@
 'use client'
 
+import { CornerDownRight, Link2 } from 'lucide-react'
 import { startTransition, useState, useMemo, useCallback, useEffect, useRef, useSyncExternalStore, useTransition } from 'react'
 import type {
   AddressFamily,
@@ -19,13 +20,16 @@ import type {
 import { DEFAULT_LOCAL_PROBE_NAME, LOCAL_PROBE } from '@/types/probe-agent'
 import type { ResolverProbeChange } from '@/lib/targets/resolver-probes'
 import { probeIdsOf } from '@/lib/targets/probes'
-import { kindOfProbe } from '@/lib/targets/kinds'
+import { applyArrangement, type Arrangement } from '@/lib/targets/tree-move'
+import { isBlacklistMonitor, kindOfProbe } from '@/lib/targets/kinds'
+import { listsListing } from '@/lib/probes/blacklist/standing'
 import { rangeFor } from '@/lib/targets/cadence'
 import { keepUnchanged } from '@/lib/keep-unchanged'
 import { probeSummaries } from '../targets/probe-checklist'
 import { COMPARE_PROBES, ProbeSwitch } from '../targets/probe-switch'
 import { ViewSwap } from './view-swap'
 import { NetworkLine, ProbeChips } from '../targets/monitor-network'
+import { ProbePanel } from '../targets/probe-panel'
 import type { ProbeAgentOutage, ProbeAgentSummary, ProbeId } from '@/types/probe-agent'
 import { TIME_RANGE_CONFIG } from '@/types/probe'
 import { Sidebar, SIDEBAR_FOLD_MS, SIDEBAR_FOLD_PX, type SidebarPage } from '../sidebar/sidebar'
@@ -60,6 +64,7 @@ import type { MonitorPreset } from '../targets/target-page'
 import { SetupAdvice } from './setup-advice'
 import { useDashboardPage } from './use-dashboard-page'
 import { useSignedIn } from './use-signed-in'
+import { onOpenSndsSettings } from '../targets/use-snds'
 import { ADMIN_ONLY_SETTINGS, DEFAULT_SETTINGS_SECTION, isSettingsSection, pathOf, SETTINGS_SECTION_LABELS, SETTINGS_SECTIONS, type DashboardPage } from '@/lib/dashboard-pages'
 import { ProbeDetailsPanel } from '../targets/probe-details'
 import { CronJobPanel } from '../targets/cron-job-panel'
@@ -67,12 +72,13 @@ import { DomainNotice } from '../targets/domain-notice'
 import { CronRuns } from '../targets/cron-runs'
 import { CertificatePanel } from '../targets/certificate-panel'
 import { DomainPanel } from '../targets/domain-panel'
+import { BlacklistPanel } from '../targets/blacklist-panel'
 import { agentDown, holdReason, type ProbeFromFilter } from '../targets/probed-from'
 import { TraceroutePanel } from '../targets/traceroute-panel'
 import { CopyAddress } from './copy-address'
 import { ComparePanel } from '../charts/compare-panel'
 import { OverviewPage } from '../overview/overview-page'
-import { AddTargetPage, AlertsView, EditTargetPage, GamePingPage, PatchNotesPage, PrefixPage, RoutingPage, SettingsPage, usePreloadPages } from './lazy-pages'
+import { AddTargetPage, AlertsView, BlacklistsPage, EditTargetPage, GamePingPage, PatchNotesPage, PrefixPage, RoutingPage, SettingsPage, usePreloadPages } from './lazy-pages'
 import { useRoutingStatus } from '../routing/use-bgp'
 import { FamilySection } from './family-section'
 import { formatWindowEdge } from '../charts/chart-brush'
@@ -84,6 +90,7 @@ import SegmentedControl from '@/components/arc/segmented-control/segmented-contr
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { formatInZone } from '@/lib/time-zone'
 import { Masked } from '../privacy/masked'
+import { useMask } from '../privacy/use-privacy'
 import { PageCrumbs } from '../navigation/page-crumbs'
 import { QuickSwitcher } from '../navigation/quick-switcher'
 import { ShortcutsDialog } from '../navigation/shortcuts-dialog'
@@ -338,6 +345,36 @@ function useTargets(reportError: (title: string, error?: unknown) => void) {
     }
   }, [reportError])
 
+  /**
+   * Save one drop on the Monitors or Blacklists page: a monitor or a group
+   * moved, and the new order of where it landed, in one request. Shown at once
+   * and put back, with what the server said, if it is refused.
+   */
+  const arrange = useCallback(async (arrangement: Arrangement): Promise<boolean> => {
+    const before = { targets, groups, groupOrders }
+    const after = applyArrangement(before, arrangement)
+    setTargets(after.targets)
+    setGroups(after.groups)
+    setGroupOrders(after.groupOrders)
+    try {
+      const response = await fetch('/api/groups/arrange', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(arrangement),
+      })
+      if (response.ok) return true
+      const { error } = await response.json().catch(() => ({ error: `Server responded ${response.status}` }))
+      reportError('Could not move it', error)
+    } catch (error) {
+      reportError('Could not move it', error)
+    }
+    setTargets(before.targets)
+    setGroups(before.groups)
+    setGroupOrders(before.groupOrders)
+    await loadTargets()
+    return false
+  }, [targets, groups, groupOrders, loadTargets, reportError])
+
   /** Make a change to the groups themselves; true if it was made. */
   const changeGroups = useCallback(async (method: 'POST' | 'PUT' | 'DELETE', body: object, failure: string): Promise<boolean> => {
     try {
@@ -413,7 +450,7 @@ function useTargets(reportError: (title: string, error?: unknown) => void) {
     return false
   }, [loadTargets, reportError])
 
-  return { targets, latest, series, groups, groupOrders, probeAgents, localProbeName, createGroup, deleteGroup, setGroupProbe, setGroupResolvers, addTarget, importTargets, updateTarget, deleteTargets, reorderGroups, reorderTargets, moveGroup, isLoaded, reloadTargets: loadTargets }
+  return { targets, latest, series, groups, groupOrders, probeAgents, localProbeName, createGroup, deleteGroup, setGroupProbe, setGroupResolvers, addTarget, importTargets, updateTarget, deleteTargets, reorderGroups, reorderTargets, arrange, moveGroup, isLoaded, reloadTargets: loadTargets }
 }
 
 function useAlerts(reportError: (title: string, error?: unknown) => void) {
@@ -729,7 +766,7 @@ const MONITOR_ADDED = 'monitor-added'
 
 export function Dashboard() {
   const { notify, reportError, dismiss } = useToast()
-  const { targets, latest, series, groups, groupOrders, probeAgents, localProbeName, createGroup, deleteGroup, setGroupProbe, setGroupResolvers, addTarget, importTargets, updateTarget, deleteTargets, reorderGroups, reorderTargets, moveGroup, isLoaded, reloadTargets } = useTargets(reportError)
+  const { targets, latest, series, groups, groupOrders, probeAgents, localProbeName, createGroup, deleteGroup, setGroupProbe, setGroupResolvers, addTarget, importTargets, updateTarget, deleteTargets, reorderGroups, reorderTargets, arrange, moveGroup, isLoaded, reloadTargets } = useTargets(reportError)
   // The other pages are fetched once this one has what it shows.
   usePreloadPages(isLoaded)
   // The sidebar's "probed from" filter: every target, this server's, or one probe agent's.
@@ -745,6 +782,7 @@ export function Dashboard() {
   const addressedMonitor = addressed && 'monitor' in addressed ? addressed.monitor : null
   const addressedGroup = addressed && 'group' in addressed ? addressed.group : null
   // The list of alerts, or the form for one in its place.
+  const showingBlacklists = page?.kind === 'blacklists'
   const showingAlerts = page?.kind === 'alerts' || page?.kind === 'alert-new' || page?.kind === 'alert-edit'
   const alertEditor = page?.kind === 'alert-new' ? 'new' : page?.kind === 'alert-edit' ? page.id : null
   const targetPage = page?.kind === 'target-new' || page?.kind === 'target-edit' ? page : null
@@ -876,6 +914,7 @@ export function Dashboard() {
   }, [goTo, hideSidebar])
   const openOverview = useCallback(() => openPage({ kind: 'overview' }), [openPage])
   const openAlerts = useCallback(() => openPage({ kind: 'alerts' }), [openPage])
+  const openBlacklists = useCallback(() => openPage({ kind: 'blacklists' }), [openPage])
   const openMonitors = useCallback(() => openPage({ kind: 'monitors' }), [openPage])
   const openRouting = useCallback(() => openPage({ kind: 'routing' }), [openPage])
   const openRoutingSettings = useCallback(() => openPage({ kind: 'settings', section: 'routing' }), [openPage])
@@ -902,7 +941,9 @@ export function Dashboard() {
   const closeAlertEditor = useCallback(() => goTo({ kind: 'alerts' }, 'replace'), [goTo])
 
   // Adding and editing a target are pages of their own (see target-page.tsx).
-  const savedLayout = useMemo(() => buildSidebarLayout(targets, groupOrders, groups), [targets, groupOrders, groups])
+  // Blacklist checks have a section of their own: the Monitors page, its groups and the charts are left to the rest.
+  const monitorTargets = useMemo(() => targets.filter(target => !isBlacklistMonitor(target)), [targets])
+  const savedLayout = useMemo(() => buildSidebarLayout(monitorTargets, groupOrders, groups), [monitorTargets, groupOrders, groups])
   // Every group a target could be put in, including ones that hold only other
   // groups, in the order the sidebar lists them.
   const availableGroups = useMemo(() => groupsInOrder(savedLayout).filter(group => group !== UNGROUPED), [savedLayout])
@@ -911,10 +952,12 @@ export function Dashboard() {
     [openPage]
   )
   const openEditTarget = useCallback((id: string) => openPage({ kind: 'target-edit', id }), [openPage])
+  // Straight to the form for a blacklist check: the kinds are not offered for it.
+  const openAddBlacklist = useCallback(() => openPage({ kind: 'target-new', monitorKind: 'blacklist' }), [openPage])
   // In place of the form, so going back afterwards does not open it again.
   const closeTargetPage = useCallback(
-    () => goToPath(formOpenedFrom.current ?? '/monitors', 'replace'),
-    [goToPath]
+    () => goToPath(formOpenedFrom.current ?? (targetPage?.kind === 'target-new' && targetPage.monitorKind === 'blacklist' ? '/blacklists' : '/monitors'), 'replace'),
+    [goToPath, targetPage]
   )
 
   // A copy goes directly under what it was copied from, as long as it was left
@@ -962,6 +1005,9 @@ export function Dashboard() {
     [openPage]
   )
 
+  // "Add key" beside Microsoft's blacklists, wherever it is shown.
+  useEffect(() => onOpenSndsSettings(() => openSettings('blacklists')), [openSettings])
+
   // A group on screen keeps being on screen under its new name.
   const handleMoveGroup = useCallback(async (from: string, to: string) => {
     if (!(await moveGroup(from, to))) return
@@ -972,6 +1018,19 @@ export function Dashboard() {
       if (typeof window !== 'undefined') sessionStorage.setItem('selectedGroup', moved)
     }
   }, [moveGroup, selectedGroup, addressedGroup, goToSelection])
+
+  // A group dragged somewhere else is the same group on screen under its new path.
+  const handleArrange = useCallback(async (arrangement: Arrangement) => {
+    const saved = await arrange(arrangement)
+    const move = arrangement.groupMove
+    if (saved && move && selectedGroup && isWithinGroup(selectedGroup, move.from)) {
+      const moved = rebaseGroupPath(selectedGroup, move.from, move.to)
+      setSelectedGroupState(moved)
+      if (addressedGroup) goToSelection({ group: moved }, 'replace')
+      if (typeof window !== 'undefined') sessionStorage.setItem('selectedGroup', moved)
+    }
+    return saved
+  }, [arrange, selectedGroup, addressedGroup, goToSelection])
 
   // Let go of a remembered target that has since been deleted, once the list
   // has arrived to say so. Nothing selected is the overview.
@@ -1017,6 +1076,7 @@ export function Dashboard() {
   // An HTTP target is one of two protocols, and which one matters: only HTTPS
   // has a certificate to watch.
   const usesHttps = selectedTarget?.probeType === 'http' && (selectedTarget.probeConfig?.scheme ?? 'https') === 'https'
+  const mask = useMask()
   const methodLabel = selectedTarget?.probeType === 'http' ? (usesHttps ? 'HTTPS' : 'HTTP') : vocabulary.method
   // A DNS target asking more than one resolver: besides the chart of all its
   // queries together, each resolver gets a line of its own to be compared by.
@@ -1049,12 +1109,12 @@ export function Dashboard() {
   // remembered group no longer exists).
   const groupTargets = useMemo(() => {
     if (!selectedGroup) return null
-    const ids = targetsWithin(buildSidebarLayout(targets, groupOrders), selectedGroup)
+    const ids = targetsWithin(buildSidebarLayout(monitorTargets, groupOrders), selectedGroup)
     if (ids.length === 0) return null
 
-    const byId = new Map(targets.map(target => [target.id, target]))
+    const byId = new Map(monitorTargets.map(target => [target.id, target]))
     return ids.map(id => byId.get(id)).filter((target): target is Target => !!target)
-  }, [selectedGroup, targets, groupOrders])
+  }, [selectedGroup, monitorTargets, groupOrders])
 
   // Every probe any monitor in the group is measured from, the local probe first,
   // and which of them the group's chart shows: all of them on one chart unless
@@ -1150,6 +1210,33 @@ export function Dashboard() {
       setProbing(false)
     }
   }, [selectedTargetId, probing, comparingProbes, multiProbe, shownProbe, reload, reloadTargets, notify, reportError, vocabulary])
+
+  // Check now, from a row of the Blacklists page. The server already holds back a check asked for again too soon.
+  const [checkingBlacklists, setCheckingBlacklists] = useState<ReadonlySet<string>>(new Set())
+  const checkBlacklistNow = useCallback(
+    async (id: string) => {
+      setCheckingBlacklists(held => new Set(held).add(id))
+      try {
+        const response = await fetch(`/api/targets/${id}/probe`, { method: 'POST' })
+        if (!response.ok) {
+          const { error } = await response.json().catch(() => ({ error: `Server responded ${response.status}` }))
+          reportError('Check failed', error)
+          return
+        }
+        notify({ tone: 'success', title: 'Blacklists checked' })
+        await reloadTargets()
+      } catch (error) {
+        reportError('Check failed', error)
+      } finally {
+        setCheckingBlacklists(held => {
+          const next = new Set(held)
+          next.delete(id)
+          return next
+        })
+      }
+    },
+    [reloadTargets, notify, reportError]
+  )
 
   // Pausing stops the scheduler probing a target without deleting its history.
   // The 'paused' status existed in the type from the start but nothing could
@@ -1280,7 +1367,7 @@ export function Dashboard() {
   }, [groupTargets])
 
   const deletingIds = deleteJob?.ids
-  const transformedTargets = useMemo(() => {
+  const allTransformedTargets = useMemo(() => {
     const agentsById = new Map(probeAgents.map(agent => [agent.id, agent]))
     const names = new Map(probeSummaries(probeAgents, localProbeName).map(probe => [probe.id, probe.name]))
     return targets.map(t => {
@@ -1327,6 +1414,14 @@ export function Dashboard() {
       }
     })
   }, [targets, latest, probeAgents, localProbeName, deletingIds])
+  // Alerts, the switcher and the like see every monitor; the rest of the dashboard, the ones that are about uptime.
+  const transformedTargets = useMemo(() => allTransformedTargets.filter(target => !isBlacklistMonitor(target)), [allTransformedTargets])
+  const blacklistTargets = useMemo(() => allTransformedTargets.filter(isBlacklistMonitor), [allTransformedTargets])
+  // Checks that are listed somewhere, for the sidebar's count.
+  const listedBlacklists = useMemo(
+    () => blacklistTargets.filter(target => target.status !== 'paused' && (latest[target.id]?.details?.blacklist ? listsListing(latest[target.id].details!.blacklist!) > 0 : false)).length,
+    [blacklistTargets, latest]
+  )
 
   // Monitors that are down or losing packets, for the sidebar's count.
   const failingMonitors = useMemo(() => countFailing(transformedTargets), [transformedTargets])
@@ -1365,10 +1460,17 @@ export function Dashboard() {
 
   // The page the sidebar marks as open. A monitor, a group and the forms for
   // adding and changing one are all part of Monitors.
+  // A blacklist check, its page, and the form for adding or changing one are all part of Blacklists.
+  const onABlacklist =
+    (!page && !groupTargets && !!selectedTarget && isBlacklistMonitor(selectedTarget)) ||
+    (page?.kind === 'target-new' && page.monitorKind === 'blacklist') ||
+    (page?.kind === 'target-edit' && targets.some(target => target.id === page.id && isBlacklistMonitor(target)))
   const sidebarPage: SidebarPage = showingOverview
     ? 'overview'
     : showingAlerts
       ? 'alerts'
+      : showingBlacklists || onABlacklist
+      ? 'blacklists'
       : showingRouting
         ? 'routing'
         : gamePing
@@ -1407,11 +1509,12 @@ export function Dashboard() {
         {
           page,
           group: !page && groupTargets ? selectedGroup : null,
-          monitor: !page && !groupTargets && selectedTarget ? { id: selectedTarget.id, name: selectedTarget.name, group: selectedTarget.group } : null,
+          monitor: !page && !groupTargets && selectedTarget ? { id: selectedTarget.id, name: selectedTarget.name, group: selectedTarget.group, blacklist: isBlacklistMonitor(selectedTarget) } : null,
         },
         {
           settingsSection: section => SETTINGS_SECTION_LABELS[section],
           monitor: id => targets.find(target => target.id === id)?.name,
+          isBlacklist: id => targets.some(target => target.id === id && isBlacklistMonitor(target)),
           alert: id => alerts.find(alert => alert.id === id)?.name,
           prefix: id => routingPrefixes.find(each => each.id === id)?.prefix,
           game: id => (id === gamePing?.game ? gameName : undefined),
@@ -1484,6 +1587,7 @@ export function Dashboard() {
           ? { off: canTurnOnRouting ? 'Routing is off. Turn it on in Settings' : 'Routing is off. An admin can turn it on in Settings', disabled: !canTurnOnRouting }
           : {}),
       },
+      { key: 'page:blacklists', kind: 'page', label: 'Blacklists', detail: 'Is an address or a domain on a spam blocklist?', keywords: ['spam', 'blocklist', 'dnsbl', 'reputation', 'mail'] },
       { key: 'page:game-ping', kind: 'page', label: 'Game Server Ping', detail: 'A game\'s regions, pinged from every probe' },
       { key: 'page:settings/access', kind: 'page', label: 'Settings', detail: 'Access, sign-in, probes and more' },
       ...SETTINGS_SECTIONS.filter(section => section !== DEFAULT_SETTINGS_SECTION && (!signedIn || signedIn.role === 'admin' || (!ADMIN_ONLY_SETTINGS.has(section) && section !== 'sso'))).map(
@@ -1492,7 +1596,7 @@ export function Dashboard() {
       { key: 'page:patch-notes', kind: 'page', label: 'Patch notes', detail: 'What changed in each version', keywords: ['changelog', 'release'] },
       { key: 'page:docs', kind: 'page', label: 'Documentation', detail: 'The guides, which are part of ClearPing', keywords: ['help', 'guides', 'docs', 'manual'] },
     ]
-    for (const target of transformedTargets) {
+    for (const target of allTransformedTargets) {
       items.push({
         key: `monitor:${target.id}`,
         kind: 'monitor',
@@ -1519,7 +1623,7 @@ export function Dashboard() {
       { key: 'action:shortcuts', kind: 'action', label: 'Keyboard shortcuts', keywords: ['keys', 'help'] }
     )
     return items
-  }, [transformedTargets, savedLayout, routing.enabled, canTurnOnRouting, signedIn, readOnly, theme, sidebarCollapsed])
+  }, [allTransformedTargets, savedLayout, routing.enabled, canTurnOnRouting, signedIn, readOnly, theme, sidebarCollapsed])
 
   const chooseFromSwitcher = useCallback(
     (item: SwitcherItem) => {
@@ -1539,6 +1643,7 @@ export function Dashboard() {
           overview: { kind: 'overview' },
           monitors: { kind: 'monitors' },
           alerts: { kind: 'alerts' },
+          blacklists: { kind: 'blacklists' },
           'game-ping': { kind: 'game-ping' },
           'patch-notes': { kind: 'patch-notes' },
         }
@@ -1597,6 +1702,8 @@ export function Dashboard() {
         failingMonitors={failingMonitors}
         onOpenAlerts={openAlerts}
         firingAlerts={firingAlerts}
+        onOpenBlacklists={openBlacklists}
+        listedBlacklists={listedBlacklists}
         onOpenRouting={openRouting}
         routingTrouble={routing.trouble}
         routingEnabled={routing.enabled !== false}
@@ -1666,6 +1773,7 @@ export function Dashboard() {
                 onSelectGroup={selectGroup}
                 onShowTargetsFrom={showTargetsFrom}
                 onAddTarget={() => openAddTarget()}
+                onOpenBlacklists={openBlacklists}
                 onOpenRouting={openRouting}
                 onOpenRoutingPrefix={openRoutingPrefix}
                 reportError={reportError}
@@ -1699,6 +1807,7 @@ export function Dashboard() {
                 onTogglePaused={handleTogglePaused}
                 onReorderTargets={reorderTargets}
                 onReorderGroups={reorderGroups}
+                onArrange={handleArrange}
                 onCreateGroup={createGroup}
                 onDeleteGroup={deleteGroup}
                 onMoveGroup={handleMoveGroup}
@@ -1727,7 +1836,7 @@ export function Dashboard() {
                 probes={probeList}
                 alerts={alerts}
                 loaded={alertsLoaded}
-                targets={transformedTargets}
+                targets={allTransformedTargets}
                 groupOrders={groupOrders}
                 onChanged={reloadAlerts}
                 onSelectTarget={setSelectedTargetId}
@@ -1735,6 +1844,30 @@ export function Dashboard() {
                 editor={alertEditor}
                 onOpenEditor={openAlertEditor}
                 onCloseEditor={closeAlertEditor}
+              />
+            </ErrorBoundary>
+          </motion.div>
+          ) : showingBlacklists ? (
+          <motion.div
+            key="blacklists"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4, transition: { duration: 0.1, ease: 'easeIn' } }}
+            transition={{ duration: 0.22, ease: [0.2, 0, 0, 1] }}
+          >
+            <ErrorBoundary label="Blacklists">
+              <BlacklistsPage
+                targets={blacklistTargets}
+                groupOrders={groupOrders}
+                onArrange={handleArrange}
+                latest={latest}
+                loading={!isLoaded}
+                readOnly={readOnly}
+                checking={checkingBlacklists}
+                onAdd={openAddBlacklist}
+                onCheckNow={checkBlacklistNow}
+                onOpen={setSelectedTargetId}
+                actions={monitorActions}
               />
             </ErrorBoundary>
           </motion.div>
@@ -1855,7 +1988,7 @@ export function Dashboard() {
                   group={targetPage.group ?? ''}
                   template={targetPage.from ? targets.find(target => target.id === targetPage.from) ?? null : null}
                   monitorKind={targetPage.monitorKind}
-                  onChangeKind={() => goTo({ kind: 'target-new', group: targetPage.group })}
+                  onChangeKind={() => (targetPage.monitorKind === 'blacklist' ? closeTargetPage() : goTo({ kind: 'target-new', group: targetPage.group }))}
                   preset={targetPage.from || targetPage.group || targetPage.monitorKind ? null : monitorPreset}
                   onAddTarget={copy =>
                     handleAddTarget(targetPage.from ? targets.find(target => target.id === targetPage.from) ?? null : null, copy)
@@ -1961,61 +2094,24 @@ export function Dashboard() {
             exit={{ opacity: 0, y: -4, transition: { duration: 0.1, ease: 'easeIn' } }}
             transition={{ duration: 0.22, ease: [0.2, 0, 0, 1] }}
           >
+            {/* The name and what can be done to it, then where it points, the full width of the pane. */}
+            <div>
             <header className={PANE_HEADER}>
               <div className="min-w-0">
-                <h1 className={PANE_TITLE}>
-                  <Masked text value={selectedTarget.name} />
-                </h1>
-                <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-                  {/* Each with a way to copy it. The domain or IP alone, not
-                      the URL or port the label may wrap it in. */}
-                  {selectedTarget.probeType === 'heartbeat' ? (
-                    // A cron job has no address: its host is only a name to file it under.
-                    <span className="text-muted-foreground">{targetAddressLabel(selectedTarget)}</span>
-                  ) : (
-                  <span className="flex min-w-0 items-center gap-0.5">
-                    <span className="break-all font-mono text-muted-foreground"><Masked text value={targetAddressLabel(selectedTarget)} /></span>
-                    <CopyAddress value={selectedTarget.host} />
+                {/* The name, with what kind of monitor it is beside it. */}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                  <h1 className={PANE_TITLE}>
+                    <Masked text value={selectedTarget.name} />
+                  </h1>
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    {selectedTarget.probeType !== 'heartbeat' && <Badge size="sm">{methodLabel}</Badge>}
+                    {(addressFamily || dualStack) && <Badge size="sm">{dualStack ? 'IPv4 + IPv6' : `IPv${addressFamily}`}</Badge>}
+                    {selectedTarget.status === 'paused' && <Badge size="sm" tone="warning">Paused</Badge>}
                   </span>
-                  )}
-                  {/* Where a domain pointed on its last probe: the address the
-                      readings below were actually taken against. */}
-                  {selectedTarget.resolvedAddress && (
-                    <span className="flex min-w-0 items-center gap-0.5">
-                      <span className="break-all font-mono text-muted-foreground/70">
-                        <span aria-hidden="true">→ </span>
-                        <span className="sr-only">resolves to </span>
-                        <Masked value={selectedTarget.resolvedAddress} />
-                      </span>
-                      <CopyAddress value={selectedTarget.resolvedAddress} />
-                    </span>
-                  )}
-                  {selectedTarget.probeType !== 'heartbeat' && <Badge size="sm">{methodLabel}</Badge>}
-                  {(addressFamily || dualStack) && <Badge size="sm">{dualStack ? 'IPv4 + IPv6' : `IPv${addressFamily}`}</Badge>}
-                  {selectedTarget.status === 'paused' && <Badge size="sm" tone="warning">Paused</Badge>}
-                </p>
-                {/* Who runs the address the readings on screen were taken against. */}
-                {/* Nothing to look up for a cron job, which has no address, or a domain's registration. */}
-                {selectedTarget.probeType !== 'heartbeat' && selectedTarget.probeType !== 'domainExpiry' && (
-                <div className="mt-1.5">
-                  <NetworkLine
-                    targetId={selectedTarget.id}
-                    probe={multiProbe ? shownProbe : undefined}
-                    family={shownFamily}
-                    refreshKey={selectedTarget.resolvedAddress ?? ''}
-                  />
                 </div>
-                )}
-                {/* Said only once there is somewhere else it could be from. */}
-                {probeAgents.length > 0 && (
-                  <ProbeChips
-                    className="mt-1.5"
-                    probes={monitorProbeIds.map(id => probeList.find(probe => probe.id === id) ?? { id, name: probeNameOf(id), local: false, state: 'offline' as const })}
-                  />
-                )}
               </div>
               <div className={PANE_ACTIONS}>
-                {selectedTarget.probeType !== 'domainExpiry' && (
+                {selectedTarget.probeType !== 'domainExpiry' && selectedTarget.probeType !== 'blacklist' && (
                   <TimeRangeSelector value={timeRange} onChange={handleTimeRangeChange} busy={pending} shortest={shortestRange} />
                 )}
                 {!readOnly && selectedTarget.probeType !== 'heartbeat' && (
@@ -2038,6 +2134,55 @@ export function Dashboard() {
                 />
               </div>
             </header>
+                {/* Where it points, each led by an icon and set apart by space
+                    alone: the address, what it resolved to, and who runs that.
+                    A long one is cut short (the whole of it is its title)
+                    rather than broken mid-word. */}
+                <div className="mt-3 flex min-w-0 flex-wrap items-center gap-x-5 gap-y-1.5 text-sm">
+                  {selectedTarget.probeType === 'heartbeat' ? (
+                    // A cron job has no address: its host is only a name to file it under.
+                    <span className="text-muted-foreground">{targetAddressLabel(selectedTarget)}</span>
+                  ) : (
+                    <span className="flex min-w-0 max-w-full items-center gap-1.5">
+                      <Link2 size={14} strokeWidth={1.75} className="shrink-0 text-faint" aria-hidden />
+                      <span className="min-w-0 truncate font-mono text-muted-foreground" title={mask.text(targetAddressLabel(selectedTarget))}>
+                        <Masked text value={targetAddressLabel(selectedTarget)} />
+                      </span>
+                      {/* The domain or IP alone, not the URL or port the label may wrap it in. */}
+                      <CopyAddress value={selectedTarget.host} />
+                    </span>
+                  )}
+                  {/* Where a domain pointed on its last probe: the address the
+                      readings below were actually taken against. */}
+                  {selectedTarget.resolvedAddress && (
+                    <span className="flex min-w-0 max-w-full items-center gap-1.5">
+                      <CornerDownRight size={14} strokeWidth={1.75} className="shrink-0 text-faint" aria-hidden />
+                      <span className="sr-only">Resolves to </span>
+                      <span className="min-w-0 truncate font-mono text-muted-foreground" title={mask.address(selectedTarget.resolvedAddress)}>
+                        <Masked value={selectedTarget.resolvedAddress} />
+                      </span>
+                      <CopyAddress value={selectedTarget.resolvedAddress} />
+                    </span>
+                  )}
+                  {/* Who runs the address the readings on screen were taken against.
+                      Nothing to look up for a cron job, which has no address, or a domain's registration. */}
+                  {selectedTarget.probeType !== 'heartbeat' && selectedTarget.probeType !== 'domainExpiry' && selectedTarget.probeType !== 'blacklist' && (
+                    <NetworkLine
+                      targetId={selectedTarget.id}
+                      probe={multiProbe ? shownProbe : undefined}
+                      family={shownFamily}
+                      refreshKey={selectedTarget.resolvedAddress ?? ''}
+                    />
+                  )}
+                </div>
+                {/* Said only once there is somewhere else it could be from. */}
+                {probeAgents.length > 0 && !multiProbe && (
+                  <ProbeChips
+                    className="mt-1.5"
+                    probes={monitorProbeIds.map(id => probeList.find(probe => probe.id === id) ?? { id, name: probeNameOf(id), local: false, state: 'offline' as const })}
+                  />
+                )}
+            </div>
 
             {/* Setting up a cron job is the first thing to do, so its URL comes before the charts. */}
             {selectedTarget.probeType === 'heartbeat' && !readOnly && <CronJobPanel key={selectedTarget.id} target={selectedTarget} />}
@@ -2050,30 +2195,17 @@ export function Dashboard() {
             )}
 
             {multiProbe && (
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                <ProbeSwitch
-                  probes={monitorProbeIds.map(id => probeList.find(probe => probe.id === id) ?? { id, name: probeNameOf(id), local: false, state: 'offline' as const })}
-                  value={switchingProbe && probeTabPressed ? probeTabPressed : comparingProbes ? COMPARE_PROBES : shownProbe}
-                  onChange={view => {
-                    setProbeTabPressed(view)
-                    startProbeSwitch(() => { setProbeChoice({ targetId: selectedTargetId, view }); setZoom(null) })
-                  }}
-                  onIntent={view => { if (view !== COMPARE_PROBES) prefetch(view) }}
-                />
-                <AnimatePresence mode="wait" initial={false}>
-                  <motion.p
-                    key={comparingProbes ? COMPARE_PROBES : shownProbe}
-                    className="text-xs text-muted-foreground"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1, transition: { duration: 0.18 } }}
-                    exit={{ opacity: 0, transition: { duration: 0.08 } }}
-                  >
-                    {comparingProbes
-                      ? 'Measured from every probe at once. Pick one for its full readings.'
-                      : `Readings taken from ${probeNameOf(shownProbe)} only.`}
-                  </motion.p>
-                </AnimatePresence>
-              </div>
+              <ProbePanel
+                probes={monitorProbeIds.map(id => probeList.find(probe => probe.id === id) ?? { id, name: probeNameOf(id), local: false, state: 'offline' as const })}
+                readings={latest[selectedTarget.id]?.byProbe ?? {}}
+                lossLabel={vocabulary.lossTitle.toLowerCase()}
+                selected={switchingProbe && probeTabPressed ? (probeTabPressed === COMPARE_PROBES ? null : probeTabPressed) : comparingProbes ? null : shownProbe}
+                onSelect={view => {
+                  setProbeTabPressed(view)
+                  startProbeSwitch(() => { setProbeChoice({ targetId: selectedTargetId, view }); setZoom(null) })
+                }}
+                onIntent={prefetch}
+              />
             )}
 
             {dualStack && (
@@ -2127,10 +2259,15 @@ export function Dashboard() {
                   onResetZoom={handleResetZoom}
                   refreshKey={lastUpdated?.getTime()}
                   title={`${vocabulary.latencyTitle}: each probe`}
-                  description={`The same monitor from each probe that measures it, on a shared scale. The strips underneath mark when each one had ${vocabulary.lossTitle.toLowerCase()}.`}
+                  description={`The same monitor from each probe that measures it, worst first. A square is how fast replies were in that stretch of time; a square filled with a warning colour had ${vocabulary.lossTitle.toLowerCase()}.`}
                   lossLabel={selectedTarget.probeType === 'ping' || selectedTarget.probeType === 'arp' ? undefined : 'Failed'}
                   probes="all"
                   probeNames={new Map(probeList.map(probe => [probe.id, probe.name]))}
+                  probeOnline={new Map(probeList.map(probe => [probe.id, probe.state === 'online']))}
+                  onSelectProbe={view => {
+                    setProbeTabPressed(view)
+                    startProbeSwitch(() => { setProbeChoice({ targetId: selectedTargetId, view }); setZoom(null) })
+                  }}
                   nameSeries={(target, _family, _resolver, probeName) => probeName ?? target.name}
                   showAddress={false}
                   reportError={reportError}
@@ -2213,6 +2350,20 @@ export function Dashboard() {
                     )
                   })}
                 </>
+              ) : selectedTarget.probeType === 'blacklist' ? (
+                // A blocklist check has no timings or loss: where it is listed, and whether the lists are answered.
+                showSpinner ? (
+                  <ReadoutSkeleton />
+                ) : (
+                  <BlacklistPanel
+                    targetId={selectedTarget.id}
+                    host={selectedTarget.host}
+                    latest={latestReading}
+                    statistics={statistics}
+                    points={points}
+                    config={selectedTarget.probeConfig}
+                  />
+                )
               ) : selectedTarget.probeType === 'domainExpiry' ? (
                 // A registration has no timings or loss: when it runs out, and whether the lookups are answered.
                 <>
@@ -2402,7 +2553,7 @@ export function Dashboard() {
               </ViewSwap>
 
                 {/* Where the loss breakdown's "Trace the route" goes. A cron job has no address to trace, nor does a registration, and a device found by ARP is on the same network. */}
-                {selectedTarget.probeType !== 'heartbeat' && selectedTarget.probeType !== 'domainExpiry' && selectedTarget.probeType !== 'arp' && (
+                {selectedTarget.probeType !== 'heartbeat' && selectedTarget.probeType !== 'domainExpiry' && selectedTarget.probeType !== 'blacklist' && selectedTarget.probeType !== 'arp' && (
                 <div id="route" className="scroll-mt-4">
                   <ErrorBoundary label="Route">
                     <TraceroutePanel

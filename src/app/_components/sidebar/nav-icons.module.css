@@ -1,0 +1,138 @@
+/*
+ * Each sidebar icon moves a little when its row or rail button is pointed at
+ * or reached with the keyboard, and stays still for anyone who asks for less
+ * motion. Parts turn about their own middle unless they say otherwise.
+ */
+.icon * {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.icon {
+  overflow: visible;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Overview: the latency line draws itself again. */
+  :global(button):hover .line,
+  :global(button):focus-visible .line {
+    stroke-dasharray: 1;
+    animation: draw 0.6s ease-out;
+  }
+
+  /* Monitors: the ping goes out, near ring first. */
+  :global(button):hover .near,
+  :global(button):focus-visible .near {
+    animation: ping 0.9s ease-out;
+  }
+  :global(button):hover .far,
+  :global(button):focus-visible .far {
+    animation: ping 0.9s ease-out 0.15s backwards;
+  }
+
+  /* Blacklists: the "blocked" mark pops. */
+  :global(button):hover .badge,
+  :global(button):focus-visible .badge {
+    animation: pop 0.45s cubic-bezier(0.3, 1.6, 0.5, 1);
+  }
+
+  /* Alerts: the bell swings from the top, and rings. */
+  :global(button):hover .bell,
+  :global(button):focus-visible .bell {
+    transform-origin: 50% 0;
+    animation: swing 0.7s ease-in-out;
+  }
+  :global(button):hover .ring,
+  :global(button):focus-visible .ring {
+    animation: ping 0.7s ease-out;
+  }
+
+  /* Probes: each point answers in turn. */
+  :global(button):hover .node,
+  :global(button):focus-visible .node {
+    animation: pop 0.45s cubic-bezier(0.3, 1.6, 0.5, 1) backwards;
+  }
+  :global(button):hover .node:nth-of-type(3),
+  :global(button):focus-visible .node:nth-of-type(3) { animation-delay: 0.08s; }
+  :global(button):hover .node:nth-of-type(4),
+  :global(button):focus-visible .node:nth-of-type(4) { animation-delay: 0.16s; }
+
+  /* Game Server Ping: the controller wiggles. */
+  :global(button):hover .pad,
+  :global(button):focus-visible .pad {
+    animation: wiggle 0.5s ease-in-out;
+  }
+
+  /* Settings: the sliders move. */
+  :global(button):hover .knob,
+  :global(button):focus-visible .knob {
+    animation: slide 0.6s ease-in-out;
+  }
+  :global(button):hover .knob:nth-of-type(2n),
+  :global(button):focus-visible .knob:nth-of-type(2n) {
+    animation-name: slide-back;
+  }
+
+  /* Guides: the right-hand page turns. */
+  :global(button):hover .page,
+  :global(button):focus-visible .page {
+    transform-origin: 0 50%;
+    animation: turn 0.6s ease-in-out;
+  }
+
+  /* Patch notes: the new mark spins in. */
+  :global(button):hover .spark,
+  :global(button):focus-visible .spark {
+    animation: spin 0.5s ease-out;
+  }
+}
+
+@keyframes draw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes ping {
+  0% { opacity: 0; transform: scale(0.6); }
+  60% { opacity: 1; transform: scale(1.05); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes pop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.3); }
+  100% { transform: scale(1); }
+}
+
+@keyframes swing {
+  0%, 100% { transform: rotate(0); }
+  20% { transform: rotate(14deg); }
+  45% { transform: rotate(-10deg); }
+  70% { transform: rotate(5deg); }
+}
+
+@keyframes wiggle {
+  0%, 100% { transform: rotate(0); }
+  25% { transform: rotate(-8deg); }
+  75% { transform: rotate(8deg); }
+}
+
+@keyframes slide {
+  0%, 100% { transform: translateX(0); }
+  50% { transform: translateX(-3px); }
+}
+
+@keyframes slide-back {
+  0%, 100% { transform: translateX(0); }
+  50% { transform: translateX(3px); }
+}
+
+@keyframes turn {
+  0%, 100% { transform: scaleX(1); }
+  50% { transform: scaleX(0.35); }
+}
+
+@keyframes spin {
+  from { transform: rotate(-90deg) scale(0.4); }
+  to { transform: rotate(0) scale(1); }
+}

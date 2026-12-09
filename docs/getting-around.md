@@ -64,7 +64,8 @@ page shows.
   **Sign-in** (your own password and second factors), **Keys**, **Single
   sign-on**, **Accounts** and **Privacy**.
 - **Monitoring**: **Probes** (the local probe and [probe
-  agents](probe-agents.md)), **Routing** ([BGP monitoring](bgp-monitoring.md))
+  agents](probe-agents.md)), **Blacklists** (the [Microsoft SNDS
+  key](blacklists.md#microsoft-snds-outlook-hotmail-and-live)), **Routing** ([BGP monitoring](bgp-monitoring.md))
   and **Maintenance** ([Maintenance](running.md#maintenance)).
 - **More**: **Activity** (a record of every change and who made it) and **AI
   assistant** ([Connecting an AI assistant](mcp.md)).

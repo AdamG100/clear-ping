@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { Badge } from '@/components/arc/badge/badge'
 import { Dialog, DialogContent } from '@/components/arc/dialog/dialog'
-import { EmptyState } from '@/components/arc/empty-state/empty-state'
+import { EmptyScreen } from '@/components/empty-screen'
 import { Skeleton } from '@/components/arc/skeleton/skeleton'
 import { inDisplayZone } from '@/lib/time-zone'
 import type { AlertHistoryEvent } from '@/types/alert-rules'
@@ -37,7 +37,7 @@ export function AlertHistory({ alertId, title, onClose }: { alertId: string | nu
         ) : events === null ? (
           <p className="text-sm text-muted-foreground">The history could not be read.</p>
         ) : events.length === 0 ? (
-          <EmptyState title="Nothing yet" description="It fires and clears are listed here as they happen." />
+          <EmptyScreen compact art="history" title="No alerts have fired yet" description="Each time an alert fires or clears it is listed here." />
         ) : (
           <ul className="max-h-[60vh] space-y-3 overflow-y-auto pr-1">
             {events.map(event => (

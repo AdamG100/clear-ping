@@ -11,7 +11,7 @@ kind of check measures is in [Automatic probing](automatic-probing.md).
 **Add monitor** (top right of **Monitors** in the sidebar, or in the quick switcher) first asks what you
 want to monitor, with a card for each kind: **Website**, **API**, **Cron job**,
 **SSL certificate**, **Domain expiry**, **Port**, **Ping**, **DNS**, **ARP** and
-**Game server**. Each card has the same icon in the Monitors list and the quick
+**Game server**. ([Blacklist checks](#blacklist) are added from their own page, **Blacklists** in the sidebar.) Each card has the same icon in the Monitors list and the quick
 switcher. Choosing one opens the add monitor page with that kind already set and
 shown as one line with a **Change** link back to the cards, so pasting an address
 does not change it. A cron job has no address: the page gives it a URL to call. Duplicating a monitor goes straight to the form. The page's
@@ -130,6 +130,13 @@ Give it the domain itself, such as `example.com`.
   what the name resolves to, for the servers IANA's list names and for any
   redirect they send.
 
+## Blacklist
+
+A **blacklist** check asks the public spam blocklists whether your addresses
+and domains are on them. It is about the reputation of what you send mail from,
+not about uptime, so blacklist checks have their own page, **Blacklists** in the
+sidebar, and their own guide: [Blacklists](blacklists.md).
+
 ## Cron jobs
 
 ![A cron job's page: the URL for the job to call, a crontab line, and how long runs take and how many were missed](screenshots/cron-job.jpg)
@@ -181,8 +188,9 @@ Click a monitor on the Monitors page to open it.
   7, 30 or 90 days. Drag across a chart to zoom in on part of it.
 - **Measure now** takes a reading straight away, from the probe in view (or
   from every probe while they are being compared), without waiting for the
-  interval. A cron job has no button, as it is heard and not measured, and a
-  domain is looked up at most once a minute.
+  interval. A cron job has no button, as it is heard and not measured, a
+  domain is looked up at most once a minute and a blacklist monitor's lists are
+  asked at most once in 5 minutes.
 - **The cards**: median latency, packet loss and jitter over the period, and
   how long ago the last reading was.
 - **The chart**: each reading's median as a line, with the spread of its
@@ -192,9 +200,34 @@ Click a monitor on the Monitors page to open it.
 
   ![A day of response times with one spike to over a second in a band along the top](screenshots/spikes.jpg)
 
-- **Which probe**: a monitor measured from several probes has a switch for
-  them, and **Compare**, where its page opens, draws every probe's line on one chart, which is how
-  you tell a problem near one probe from a problem at the monitor itself.
+- **Probes**: a monitor measured from several probes has a **Probes** card
+  under its name, and it is where you choose what the page shows. Folded, it
+  says how many probes there are, how many are online and offline, and what is
+  showing: **Compare all**, where the page opens and every probe is a row of a
+  heatmap (which is how you tell a problem near one probe from a problem at
+  the monitor itself), or one probe by name, with a **Compare all** button to go
+  back. Open it for a card for each probe, offline ones first, with how it is
+  connected, its newest reading and, for a probe agent that is offline, when it
+  was last seen. Click a card to see that probe's full readings. It stays open
+  or closed the way you left it.
+
+  **The probe heatmap** is what Compare all shows: a row for each probe, worst
+  first (most loss, then the slowest), and a square for each stretch of the
+  period you chose. The stronger the blue, the slower the replies in that
+  stretch; the legend under the grid gives the fastest and slowest times it
+  runs between. A square that had packet loss (or failed requests, for
+  monitors that are not pings) is filled with the colour of its band instead
+  of blue: Minor
+  1-5%, Moderate 5-10%, High 10-15%, Severe 15-20% and Critical over 20%. A
+  hollow square has no readings. Point at a square, or move to it with the
+  arrow keys, to read the probe, the stretch of time, the average response
+  time, the fastest and slowest reply in it, the probe's usual response time
+  over the period, the loss and its band, and how many readings it holds,
+  each beside its colour from the grid. Click a probe's name or one of its squares to see that probe
+  on its own. On a narrow screen the grid scrolls sideways inside its card.
+  The table under the heatmap gives each probe's figures for the period.
+  Untick a probe's box in the table to take it off the heatmap, or tick it to
+  put it back; **All probes** above the table ticks or unticks every one.
 - **IPv4 and IPv6**: a name measured over both has a line for each
   ([IPv4 and IPv6](automatic-probing.md#ipv4-and-ipv6)).
 - **What the latest reading learned** beyond its timings: the status a web
@@ -226,6 +259,9 @@ Some kinds show less, or something else, because the rest does not apply to them
   jitter.
 - **Domain expiry**: has no time range. It opens on the registration (days
   left, registrar, status), with a strip of the last 30 days of lookups under
+  it. There is no route to trace.
+- **Blacklist**: has no time range. It opens on the table of every list asked and
+  where the addresses are listed, and a strip of the last 30 days of checks under
   it. There is no route to trace.
 - **Cron job**: the time range starts at the shortest that holds a few of its
   runs, so a job that runs daily is not shown the last hour. Under the
@@ -306,10 +342,39 @@ group.
 > **Delete** removes the monitor and every reading it ever had, and cannot be
 > undone. The delete dialog offers to pause it instead.
 
-Monitors are dragged by their handle to put them in order, or into another
-group. Groups are put in order with **Move up** and **Move down**, and moved
-inside another from **Rename, move or delete**. Dragging is off while a search or
-a filter is narrowing the table.
+### Arranging monitors and groups
+
+Both monitors and groups are arranged by dragging the grip (six dots) at the
+left of their row. On a touch screen only the grip starts a drag, so the rest of
+the row still scrolls the page.
+
+- **Reorder.** Drag a row up or down among the rows beside it. Inside a group
+  its own groups come first and its monitors after, each in their own order.
+- **Into a group.** Hold a row over the middle of a group's row and it goes into
+  that group, at the end. Hold it between the rows of an open group and a line
+  shows where it will land. A folded group opens after you hold a row over it for
+  about half a second. Near the top or bottom of the page, dragging scrolls it.
+- **Groups move too.** Drag a group onto another to nest it, or onto a row of a
+  group above to take it out to that level, and everything in it goes with it.
+  A group cannot be put inside itself or a group within it, and the row shows
+  it is not allowed. If the group it goes into already has one of that name,
+  nothing moves and a message says so.
+- **Ungrouped.** Monitors that are in no group are listed under **Ungrouped**
+  once there are groups; drop a monitor there to take it out of its group.
+
+With the keyboard, focus a grip and press:
+
+| Key | What it does |
+|-----|--------------|
+| Up, Down | Move it one place within its level. |
+| Left | Move it out of its group, to the group that holds that group (a group goes just after the one it was in). |
+| Right | Move it into the group directly above it, at the end. |
+
+Each move is announced ("Moved Mail relay into Office / Servers, position 2 of
+4") and focus stays on the grip. Every drop is saved at once and is undone, with
+a message, if it cannot be saved. Dragging is off while a search or a filter is
+narrowing the table. Groups can also be put in order with **Move up** and **Move
+down** in their menu, and renamed or moved from **Rename, move or delete**.
 
 ## Groups
 

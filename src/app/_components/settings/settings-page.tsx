@@ -9,7 +9,7 @@ import { Button } from '@/components/arc/button/button'
 import { CodeBlock } from '@/components/arc/code-block/code-block'
 import { ConfirmMorph } from '@/components/arc/confirm-morph/confirm-morph'
 import { Dialog, DialogContent } from '@/components/arc/dialog/dialog'
-import { EmptyState } from '@/components/arc/empty-state/empty-state'
+import { EmptyScreen } from '@/components/empty-screen'
 import { SearchField } from '@/components/arc/search-field/search-field'
 import { Input } from '@/components/arc/input/input'
 import { PasswordField } from '@/components/arc/password-field/password-field'
@@ -34,6 +34,7 @@ import { MaintenanceTab } from './maintenance-tab'
 import { NotificationsTab } from './notifications-tab'
 import { PrivacyTab } from './privacy-tab'
 import { ProbeAgentsTab } from './probe-agents-tab'
+import { BlacklistsTab } from './blacklists-tab'
 import { RoutingTab } from './routing-tab'
 import { AddAccount } from './add-account'
 import { PasswordDialog } from './password-dialog'
@@ -524,6 +525,9 @@ function KeysTab({ data, reload }: { data: Security; reload: () => void }) {
         </div>
       </form>
 
+      {rows.length === 0 ? (
+        <EmptyScreen compact art="keys" title="No keys yet" description="A key lets a script or an assistant use ClearPing's API and MCP tools. Create one above." guide="/docs/api" />
+      ) : (
       <SortableDataTable
         caption={admin ? 'Every key' : 'Your keys'}
         emptyMessage="No keys yet"
@@ -616,6 +620,7 @@ function KeysTab({ data, reload }: { data: Security; reload: () => void }) {
           },
         ]}
       />
+      )}
       <Dialog open={ask !== null} onOpenChange={open => { if (!open && !acting) setAsk(null) }}>
         {view && (
           <DialogContent
@@ -1387,6 +1392,7 @@ const ACTIONS: Record<string, string> = {
   'probe.place': 'changed where a probe is',
   'probe.heartbeat': 'changed how long a probe agent may go quiet',
   'bgp.agents': 'changed where Routing looks from',
+  'blacklists.snds': 'changed the Microsoft SNDS key',
   'account.role': 'changed a role',
   'alert.purge-traces': 'deleted the routes an alert saved',
   'security.cors': 'changed the websites that may call the API',
@@ -1436,7 +1442,7 @@ function ActivityTab() {
   if (error) return <Alert tone="danger" title="Could not load the activity">{error}</Alert>
   if (!entries) return <Skeleton label="Loading the activity" lines={4} />
   if (entries.length === 0) {
-    return <EmptyState icon={<History size={24} strokeWidth={1.75} />} title="Nothing yet" description="Changes appear here as they are made." />
+    return <EmptyScreen art="history" title="No activity yet" description="Every change, sign-in and failed sign-in is recorded here as it happens." />
   }
 
   const timeZone = displayTimeZone() ?? Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -1505,6 +1511,7 @@ const SECTIONS: Section[] = [
   { value: 'privacy', label: SETTINGS_SECTION_LABELS['privacy'], intro: 'What ClearPing shows on screen, gives to AI assistants, keeps in its records, and asks services on the internet about.', icon: EyeOff, group: 'Security' },
   { value: 'probes', label: SETTINGS_SECTION_LABELS['probes'], intro: 'Where readings are taken from. The local probe is the machine the dashboard runs on; probe agents are small programs you install on other machines, such as a VPS abroad, so a monitor can be measured from several places at once.', icon: RadioTower, group: 'Monitoring' },
   { value: 'notifications', label: SETTINGS_SECTION_LABELS['notifications'], intro: 'How alerts look where they are sent: the name and picture they are posted with in Discord.', icon: Bell, group: 'Monitoring' },
+  { value: 'blacklists', label: SETTINGS_SECTION_LABELS['blacklists'], intro: 'Keys that let blacklist checks ask more: for now Microsoft SNDS, which is how Outlook, Hotmail and Live rate the addresses you send mail from.', icon: ShieldAlert, group: 'Monitoring' },
   { value: 'routing', label: SETTINGS_SECTION_LABELS['routing'], intro: "Watch your own IP prefixes in BGP, as RIPE RIS's route collectors see them: who announces them, the paths networks take to reach them, and when that changes.", icon: Network, group: 'Monitoring' },
   { value: 'maintenance', label: SETTINGS_SECTION_LABELS['maintenance'], intro: "Look after the SQLite database ClearPing keeps everything in: check it for damage, remove leftovers and data past its retention, reclaim the space, and see each upgrade it has been through.", icon: Wrench, group: 'Monitoring' },
   { value: 'activity', label: SETTINGS_SECTION_LABELS['activity'], intro: 'A record of every change, sign-in and failed sign-in: who did it, when, and whether through the dashboard, a key or an assistant. How long it is kept is set under Privacy.', icon: History, group: 'More' },
@@ -1699,8 +1706,8 @@ export function SettingsPage({ section, onSection, onShowTargetsFrom, onOpenRout
             {loaded.state === 'failed' && <Alert tone="danger" title="Could not load the settings">{loaded.error}</Alert>}
 
             {(loaded.state === 'needsAccount' || loaded.state === 'needsSignIn') && (
-              <EmptyState
-                icon={<ShieldCheck size={24} strokeWidth={1.75} />}
+              <EmptyScreen
+                art="shield"
                 title={loaded.state === 'needsAccount' ? 'No account yet' : 'Sign in to change these'}
                 description={
                   loaded.state === 'needsAccount'
@@ -1730,6 +1737,7 @@ export function SettingsPage({ section, onSection, onShowTargetsFrom, onOpenRout
                 {current.value === 'maintenance' && <MaintenanceTab />}
                 {current.value === 'probes' && <ProbeAgentsTab onShowTargets={onShowTargetsFrom} onProbesChanged={onProbesChanged} />}
                 {current.value === 'notifications' && <NotificationsTab />}
+                {current.value === 'blacklists' && <BlacklistsTab />}
                 {current.value === 'routing' && <RoutingTab onOpenRouting={() => onOpenRouting?.()} />}
               </div>
             )}

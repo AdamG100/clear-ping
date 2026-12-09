@@ -167,6 +167,15 @@ export const DEMO_MONITORS: DemoMonitor[] = [
     key: 'domain', name: 'example.com', group: 'Certificates and domains', probeType: 'domainExpiry', host: 'example.com', config: {}, interval: 43200, probes: ['local'],
     base: 0, noise: 0, evening: 1,
   },
+  // Blacklist checks are filed under Blacklists, not in a group. 127.0.0.2 is the test entry every DNS blocklist lists.
+  {
+    key: 'blacklist-listed', name: 'Blocklist test entry', group: '', probeType: 'blacklist', host: '127.0.0.2', config: {}, interval: 21600, probes: ['local'],
+    base: 0, noise: 0, evening: 1,
+  },
+  {
+    key: 'blacklist-clean', name: 'Mail relay', group: '', probeType: 'blacklist', host: '192.0.2.1', config: {}, interval: 21600, probes: ['local'],
+    base: 0, noise: 0, evening: 1,
+  },
   {
     key: 'backup', name: 'Nightly backup', group: 'Cron jobs', probeType: 'heartbeat', host: 'cron-bk4f9a2c', config: { period: 86400, grace: 3600 }, interval: 3600, probes: ['local'],
     base: 0, noise: 0, evening: 1,

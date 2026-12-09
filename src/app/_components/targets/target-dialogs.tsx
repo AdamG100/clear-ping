@@ -14,6 +14,7 @@ import { MONITOR_KIND_INFO, type MonitorKind } from '@/lib/targets/kinds'
 import { KIND_ICON } from '../monitors/kind-icon'
 import { Dialog, DialogContent } from '@/components/arc/dialog/dialog'
 import { Input } from '@/components/arc/input/input'
+import { Textarea } from '@/components/arc/textarea/textarea'
 import { RadioCards } from '@/components/arc/radio-cards/radio-cards'
 import { SegmentedField } from '@/components/segmented-field'
 import { Select } from '@/components/arc/select/select'
@@ -38,12 +39,15 @@ import {
 } from '@/lib/probes/config'
 import { DualStackBadge, Ipv6Badge, TypeBadge } from './target-badges'
 import { ResolverList } from './resolver-list'
+import { BlacklistFields, blacklistConfigFrom, blacklistDraftFrom, type BlacklistDraft } from './blacklist-settings'
+import { parseBlacklistTarget, summariseAddresses } from '@/lib/probes/blacklist/address'
 import { RequestFields, requestConfigFrom, requestDraftFrom, requestProblem, type RequestDraft } from './request-settings'
-import { CalendarClock, Gamepad2, Globe, HeartPulse, Network, Pause, Plug, Router, ShieldCheck, Trash2, Wifi } from 'lucide-react'
+import { CalendarClock, Gamepad2, ShieldAlert, Globe, HeartPulse, Network, Pause, Plug, Router, ShieldCheck, Trash2, Wifi } from 'lucide-react'
 import { STARTTLS_LABEL, STARTTLS_PORT, STARTTLS_PROTOCOLS, type StartTlsProtocol } from '@/lib/probes/ssl/starttls'
 import { hasOwnCadence, runsHereOnly } from '@/lib/targets/cadence'
 import { DEFAULT_HEARTBEAT_GRACE, DEFAULT_HEARTBEAT_PERIOD, formatDuration } from '@/lib/heartbeat/timing'
 import { Masked } from '../privacy/masked'
+import { DEFAULT_BLACKLIST_HOURS } from '@/lib/probes/blacklist/cadence'
 
 /**
  * The add and edit forms, which are the same form, and asking before a
@@ -81,6 +85,8 @@ interface ConfigDraft {
   request: RequestDraft
   /** Empty for the system resolver alone. A row may be half typed, like any other field. */
   resolvers: DnsResolver[]
+  /** blacklist: how often, which lists, which DNS server and the DQS key. */
+  blacklist: BlacklistDraft
 }
 
 function draftFrom(config: ProbeConfig = {}): ConfigDraft {
@@ -101,6 +107,7 @@ function draftFrom(config: ProbeConfig = {}): ConfigDraft {
     starttls: config.starttls ?? 'none',
     request: requestDraftFrom(config),
     resolvers: config.resolvers ?? [],
+    blacklist: blacklistDraftFrom(config),
   }
 }
 
@@ -125,6 +132,7 @@ function configFrom(draft: ConfigDraft): Record<string, unknown> {
     period: draft.period,
     grace: draft.grace,
     starttls: draft.starttls === 'none' ? undefined : draft.starttls,
+    ...blacklistConfigFrom(draft.blacklist),
     ...requestConfigFrom(draft.request, draft.api),
   }
 }
@@ -159,6 +167,7 @@ const PROBE_METHODS: { value: ProbeType; label: string; question: string; icon: 
   { value: 'http', label: 'Web page', question: 'HTTP. Does a page load as expected?', icon: Globe },
   { value: 'dns', label: 'DNS lookup', question: 'Is DNS answering correctly?', icon: Network },
   { value: 'domainExpiry', label: 'Domain expiry', question: 'Is the domain registered, and until when?', icon: CalendarClock },
+  { value: 'blacklist', label: 'Blacklist', question: 'Is an address or a domain on a spam or abuse blocklist?', icon: ShieldAlert },
   { value: 'ssl', label: 'SSL certificate', question: 'Is the certificate valid, and how long has it got?', icon: ShieldCheck },
   { value: 'heartbeat', label: 'Cron job', question: 'Did a scheduled job run? It calls a URL each time.', icon: HeartPulse },
 ]
@@ -316,6 +325,27 @@ function ProbeConfigFields({
         top-level domain has an RDAP service, and one that has not is shown as one that can&apos;t be looked up, not as
         down.
       </FieldHint>
+    )
+  }
+
+  if (probeType === 'blacklist') {
+    const subject = parseBlacklistTarget(host)
+    return (
+      <div className="space-y-4">
+        <FieldHint>
+          Asks public blocklists (DNSBL and URIBL) over DNS whether each address or domain is listed, every few hours
+          whatever the interval, and goes down, naming the lists, when any is on one. Give IP addresses, IPv4 ranges
+          (192.0.2.0/24 or 192.0.2.1-192.0.2.20) and domain names in the Addresses box, up to 256 in all. Spamhaus refuses
+          queries from public resolvers: a Spamhaus DQS key, or a DNS server of your own, lets it answer. A list that
+          can&apos;t be asked is shown as that, not as listed.
+        </FieldHint>
+        <BlacklistFields
+          idPrefix={idPrefix}
+          kinds={subject.ok ? [...(subject.subject.ips.length > 0 ? ['ip' as const] : []), ...(subject.subject.domains.length > 0 ? ['domain' as const] : [])] : ['ip']}
+          draft={draft.blacklist}
+          onChange={changes => onChange({ blacklist: { ...draft.blacklist, ...changes } })}
+        />
+      </div>
     )
   }
 
@@ -718,6 +748,7 @@ const RECAP_VERB: Record<ProbeType, string> = {
   heartbeat: 'Waits for',
   ssl: 'Checks the certificate of',
   domainExpiry: 'Looks up the registration of',
+  blacklist: 'Checks blocklists for',
 }
 
 /** The whole target in a line, beside the button that creates it. */
@@ -898,7 +929,9 @@ export function TargetForm({ idPrefix, initial, availableGroups, submitLabel, on
   }
 
   const validation = validateProbeConfig(probeType, host, configFrom(draft))
-  const hostValid = hostKind !== 'invalid'
+  // A blacklist monitor's address may be a range, which is not a host as the others are.
+  const blacklistSubject = probeType === 'blacklist' ? parseBlacklistTarget(host) : null
+  const hostValid = blacklistSubject ? blacklistSubject.ok : hostKind !== 'invalid'
   // Half-typed settings describe nothing, except which game query was picked:
   // the sentence under the form should not fall back to another one.
   const config: ProbeConfig = validation.ok ? validation.config : probeType === 'game' ? { gameQuery: draft.gameQuery } : {}
@@ -906,7 +939,7 @@ export function TargetForm({ idPrefix, initial, availableGroups, submitLabel, on
   // set to both, the same question would be put twice and charted as two lines.
   const asksNoAddress = probeType === 'dns' && draft.resolvers.length > 0 && !isAddressRecord(draft.recordType)
   // ARP has IPv4 alone: a name is looked up as its IPv4 address, so there is nothing to choose.
-  const hasIpVersion = isDomain && !asksNoAddress && probeType !== 'arp'
+  const hasIpVersion = isDomain && !asksNoAddress && probeType !== 'arp' && probeType !== 'blacklist'
   const effectiveIpVersion = hasIpVersion ? ipVersion : 'auto'
 
   // A DNS monitor's address is the DNS server asked when it is an IP address,
@@ -917,7 +950,7 @@ export function TargetForm({ idPrefix, initial, availableGroups, submitLabel, on
   // What each required field still needs, if anything.
   const needsPort = probeType === 'tcp' || probeType === 'game'
   const problems: Record<RequiredField, string | null> = {
-    address: isCron ? null : !host ? 'Enter a hostname, an IP address or a URL.' : !hostValid ? 'Not a valid hostname, IPv4 address or IPv6 address.' : null,
+    address: isCron ? null : !host ? 'Enter a hostname, an IP address or a URL.' : !hostValid ? (blacklistSubject && !blacklistSubject.ok ? blacklistSubject.error : 'Not a valid hostname, IPv4 address or IPv6 address.') : null,
     port: !needsPort || isPort(numberOrUndefined(draft.port))
       ? null
       : draft.port.trim() === '' ? `Enter the port to ${probeType === 'game' ? 'query' : 'connect to'}.` : 'The port must be between 1 and 65535.',
@@ -965,7 +998,7 @@ export function TargetForm({ idPrefix, initial, availableGroups, submitLabel, on
   // fine, and never for the port, which reports under its own field: two
   // messages for one mistake is one too many.
   const settingsError = hostValid && host && !problems.port ? (!validation.ok ? validation.error : attempted ? headerProblem : null) : null
-  const recap = isValid && validation.ok ? (probeType === 'domainExpiry' ? `Looks up the registration of ${host} twice a day` : isCron ? `Waits for the job to call every ${formatDuration(config.period ?? DEFAULT_HEARTBEAT_PERIOD)}` : recapFor(host, probeType, config, interval)) : null
+  const recap = isValid && validation.ok ? (probeType === 'domainExpiry' ? `Looks up the registration of ${host} twice a day` : probeType === 'blacklist' ? `Checks the blocklists for ${summariseAddresses(host)} every ${config.checkHours ?? DEFAULT_BLACKLIST_HOURS} hours` : isCron ? `Waits for the job to call every ${formatDuration(config.period ?? DEFAULT_HEARTBEAT_PERIOD)}` : recapFor(host, probeType, config, interval)) : null
 
   // "New group…" picked: typing goes to the new group's name next. Once the
   // list has closed, which hands focus back to itself first.
@@ -976,7 +1009,31 @@ export function TargetForm({ idPrefix, initial, availableGroups, submitLabel, on
   }, [group, idPrefix])
 
   const addressLabel = !isDns ? 'Address' : !host ? 'DNS server or name to look up' : dnsServerAsked ? 'DNS server' : 'Name to look up'
-  const addressField = (
+  const subjectSummary = blacklistSubject?.ok
+    ? [
+        blacklistSubject.subject.ips.length > 0 ? `${blacklistSubject.subject.ips.length} IP address${blacklistSubject.subject.ips.length === 1 ? '' : 'es'}` : '',
+        blacklistSubject.subject.domains.length > 0 ? `${blacklistSubject.subject.domains.length} domain${blacklistSubject.subject.domains.length === 1 ? '' : 's'}` : '',
+      ].filter(Boolean).join(' and ')
+    : undefined
+  const addressField = probeType === 'blacklist' ? (
+    <Textarea
+      id={`${idPrefix}-address`}
+      label="Addresses"
+      placeholder="e.g. 192.0.2.10, 198.51.100.0/28, example.net"
+      description={subjectSummary ?? 'IP addresses, IPv4 ranges and domains, separated by commas. Up to 256 in all.'}
+      rows={3}
+      value={address}
+      onChange={e => handleAddressChange(e.target.value)}
+      onBlur={handleAddressBlur}
+      autoCapitalize="none"
+      autoCorrect="off"
+      spellCheck={false}
+      required
+      error={addressError ?? undefined}
+      style={{ fontFamily: 'var(--font-plex-mono), ui-monospace, monospace' }}
+      autoFocus={initial.host === ''}
+    />
+  ) : (
     <Input
       id={`${idPrefix}-address`}
       label={addressLabel}

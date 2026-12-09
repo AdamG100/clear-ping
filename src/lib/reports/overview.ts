@@ -1,11 +1,14 @@
 import type { AddressFamily, Target } from '@/types/probe'
 import type { ProbeAgentOutage } from '@/types/probe-agent'
 import type { OverviewEvent, OverviewEventScope, OverviewReport, OverviewSlice, OverviewTarget } from '@/types/overview'
-import { getAllTargets, getNeverAnswered } from '../db/database'
+import { getAllTargets, getLatestMeasurementForAllTargets, getNeverAnswered } from '../db/database'
+import { hasSndsKey } from '../blacklists/store'
+import { summarizeBlacklists } from '../blacklists/summary'
 import { isClosedPortCheck } from '../probes/config'
 import { classifyHost, FAMILY_LABEL, isDualStack, isLocalHost, isPrivateAddress } from '../probes/host'
 import { listProbeAgentSummaries, probeAgentOutages } from '../probe-agents/store'
 import { agentIdOf, probeIdsOf } from '../targets/probes'
+import { isBlacklistMonitor } from '../targets/kinds'
 import { readDay } from './day-readings'
 import { anyBetween, summarizeReadings } from './evidence'
 import { findIncidents, type Incident, type ProbeReading } from './outages'
@@ -305,15 +308,16 @@ export function buildOverview(input: OverviewInput): OverviewReport {
 }
 
 /**
- * The last `hours` up to `now`, read and worked out. A closed-port check that
- * has never had an answer is left out: all it has done is fail, which says
+ * The last `hours` up to `now`, read and worked out. A blacklist check is left
+ * out (it is about sending reputation, not uptime), and so is a closed-port
+ * check that has never had an answer: all it has done is fail, which says
  * nothing about its server (see the sidebar's grey dot for it).
  */
 export async function readOverview(hours = 24, now = Date.now()): Promise<OverviewReport> {
   const start = now - hours * HOUR_MS
   const [all, agents] = await Promise.all([getAllTargets(), listProbeAgentSummaries()])
   const unmeasured = await getNeverAnswered(all.filter(isClosedPortCheck).map(target => target.id))
-  const targets = all.filter(target => !unmeasured.has(target.id))
+  const targets = all.filter(target => !unmeasured.has(target.id) && !isBlacklistMonitor(target))
 
   // A monitor measured from several probes is a line for each: what one sees
   // is not what another does, and an event is about the probe that saw it. The
@@ -334,8 +338,12 @@ export async function readOverview(hours = 24, now = Date.now()): Promise<Overvi
   const outages = await Promise.all(agents.map(async agent => [agent.id, await probeAgentOutages(agent.id, start, now)] as const))
 
   const report = buildOverview({ start, end: now, targets: pairs, readings, probeAgentOutages: Object.fromEntries(outages) })
+  // Blacklist checks are left out of the day, and stand on their own: where each is listed on its latest reading.
+  const checks = all.filter(isBlacklistMonitor)
+  const blacklists = checks.length > 0 ? summarizeBlacklists(checks, await getLatestMeasurementForAllTargets(), await hasSndsKey()) : null
   return {
     ...report,
+    blacklists,
     // The monitors' own figures are their first probe's.
     targets: report.targets.filter(each => !each.targetId.includes(PAIR_SEPARATOR)),
     events: report.events.map(event => ({

@@ -1,5 +1,6 @@
 import type { IpVersion, ProbeConfig, ProbeType } from '@/types/probe'
 import { resolverLabel } from './dns/resolvers'
+import { parseBlacklistTarget } from './blacklist/address'
 import { classifyHost } from './host'
 import { DEFAULT_HEARTBEAT_GRACE, DEFAULT_HEARTBEAT_PERIOD, formatDuration } from '../heartbeat/timing'
 import { DEFAULT_PING_PACKETS, dnsQueryNameFor, GAME_QUERY_INFO, httpUrlFor, isAddressRecord, nameRecordType } from './config'
@@ -151,6 +152,20 @@ const VOCABULARY: Record<ProbeType, ProbeVocabulary> = {
     unit: 'checks',
     summarize: (_latency, loss) => `${loss}% of checks failed`,
   },
+  blacklist: {
+    method: 'Blacklist',
+    latencyTitle: 'Lookup',
+    latencyLabel: 'Blocklists are not timed',
+    lossTitle: 'Listed Checks',
+    lossLabel: 'Average share of checks where it was on a blocklist',
+    jitterLabel: 'Blocklists are not timed',
+    noJitter: true,
+    outcomes: checkOutcomes,
+    chartTitle: 'Blocklist checks',
+    noLoss: 'No listed checks in this window',
+    unit: 'checks',
+    summarize: (_latency, loss) => `${loss}% of checks found it listed`,
+  },
   ssl: {
     method: 'SSL',
     latencyTitle: 'Median Handshake Time',
@@ -221,12 +236,18 @@ function familyNote(ipVersion: IpVersion): string {
  * settings — the difference between the target kinds, spelled out where the
  * choice is made. Empty until the address is something probeable.
  */
+const BLACKLIST_NOTE = (host: string) =>
+  `Asks public blocklists (DNSBL and URIBL) over DNS whether ${host} is listed on any, every few hours whatever the interval. Down, and names the lists, if it is on any. Keeps where it is listed, with the codes and reasons, and the lists that could not be asked. Spamhaus refuses public resolvers, which a DQS key or a resolver of your own fixes.`
+
 export function describeProbe(
   host: string,
   probeType: ProbeType,
   ipVersion: IpVersion = 'auto',
   config: ProbeConfig = {}
 ): string {
+  // Its address may be a range, which is not a host as the others are.
+  if (probeType === 'blacklist') return parseBlacklistTarget(host).ok ? BLACKLIST_NOTE(host) : ''
+
   const kind = classifyHost(host)
   if (kind === 'invalid') return ''
 

@@ -12,6 +12,7 @@ const TYPE_LABEL: Record<TargetType, string> = {
   heartbeat: 'Cron',
   ssl: 'SSL',
   domainExpiry: 'Domain',
+  blacklist: 'Blacklist',
 }
 
 /** What kind of target this is, and so what its readings mean. */

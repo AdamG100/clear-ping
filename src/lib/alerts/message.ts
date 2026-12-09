@@ -2,6 +2,7 @@ import type { ProbeVerdict } from '@/types/alert-rules';
 import { ALERT_METRIC_LABELS, type AlertEvent, type AlertMetric } from '@/types/probe';
 import { groupLabel } from '@/lib/targets/group-path';
 import { displayTimeZone, formatMoment } from '@/lib/time-zone';
+import { LISTED_CAUSE } from './cause';
 import { alertTitle, describeCondition } from './delivery';
 import { customMessage } from './actions';
 import { conditionsOf, describePolicy, policyOf } from './rules';
@@ -166,7 +167,8 @@ function headline(event: AlertEvent): string {
   if (event.transition === 'resolved') return `${event.targetName} has recovered`;
   switch (event.metric) {
     case 'unreachable':
-      return `${event.targetName} is not responding`;
+      // A blocklist monitor is answering, and is listed.
+      return event.cause?.startsWith(LISTED_CAUSE) ? `${event.targetName} is on a blocklist` : `${event.targetName} is not responding`;
     case 'cronMissed':
       return `${event.targetName} missed a run`;
     case 'httpStatus':

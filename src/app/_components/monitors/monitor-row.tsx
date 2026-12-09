@@ -1,11 +1,11 @@
 'use client'
 
 import { memo, type CSSProperties } from 'react'
-import type { PointerEvent as ReactPointerEvent } from 'react'
 import { Activity } from 'lucide-react'
 import { Checkbox } from '@/components/arc/checkbox/checkbox'
 import { Tooltip } from '@/components/arc/tooltip/tooltip'
 import { useToast } from '@/components/notifications'
+import type { TreeGrip } from '@/components/reorderable-tree'
 import { copyText } from '@/lib/clipboard'
 import { targetAddressLabel } from '@/lib/probes/config'
 import { addressFamilyFor, isDualStack } from '@/lib/probes/host'
@@ -23,6 +23,7 @@ import { KIND_ICON } from './kind-icon'
 import { ROW_GRID, SHOW_FROM_2XL, SHOW_FROM_4XL } from './columns'
 import { LastCheck } from './last-check'
 import { monitorMenuItems, RightClickMenu, type MonitorActions } from './menu'
+import { RowGrip } from './row-grip'
 import { RowMenu } from './row-menu'
 import { Sparkline } from './sparkline'
 import { StatusPill } from './status-pill'
@@ -38,10 +39,9 @@ export interface MonitorRowProps {
   onCheckedChange?: (id: string, checked: boolean) => void
   /** How far in the group's depth sets it: the monitor's own indent, in pixels. */
   indent?: number
-  /** The copy that follows the pointer during a drag: a picture of the row, not a second set of controls. */
-  floating?: boolean
   actions: MonitorActions
-  onHandlePointerDown?: (id: string, event: ReactPointerEvent<HTMLElement>) => void
+  /** What makes the grip on its left move the row, where it can be moved (see the reorderable tree). */
+  grip?: TreeGrip
 }
 
 const measured = (day?: OverviewTarget) => (day && day.probes > 0 ? day.uptimePercent : null)
@@ -59,9 +59,8 @@ export const MonitorRow = memo(function MonitorRow({
   checked,
   onCheckedChange,
   indent = 0,
-  floating = false,
   actions,
-  onHandlePointerDown,
+  grip,
 }: MonitorRowProps) {
   const { notify, reportError } = useToast()
   const paused = target.status === 'paused'
@@ -70,7 +69,7 @@ export const MonitorRow = memo(function MonitorRow({
   const dualStack = isDualStack(target.host, target.ipVersion)
   const usesIpv6 = addressFamilyFor(target.host, target.ipVersion) === 6
   const Kind = KIND_ICON[kindOfProbe(target.probeType, target.probeConfig)] ?? Activity
-  const draggable = !deleting && (floating || onHandlePointerDown !== undefined)
+  const draggable = !deleting && grip !== undefined
 
   // The domain or address itself, not the URL or port around it.
   const copyAddress = () =>
@@ -84,7 +83,7 @@ export const MonitorRow = memo(function MonitorRow({
   const row = (
     <div
       role="row"
-      tabIndex={floating || deleting ? -1 : 0}
+      tabIndex={deleting ? -1 : 0}
       aria-selected={checked}
       aria-busy={deleting || undefined}
       onClick={() => actions.open?.(target.id)}
@@ -105,32 +104,13 @@ export const MonitorRow = memo(function MonitorRow({
       )}
     >
       <div role="cell" onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
-        {!floating && onCheckedChange && !deleting && (
+        {onCheckedChange && !deleting && (
           <Checkbox checked={checked} onCheckedChange={next => onCheckedChange(target.id, next === true)} aria-label={`Select ${target.name}`} />
         )}
       </div>
 
       <div role="cell" className="flex min-w-0 items-center gap-2.5 pl-[calc(var(--indent)/2)] @md/main:pl-(--indent)" style={{ '--indent': `${indent}px` } as CSSProperties}>
-        {draggable && (
-          <button
-            type="button"
-            tabIndex={floating ? -1 : undefined}
-            onPointerDown={event => onHandlePointerDown?.(target.id, event)}
-            onClick={event => event.stopPropagation()}
-            aria-label={`Drag to reorder ${target.name}`}
-            className={cn(
-              '-mr-1 shrink-0 cursor-grab touch-none p-0.5 transition-colors active:cursor-grabbing touch:px-1 touch:py-2',
-              floating
-                ? 'text-muted-foreground/70'
-                : 'text-muted-foreground/0 hover:text-muted-foreground/70! group-hover/monitor:text-muted-foreground/40 touch:text-muted-foreground/40'
-            )}
-          >
-            {/* The six dots as one path: a row has little room to spare for elements. */}
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={4} strokeLinecap="round" aria-hidden="true" className="h-3.5 w-3.5">
-              <path d="M9 12h.01M9 5h.01M9 19h.01M15 12h.01M15 5h.01M15 19h.01" />
-            </svg>
-          </button>
-        )}
+        {draggable && grip && <RowGrip grip={grip} hoverGroup="monitor" />}
         <span
           className={cn(
             'hidden size-9 shrink-0 items-center justify-center rounded-xl @md/main:flex',
@@ -180,11 +160,11 @@ export const MonitorRow = memo(function MonitorRow({
         {paused ? '—' : <LastCheck at={target.lastCheck} />}
       </div>
 
-      <div role="cell">{!floating && !deleting && <RowMenu label={`Actions for ${target.name}`} items={items} />}</div>
+      <div role="cell">{!deleting && <RowMenu label={`Actions for ${target.name}`} items={items} />}</div>
     </div>
   )
 
   // A right-click on the row opens the same menu as its "…".
-  if (floating || deleting) return row
+  if (deleting) return row
   return <RightClickMenu label={`Actions for ${target.name}`} items={items}>{row}</RightClickMenu>
 })

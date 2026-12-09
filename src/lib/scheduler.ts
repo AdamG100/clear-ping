@@ -23,7 +23,7 @@ import { asksForTrace, evaluateAlerts, getAlerts, shouldTraceOnAlert } from './a
 import { FOLLOW_UP_INTERVAL_MS, runFollowUps } from './alerts/follow-up';
 import { flushAlerts, queueAlert } from './alerts/outbox';
 import { graceOf, missedMessage, missIsDue, periodOf } from './heartbeat/timing';
-import { isNotRecorded } from './probes/domain';
+import { isNotRecorded } from './probes/unrecorded';
 import { heartbeatStates, noteMissedRun } from './heartbeat/store';
 import { failedProbe } from './probes/result';
 import { cleanOldTraceroutes, ensureTracerouteSchema, lastAlertTraceAt, traceAndStore, trimAlertTraces } from './traceroute/store';

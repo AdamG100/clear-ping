@@ -1,13 +1,13 @@
 import type { ProbeAgentSummary, ProbeId } from './probe-agent';
 import type { AlertRuleSettings, ConditionResult, ProbeVerdict } from './alert-rules';
 
-export type ProbeType = 'ping' | 'arp' | 'dns' | 'tcp' | 'game' | 'http' | 'heartbeat' | 'ssl' | 'domainExpiry';
+export type ProbeType = 'ping' | 'arp' | 'dns' | 'tcp' | 'game' | 'http' | 'heartbeat' | 'ssl' | 'domainExpiry' | 'blacklist';
 
 export type ProbeStatus = 'active' | 'paused' | 'error';
 
 export type TimeRange = '1h' | '3h' | '6h' | '12h' | '24h' | '2d' | '7d' | '30d' | '90d';
 
-export type TargetType = 'ip' | 'domain' | 'arp' | 'dns' | 'tcp' | 'game' | 'http' | 'heartbeat' | 'ssl' | 'domainExpiry';
+export type TargetType = 'ip' | 'domain' | 'arp' | 'dns' | 'tcp' | 'game' | 'http' | 'heartbeat' | 'ssl' | 'domainExpiry' | 'blacklist';
 
 /**
  * How a game server probe asks the server how it is: in the game's own query,
@@ -166,6 +166,12 @@ export interface ProbeConfig {
    * on every probe. Absent for the system resolver alone.
    */
   resolvers?: DnsResolver[];
+  /** blacklist: how often the lists are asked, in hours, when not the 6 most monitors use. */
+  checkHours?: number;
+  /** blacklist: the ids of the lists to ask, when not the ones that are on to begin with. */
+  lists?: string[];
+  /** blacklist: the DNS server to ask the lists through, an IP address, when not this machine's own. */
+  resolver?: string;
 }
 
 /**
@@ -190,6 +196,8 @@ export interface ProbeDetails {
   tlsProtocol?: string;
   /** domainExpiry: what the registry says of the domain. */
   domain?: DomainReading;
+  /** blacklist: where the address or domain is listed, and what could not be asked. */
+  blacklist?: BlacklistReading;
   /** dns: the answer to the last query that got one. */
   answers?: string[];
   /** dns, with several resolvers: how each of them did, in the order they are listed. */
@@ -217,6 +225,49 @@ export interface DomainReading {
    * registration exists ("unregistered").
    */
   lookup?: 'unsupported' | 'error' | 'unregistered';
+}
+
+/** One address (or domain) a blocklist has, with what it answered for it. */
+export interface BlacklistHit {
+  /** The address or domain it is for. */
+  address: string;
+  /** What the list answered, such as 127.0.0.2. */
+  codes: string[];
+  /** What the codes mean, where the list says. */
+  meaning?: string[];
+  /** The list's own reason, from its TXT record. */
+  reason?: string;
+}
+
+/** How one blocklist answered: it has some of the addresses, has none, or could not be asked. */
+export interface BlacklistListResult {
+  /** The list's id in the catalogue. */
+  list: string;
+  state: 'listed' | 'clean' | 'unanswered';
+  /** listed: the addresses it has (the first 50), with what it said for each. */
+  hits?: BlacklistHit[];
+  /** listed: how many addresses it has, when more than `hits` holds. */
+  hitCount?: number;
+  /** unanswered: why. */
+  why?: string;
+  /** unanswered: the list was not asked because the key it needs is not set. */
+  needsKey?: true;
+}
+
+/** Where a monitored set of addresses and domains is listed, as of one check: a result for every list asked. */
+export interface BlacklistReading {
+  /** Lists that gave an answer (listed or clean). */
+  checked: number;
+  /** Every list that was asked. */
+  results: BlacklistListResult[];
+  /** How many addresses and domains were asked about. */
+  addresses: number;
+  /** What a name resolves to: an address's reverse DNS (PTR) name, or a domain's address. A few only. */
+  names?: Record<string, string>;
+  /** Set when not one list could be asked, so nothing is known. */
+  lookup?: 'error';
+  /** Microsoft SNDS lists were meant to be asked but no SNDS key is set, so they were left out. */
+  sndsKeyMissing?: true;
 }
 
 /** What is known of a certificate a server presented. */

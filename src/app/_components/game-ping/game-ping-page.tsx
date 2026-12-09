@@ -1,11 +1,11 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ExternalLink, Gamepad2, Play, Square } from 'lucide-react'
+import { ExternalLink, Play, Square } from 'lucide-react'
 import { Alert } from '@/components/arc/alert/alert'
 import { Badge } from '@/components/arc/badge/badge'
 import { Button } from '@/components/arc/button/button'
-import { EmptyState } from '@/components/arc/empty-state/empty-state'
+import { EmptyScreen } from '@/components/empty-screen'
 import { Select } from '@/components/arc/select/select'
 import SegmentedControl from '@/components/arc/segmented-control/segmented-control'
 import { Skeleton } from '@/components/arc/skeleton/skeleton'
@@ -194,10 +194,11 @@ export function GamePingPage({ game, probes, readOnly, onPickGame, onMonitor, on
 
       {!game ? (
         <section className={PANEL}>
-          <EmptyState
-            icon={<Gamepad2 {...ICON} size={20} />}
+          <EmptyScreen
+            art="game"
             title="Choose a game"
             description="Each of its regions is pinged from the local probe and every probe agent that is online, side by side, so you can see which region each of your networks reaches best."
+            guide="/docs/game-server-ping"
           />
         </section>
       ) : (
@@ -264,7 +265,7 @@ export function GamePingPage({ game, probes, readOnly, onPickGame, onMonitor, on
           )}
           {regions && regions.length === 0 && (
             <section className={PANEL}>
-              <EmptyState title="No regions listed" description="The list this game's regions come from has none at the moment." />
+              <EmptyScreen compact art="missing" title="No regions listed" description="The list this game's regions come from has none at the moment." />
             </section>
           )}
         </>

@@ -29,6 +29,15 @@ describe('crumbs', () => {
     expect(labels(view(null, { monitor: { id: 'm1', name: 'Cloudflare', group: undefined } }))).toEqual(['Monitors', 'Cloudflare'])
   })
 
+  it('files a blacklist check under Blacklists, not Monitors', () => {
+    expect(labels(view({ kind: 'blacklists' }))).toEqual(['Blacklists'])
+    expect(labels(view(null, { monitor: { id: 'b1', name: 'Mail server', group: 'Mail', blacklist: true } }))).toEqual(['Blacklists', 'Mail server'])
+    expect(labels(view({ kind: 'target-new', monitorKind: 'blacklist' }))).toEqual(['Blacklists', 'New blacklist check'])
+    const edit = crumbsFor(view({ kind: 'target-edit', id: 'b1' }), { ...names, monitor: () => 'Mail server', isBlacklist: () => true })
+    expect(edit.map(crumb => crumb.label)).toEqual(['Blacklists', 'Mail server', 'Edit'])
+    expect(edit[0].to).toEqual({ kind: 'page', page: { kind: 'blacklists' } })
+  })
+
   it('ends a group view at the group', () => {
     expect(labels(view(null, { group: 'Home/Lab' }))).toEqual(['Monitors', 'Home', 'Lab'])
   })

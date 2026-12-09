@@ -22,7 +22,7 @@ describe('dashboard pages', () => {
   })
 
   it('gives each page an address that reads back as the same page', () => {
-    const pages: DashboardPage[] = [{ kind: 'overview' }, { kind: 'monitors' }, { kind: 'alerts' }, { kind: 'patch-notes' }, ...SETTINGS_SECTIONS.map(section => ({ kind: 'settings' as const, section }))]
+    const pages: DashboardPage[] = [{ kind: 'overview' }, { kind: 'monitors' }, { kind: 'blacklists' }, { kind: 'alerts' }, { kind: 'patch-notes' }, ...SETTINGS_SECTIONS.map(section => ({ kind: 'settings' as const, section }))]
     for (const page of pages) expect(pageFromPath(pathOf(page))).toEqual(page)
     expect(pathOf(null)).toBe('/')
     expect(pathOf({ kind: 'settings', section: 'access' })).toBe('/settings')

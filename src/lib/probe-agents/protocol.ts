@@ -93,8 +93,8 @@ export function readProbeRequest(raw: unknown): Checked<ProbeAgentProbeRequest> 
   if (typeof id !== 'string' || !id || id.length > 100) return { ok: false, error: 'Invalid target id' };
   if (typeof host !== 'string' || !isValidHost(host)) return { ok: false, error: 'Invalid host' };
   if (!isProbeType(probeType)) return { ok: false, error: 'Invalid probe type' };
-  // Registries are asked from the dashboard, and a cron job calls it: neither is a reading a probe agent takes.
-  if (probeType === 'domainExpiry' || probeType === 'heartbeat') return { ok: false, error: 'Not taken from a probe agent' };
+  // Registries and blocklists are asked from the dashboard, and a cron job calls it: neither is a reading a probe agent takes.
+  if (probeType === 'domainExpiry' || probeType === 'blacklist' || probeType === 'heartbeat') return { ok: false, error: 'Not taken from a probe agent' };
   if (ipVersion !== undefined && !isIpVersion(ipVersion)) return { ok: false, error: 'Invalid IP version' };
 
   const config = validateProbeConfig(probeType, host, target.probeConfig);

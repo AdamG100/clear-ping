@@ -7,6 +7,7 @@
  */
 
 import { getBgpMonitor } from './bgp/monitor';
+import { startSnds } from './blacklists/snds';
 import { startScheduler } from './scheduler';
 import { initDatabase } from './db/database';
 import { startMaintenanceSchedule } from './db/maintenance';
@@ -41,6 +42,8 @@ export function initializeServer(): Promise<void> {
       await initDatabase();
       // Held in memory from here on, for what reads it without waiting.
       await getPrivacySettings();
+      // Blacklist checks read Microsoft's SNDS feeds through this, when a key is set.
+      startSnds();
 
       if (process.env.CLEARPING_EXTERNAL_PROBER === '1') {
         console.log('[Init] External prober configured; scheduler not started here');

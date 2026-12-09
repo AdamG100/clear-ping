@@ -1,5 +1,19 @@
 @AGENTS.md
 
+## Keeping sessions light
+
+Everything read stays in the conversation and is read again on every reply,
+so read only what the task needs:
+- Search first, then read the part that matters (`offset`/`limit`), not whole
+  files; the big ones (`dashboard.tsx`, `settings-page.tsx`, `database.ts`,
+  `tools.ts`, `migrations.ts`) are thousands of lines.
+- Read only the Next.js guide in `node_modules/next/dist/docs/` that the change
+  touches, not the folder.
+- To check the UI, take one screenshot of the part that changed. Avoid
+  full-page accessibility snapshots, which can be hundreds of kilobytes each.
+- Hand searches and routine edits to a Sonnet or Haiku subagent, which reports
+  back a summary instead of filling this conversation.
+
 ## Getting work to main
 
 Commit on a short-lived branch from `main`, never on `main`. When the work is
@@ -150,7 +164,7 @@ Things that bite:
   expandable-card (a `leading` slot for a status dot), slider (a `hideLabel`, for a slider beside a field that shows the label), dropdown-menu (a
   `trigger` of the caller's own, an `align`, and a `trailing` slot and
   `ariaLabel` on an item, for a menu that lists pages, with a count), context-menu (a `trigger` of `contextmenu`, for a right-click on a row that opens on a click), timeline (a `unit` for
-  what its day count counts), alert (its body can hold paragraphs and lists, and a circled tick
+  what its day count counts), accordion (a title can be more than text, and an `onOpenChange`), alert (its body can hold paragraphs and lists, and a circled tick
   for success, like the circled icons of the other tones), lib/use-copy-feedback
   (copies through `src/lib/clipboard.ts`, which works over plain HTTP), and the fields (input,
   textarea, password, search, number, tag input, select), whose focus border is

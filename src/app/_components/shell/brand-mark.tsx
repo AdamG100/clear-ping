@@ -13,7 +13,7 @@ export function BrandMark({ className }: { className?: string }) {
       <svg viewBox="0 0 20 14" className="h-4 w-5" fill="none">
         <path
           d="M1 9 L4 8 L7 10 L10 3 L13 7 L16 6 L19 6.5"
-          stroke="var(--signal-perfect)"
+          stroke="var(--accent)"
           strokeWidth="1.5"
           strokeLinecap="round"
           strokeLinejoin="round"

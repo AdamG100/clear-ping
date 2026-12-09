@@ -11,7 +11,7 @@
 import { isMonitorKind, type MonitorKind } from '@/lib/targets/kinds'
 
 /** The sections of Settings, in the order its menu lists them. */
-export const SETTINGS_SECTIONS = ['access', 'sign-in', 'keys', 'sso', 'accounts', 'privacy', 'probes', 'notifications', 'routing', 'activity', 'maintenance', 'assistant'] as const
+export const SETTINGS_SECTIONS = ['access', 'sign-in', 'keys', 'sso', 'accounts', 'privacy', 'probes', 'notifications', 'blacklists', 'routing', 'activity', 'maintenance', 'assistant'] as const
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]
 
 /** What each section is called, in Settings' menu and in the breadcrumbs. */
@@ -24,6 +24,7 @@ export const SETTINGS_SECTION_LABELS: Record<SettingsSection, string> = {
   privacy: 'Privacy',
   probes: 'Probes',
   notifications: 'Notifications',
+  blacklists: 'Blacklists',
   routing: 'Routing',
   activity: 'Activity',
   maintenance: 'Maintenance',
@@ -31,7 +32,7 @@ export const SETTINGS_SECTION_LABELS: Record<SettingsSection, string> = {
 }
 
 /** The sections only an admin sees. */
-export const ADMIN_ONLY_SETTINGS: ReadonlySet<SettingsSection> = new Set<SettingsSection>(['access', 'probes', 'notifications', 'routing', 'maintenance', 'activity'])
+export const ADMIN_ONLY_SETTINGS: ReadonlySet<SettingsSection> = new Set<SettingsSection>(['access', 'probes', 'notifications', 'blacklists', 'routing', 'maintenance', 'activity'])
 
 /** Where Settings opens when no section is asked for. */
 export const DEFAULT_SETTINGS_SECTION: SettingsSection = 'access'
@@ -41,6 +42,8 @@ export type DashboardPage =
   | { kind: 'overview' }
   /** Every monitor in a table, with its groups: where monitors are found, searched and managed. */
   | { kind: 'monitors' }
+  /** Blacklist checks, which are about sending reputation and not uptime: one row for each, and where one is added. */
+  | { kind: 'blacklists' }
   | { kind: 'alerts' }
   /** The form for a new alert, in the main pane rather than a panel over it. */
   | { kind: 'alert-new' }
@@ -127,6 +130,7 @@ export function pageFromPath(pathname: string): DashboardPage | null {
   if (rest.length > 0) return null
   if (first === 'overview' && !second) return { kind: 'overview' }
   if (first === 'alerts' && !second) return { kind: 'alerts' }
+  if (first === 'blacklists' && !second) return { kind: 'blacklists' }
   if (first === 'patch-notes' && !second) return { kind: 'patch-notes' }
   if (first === 'settings') {
     if (!second) return { kind: 'settings', section: DEFAULT_SETTINGS_SECTION }

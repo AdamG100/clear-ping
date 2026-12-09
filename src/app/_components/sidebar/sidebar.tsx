@@ -2,7 +2,8 @@
 
 import { memo, useEffect, useMemo, useRef } from 'react'
 import type { ReactNode } from 'react'
-import { BookOpen, Bell, Gamepad2, LayoutDashboard, ListChecks, Network, PanelLeftClose, ScrollText, Settings, X } from 'lucide-react'
+import { PanelLeftClose, X } from 'lucide-react'
+import { AlertsIcon, BlacklistsIcon, GamePingIcon, GuidesIcon, MonitorsIcon, OverviewIcon, PatchNotesIcon, ProbesIcon, SettingsIcon } from './nav-icons'
 import { motion, useReducedMotion, type TargetAndTransition } from 'motion/react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/arc/button/button'
@@ -19,6 +20,8 @@ import { UpdateNotice, useVersionStatus, VersionBadge } from './version-badge'
 import { SIDEBAR_COLLAPSE_BUTTON_ID, useSidebarCollapsed } from './use-sidebar-drawer'
 
 const ICON = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const
+/** The pages' own icons, a size up from the sidebar's other ones. */
+const NAV_ICON = { ...ICON, size: 18 } as const
 
 /** The guides, which are part of ClearPing itself. */
 const DOCS_URL = '/docs'
@@ -118,7 +121,7 @@ function SidebarFold({ className, full, rail }: { className: string; full: React
 // ─── The sidebar ────────────────────────────────────────────────────────────
 
 /** The page the main pane is showing, as far as the sidebar marks one. */
-export type SidebarPage = 'overview' | 'monitors' | 'alerts' | 'routing' | 'game-ping' | 'settings' | 'patch-notes'
+export type SidebarPage = 'overview' | 'monitors' | 'blacklists' | 'alerts' | 'routing' | 'game-ping' | 'settings' | 'patch-notes'
 
 interface SidebarProps {
   /**
@@ -150,6 +153,9 @@ interface SidebarProps {
   routingEnabled?: boolean
   /** Open Settings where Routing is turned on, for whoever may; otherwise its row does nothing while off. */
   onTurnOnRouting?: () => void
+  onOpenBlacklists?: () => void
+  /** Blacklist checks that are listed somewhere. */
+  listedBlacklists?: number
   onOpenGamePing?: () => void
   onOpenSettings: () => void
   /** Opens the patch notes. */
@@ -185,6 +191,8 @@ function SidebarView({
   routingTrouble = 0,
   routingEnabled = true,
   onTurnOnRouting,
+  onOpenBlacklists,
+  listedBlacklists = 0,
   onOpenGamePing,
   onOpenSettings,
   onOpenPatchNotes,
@@ -205,19 +213,32 @@ function SidebarView({
   // before, and a tool is left out where it is not offered at all.
   const pages = useMemo<NavItem[]>(() => {
     const items: NavItem[] = [
-      { key: 'overview', icon: <LayoutDashboard {...ICON} />, label: 'Overview', current: current === 'overview', onOpen: onOpenOverview },
+      { key: 'overview', icon: <OverviewIcon {...NAV_ICON} />, label: 'Overview', current: current === 'overview', onOpen: onOpenOverview },
       {
         key: 'monitors',
-        icon: <ListChecks {...ICON} />,
+        icon: <MonitorsIcon {...NAV_ICON} />,
         label: 'Monitors',
         current: current === 'monitors',
         onOpen: onOpenMonitors,
         count: failingMonitors,
         countLabel: `${failingMonitors} failing`,
       },
+      ...(onOpenBlacklists
+        ? [
+            {
+              key: 'blacklists',
+              icon: <BlacklistsIcon {...NAV_ICON} />,
+              label: 'Blacklists',
+              current: current === 'blacklists',
+              onOpen: onOpenBlacklists,
+              count: listedBlacklists,
+              countLabel: `${listedBlacklists} listed`,
+            } satisfies NavItem,
+          ]
+        : []),
       {
         key: 'alerts',
-        icon: <Bell {...ICON} />,
+        icon: <AlertsIcon {...NAV_ICON} />,
         label: 'Alerts',
         current: current === 'alerts',
         onOpen: onOpenAlerts,
@@ -228,7 +249,7 @@ function SidebarView({
     if (onOpenRouting) {
       items.push({
         key: 'routing',
-        icon: <Network {...ICON} />,
+        icon: <ProbesIcon {...NAV_ICON} />,
         label: 'Routing',
         current: current === 'routing',
         // Off, it is still the way to where it is turned on.
@@ -244,28 +265,28 @@ function SidebarView({
       })
     }
     if (onOpenGamePing) {
-      items.push({ key: 'game-ping', icon: <Gamepad2 {...ICON} />, label: 'Game Server Ping', current: current === 'game-ping', onOpen: onOpenGamePing })
+      items.push({ key: 'game-ping', icon: <GamePingIcon {...NAV_ICON} />, label: 'Game Server Ping', current: current === 'game-ping', onOpen: onOpenGamePing })
     }
     items.push({
       key: 'settings',
-      icon: <Settings {...ICON} />,
+      icon: <SettingsIcon {...NAV_ICON} />,
       label: 'Settings',
       current: current === 'settings',
       onOpen: onOpenSettings,
     })
     return items
-  }, [current, onOpenOverview, onOpenMonitors, failingMonitors, onOpenAlerts, firingAlerts, onOpenRouting, routingEnabled, onTurnOnRouting, routingTrouble, onOpenGamePing, onOpenSettings])
+  }, [current, onOpenOverview, onOpenMonitors, failingMonitors, onOpenAlerts, firingAlerts, onOpenBlacklists, listedBlacklists, onOpenRouting, routingEnabled, onTurnOnRouting, routingTrouble, onOpenGamePing, onOpenSettings])
 
   const help = useMemo<NavItem[]>(
     () => [
       {
         key: 'docs',
-        icon: <BookOpen {...ICON} />,
+        icon: <GuidesIcon {...NAV_ICON} />,
         label: 'Documentation',
         current: false,
         onOpen: () => window.location.assign(DOCS_URL),
       },
-      { key: 'patch-notes', icon: <ScrollText {...ICON} />, label: 'Patch notes', current: current === 'patch-notes', onOpen: onOpenPatchNotes },
+      { key: 'patch-notes', icon: <PatchNotesIcon {...NAV_ICON} />, label: 'Patch notes', current: current === 'patch-notes', onOpen: onOpenPatchNotes },
     ],
     [current, onOpenPatchNotes]
   )

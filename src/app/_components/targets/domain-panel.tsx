@@ -22,7 +22,7 @@ interface DomainPanelProps {
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 /** Each lookup in the period as one mark: answered or not. */
-function Lookups({ points, statistics }: Pick<DomainPanelProps, 'points' | 'statistics'>) {
+export function Lookups({ points, statistics, caption = 'The registry is asked twice a day', noun = 'lookup', answered: answeredWord = 'answered' }: Pick<DomainPanelProps, 'points' | 'statistics'> & { caption?: string; noun?: string; answered?: string }) {
   const looked = points.filter(point => point.sampleCount > 0)
   const failed = statistics?.failedProbes ?? looked.filter(point => point.isOnline === false).length
   const count = statistics?.sampleCount ?? looked.length
@@ -30,30 +30,30 @@ function Lookups({ points, statistics }: Pick<DomainPanelProps, 'points' | 'stat
   return (
     <section className="rounded-3xl border border-border bg-card px-4 py-4 @2xl/main:px-6">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-sm font-medium text-foreground">Lookups</h2>
-        <p className="text-xs text-muted-foreground">The registry is asked twice a day</p>
+        <h2 className="text-sm font-medium text-foreground">{sentence(noun)}s</h2>
+        <p className="text-xs text-muted-foreground">{caption}</p>
       </div>
       {count === 0 ? (
         <p className="mt-2 text-sm text-muted-foreground">
-          No lookups in the last 30 days. Use Measure now to look it up straight away.
+          No {noun}s in the last 30 days. Use Measure now to take one straight away.
         </p>
       ) : (
         <>
           <p className="mt-1 text-sm text-foreground">
-            {count} lookup{count === 1 ? '' : 's'} in the last 30 days, {failed === 0 ? 'all answered' : `${failed} not answered`}
+            {count} {noun}{count === 1 ? '' : 's'} in the last 30 days, {failed === 0 ? `all ${answeredWord}` : `${failed} not ${answeredWord}`}
           </p>
-          <ol className="mt-3 flex flex-wrap gap-1" aria-label="Lookups, oldest first">
+          <ol className="mt-3 flex flex-wrap gap-1" aria-label={`${sentence(noun)}s, oldest first`}>
             {looked.map(point => {
               const answered = point.isOnline !== false && (point.packetLoss ?? 0) < 100
               const when = formatInZone(point.timestamp, 'en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
               return (
                 <li key={point.timestamp.getTime()}>
-                  <Tooltip content={`${when}: ${answered ? 'answered' : 'not answered'}`}>
+                  <Tooltip content={`${when}: ${answered ? answeredWord : `not ${answeredWord}`}`}>
                     <span
                       role="img"
                       className="block h-5 w-2 rounded-sm"
                       style={{ backgroundColor: answered ? 'var(--success)' : 'var(--danger)' }}
-                      aria-label={`${when}, ${answered ? 'answered' : 'not answered'}`}
+                      aria-label={`${when}, ${answered ? answeredWord : `not ${answeredWord}`}`}
                     />
                   </Tooltip>
                 </li>

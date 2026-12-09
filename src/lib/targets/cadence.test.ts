@@ -50,3 +50,17 @@ describe('rangeFor', () => {
     expect(rangeFor('domainExpiry', {}, 43_200, '90d')).toBe('30d')
   })
 })
+
+describe('a blacklist monitor', () => {
+  it('is read every 6 hours unless its settings say 1 to 24, whatever interval was chosen', () => {
+    expect(readingEvery('blacklist', {}, 30)).toBe(6 * 3600)
+    expect(readingEvery('blacklist', { checkHours: 1 }, 3600)).toBe(3600)
+    expect(readingEvery('blacklist', { checkHours: 24 }, 60)).toBe(86_400)
+  })
+
+  it('has its own pace and place, and a page with the last 30 days', () => {
+    expect(hasOwnCadence('blacklist')).toBe(true)
+    expect(runsHereOnly('blacklist')).toBe(true)
+    expect(rangeFor('blacklist', {}, 21_600, '1h')).toBe('30d')
+  })
+})

@@ -1,4 +1,5 @@
 import type { ProbeResult } from '@/types/probe';
+import { listedNames } from '../probes/blacklist/standing';
 
 /**
  * What most likely broke, from what the failing reading said, in a few words
@@ -6,7 +7,15 @@ import type { ProbeResult } from '@/types/probe';
  * expired". Null when the reading does not say. Only a guess from the message
  * a probe gave, so the notification says "likely".
  */
+/** How a cause that is a blocklist listing begins, which a notification's headline looks for. */
+export const LISTED_CAUSE = 'it is listed on ';
+
 export function likelyCause(result: Pick<ProbeResult, 'success' | 'errorMessage' | 'details' | 'packetLoss' | 'latency'>, now: number): string | null {
+  const names = listedNames(result.details?.blacklist);
+  if (names.length > 0) {
+    return `${LISTED_CAUSE}${names.slice(0, 6).join(', ')}${names.length > 6 ? ` and ${names.length - 6} more` : ''}`;
+  }
+
   const expires = result.details?.certExpiresAt;
   if (expires !== undefined && expires <= now) return 'its certificate has expired';
 

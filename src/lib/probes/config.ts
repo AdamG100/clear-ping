@@ -1,4 +1,6 @@
 import type { DnsRecordType, HttpHeader, HttpMethod, IpVersion, JsonCheck, JsonCheckOperator, ProbeConfig, ProbeType, Target, GameQuery } from '@/types/probe'
+import { summariseAddresses } from './blacklist/address'
+import { validateBlacklistSettings } from './blacklist/settings'
 import { validateResolvers } from './dns/resolvers'
 import { classifyHost, isIpv6, normalizeHost, resolverDomain } from './host'
 import { jsonCheckProblem, MAX_JSON_CHECKS } from './http/json-check'
@@ -18,7 +20,7 @@ import { DEFAULT_HEARTBEAT_GRACE, DEFAULT_HEARTBEAT_PERIOD, MAX_HEARTBEAT_GRACE,
  * Pure, with no Node imports: the add-target dialog runs this as you type.
  */
 
-export const PROBE_TYPES: readonly ProbeType[] = ['ping', 'arp', 'tcp', 'game', 'http', 'dns', 'heartbeat', 'ssl', 'domainExpiry']
+export const PROBE_TYPES: readonly ProbeType[] = ['ping', 'arp', 'tcp', 'game', 'http', 'dns', 'heartbeat', 'ssl', 'domainExpiry', 'blacklist']
 
 /**
  * Whether a probe counts packets of its own, so a target can ask for how many:
@@ -333,6 +335,9 @@ export function validateProbeConfig(probeType: ProbeType, host: string, raw: unk
       return { ok: true, config: {} }
     }
 
+    case 'blacklist':
+      return validateBlacklistSettings(host, input)
+
     case 'ssl': {
       const port = input.port ?? DEFAULT_PORT.https
       if (!isPort(port)) return { ok: false, error: 'The port must be between 1 and 65535' }
@@ -544,6 +549,8 @@ export function targetAddressLabel(target: Pick<Target, 'host' | 'probeType' | '
 
   if (target.probeType === 'heartbeat') return `Cron job, every ${formatDuration(config.period ?? DEFAULT_HEARTBEAT_PERIOD)}`
   if (target.probeType === 'http') return httpUrlFor(target.host, config)
+  // A blacklist check can cover many addresses: the first few, and how many more.
+  if (target.probeType === 'blacklist') return summariseAddresses(target.host, 3)
   if (target.probeType === 'ssl') return `${bracketIfIpv6(target.host)}:${config.port ?? DEFAULT_PORT.https}`
   if ((target.probeType === 'tcp' || target.probeType === 'game') && config.port) return `${bracketIfIpv6(target.host)}:${config.port}`
   return target.host

@@ -9,6 +9,7 @@ import { executeTcpProbe } from './tcp';
 import { executeGameProbe } from './game';
 import { executeSslProbe, sslOptionsOf } from './ssl';
 import { executeDomainProbe } from './domain';
+import { executeBlacklistProbe } from './blacklist';
 
 export type ProbeTarget = Pick<Target, 'id' | 'host' | 'probeType' | 'ipVersion' | 'probeConfig'>;
 
@@ -37,6 +38,8 @@ function runProbe(target: ProbeTarget, ipVersion: ProbeIpVersion): Promise<Probe
         : executeTcpProbe(id, host, { port: config.port, ipVersion });
     case 'domainExpiry':
       return executeDomainProbe(id, host);
+    case 'blacklist':
+      return executeBlacklistProbe(id, host, config);
     case 'ssl':
       return executeSslProbe(id, host, sslOptionsOf(config, ipVersion));
     case 'heartbeat':

@@ -1,5 +1,6 @@
 import type { IpVersion, ProbeConfig, ProbeType, Target, TargetDefinition } from '@/types/probe'
 import { normalizeGroupPath } from './group-path'
+import { parseBlacklistTarget } from '../probes/blacklist/address'
 import { classifyHost, IP_VERSIONS, isIpVersion, isValidHost, normalizeHost } from '../probes/host'
 import { ipVersionProblem, isProbeType, PROBE_TYPES, validateProbeConfig } from '../probes/config'
 import { hasOwnCadence, readingEvery } from './cadence'
@@ -42,7 +43,11 @@ export function validateTargetDefinition(raw: unknown): DefinitionValidation {
 
   // Reject hosts the probe could never use, rather than storing a target that
   // records 100% loss forever.
-  if (typeof host !== 'string' || !isValidHost(host)) {
+  // A blacklist monitor's address may also be a range of addresses.
+  if (typeof host !== 'string') return { ok: false, error: 'Invalid host: must be a hostname or an IPv4/IPv6 address' }
+  const range = probeType === 'blacklist' ? parseBlacklistTarget(host) : null
+  if (range && !range.ok) return { ok: false, error: range.error }
+  if (!range && !isValidHost(host)) {
     return { ok: false, error: 'Invalid host: must be a hostname or an IPv4/IPv6 address' }
   }
 
@@ -68,7 +73,7 @@ export function validateTargetDefinition(raw: unknown): DefinitionValidation {
     ok: true,
     target: {
       name,
-      host: normalizeHost(host),
+      host: range?.ok ? range.subject.text : normalizeHost(host),
       probeType,
       ipVersion: ipVersion ?? 'auto',
       probeConfig: config.config,

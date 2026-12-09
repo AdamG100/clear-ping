@@ -1,4 +1,5 @@
 import { TIME_RANGE_CONFIG, type ProbeConfig, type ProbeType, type TimeRange } from '@/types/probe'
+import { blacklistCheckSeconds } from '../probes/blacklist/cadence'
 import { DOMAIN_CHECK_SECONDS } from '../probes/domain/cadence'
 import { DEFAULT_HEARTBEAT_PERIOD, MIN_HEARTBEAT_PERIOD } from '../heartbeat/timing'
 
@@ -13,21 +14,22 @@ import { DEFAULT_HEARTBEAT_PERIOD, MIN_HEARTBEAT_PERIOD } from '../heartbeat/tim
 export function readingEvery(probeType: ProbeType, config: ProbeConfig | undefined, chosen: number): number {
   if (probeType === 'heartbeat') return Math.min(86_400, Math.max(MIN_HEARTBEAT_PERIOD, config?.period ?? DEFAULT_HEARTBEAT_PERIOD))
   if (probeType === 'domainExpiry') return DOMAIN_CHECK_SECONDS
+  if (probeType === 'blacklist') return blacklistCheckSeconds(config?.checkHours)
   return chosen
 }
 
 /** Kinds that are not on a schedule of their own choosing, so are not offered an interval. */
 export function hasOwnCadence(probeType: ProbeType): boolean {
-  return probeType === 'heartbeat' || probeType === 'domainExpiry'
+  return probeType === 'heartbeat' || probeType === 'domainExpiry' || probeType === 'blacklist'
 }
 
 /**
  * Kinds that are only ever taken from the dashboard, so where a monitor is
  * "probed from" is not a choice: a cron job calls the dashboard, and the
- * registries a domain is looked up at are asked from it.
+ * registries a domain is looked up at and the blocklists are asked from it.
  */
 export function runsHereOnly(probeType: ProbeType): boolean {
-  return probeType === 'heartbeat' || probeType === 'domainExpiry'
+  return probeType === 'heartbeat' || probeType === 'domainExpiry' || probeType === 'blacklist'
 }
 
 const RANGE_HOURS: readonly (readonly [TimeRange, number])[] = Object.entries(TIME_RANGE_CONFIG).map(([range, { hours }]) => [range as TimeRange, hours])
@@ -44,12 +46,12 @@ export function shortestRange(probeType: ProbeType, config: ProbeConfig | undefi
   return (RANGE_HOURS.find(([, hours]) => hours >= needed) ?? RANGE_HOURS[RANGE_HOURS.length - 1])[0]
 }
 
-/** A domain's page has no time range: its lookups are twice a day, and the last 30 days of them are shown. */
+/** A domain's page has no time range: its lookups are a few a day, and the last 30 days of them are shown. A blacklist monitor's too. */
 export const DOMAIN_RANGE: TimeRange = '30d'
 
 /** The range to show: the one chosen, or the shortest the monitor can fill when that is longer. */
 export function rangeFor(probeType: ProbeType, config: ProbeConfig | undefined, interval: number, chosen: TimeRange): TimeRange {
-  if (probeType === 'domainExpiry') return DOMAIN_RANGE
+  if (probeType === 'domainExpiry' || probeType === 'blacklist') return DOMAIN_RANGE
   const shortest = shortestRange(probeType, config, interval)
   return RANGE_HOURS.findIndex(([range]) => range === chosen) < RANGE_HOURS.findIndex(([range]) => range === shortest) ? shortest : chosen
 }
