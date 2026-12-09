@@ -29,6 +29,7 @@ import { CompareTrace, type CompareLine } from './compare-trace'
 import { RangeLoading, rangeLoadingLabel } from './range-loading'
 import { LossFigure } from './loss-figure'
 import { LossKey } from './loss-key'
+import { ProbeHeatmap } from './probe-heatmap'
 import { TraceSkeleton } from '../dashboard/skeleton'
 import { RightClickMenu } from '../monitors/menu'
 import { Masked } from '../privacy/masked'
@@ -247,6 +248,13 @@ interface ComparePanelProps {
   drawn?: string
   /** What each probe is called, for the lines' names. */
   probeNames?: ReadonlyMap<string, string>
+  /**
+   * With `probes` "all" on one monitor: draw the probes as a heatmap, a row each, in place of
+   * the lines. Choosing a row calls this with the probe's id. Which probes are working now
+   * (for a dot beside a row) goes in `probeOnline`.
+   */
+  onSelectProbe?: (probe: string) => void
+  probeOnline?: ReadonlyMap<string, boolean>
   /** In the table, each line's probe as a tag beside the monitor's name: for lines of many monitors and probes. */
   tagProbes?: boolean
   /** What the column of failures is called for these lines. "Loss" unless said. */
@@ -304,6 +312,8 @@ export function ComparePanel({
   probes,
   drawn,
   probeNames,
+  onSelectProbe,
+  probeOnline,
   tagProbes = false,
   lossLabel = 'Loss',
   note,
@@ -336,7 +346,7 @@ export function ComparePanel({
       // With the probe in a tag of its own, the name in the table leaves it out.
       const tag = tagProbes ? probeName : undefined
       const name = tag ? mask.text(nameSeries(target, series.family, series.resolver)) : line.label
-      return [{ line, name, tag, target, statistics: series.statistics, now: latestReading(series.points) }]
+      return [{ line, name, tag, target, probe: series.probe, points: series.points, statistics: series.statistics, now: latestReading(series.points) }]
     })
   }, [snapshot, targets, nameSeries, mask, probes, drawn, probeNames, tagProbes])
 
@@ -366,6 +376,8 @@ export function ComparePanel({
 
   const lines = useMemo(() => rows.map(row => row.line).filter(line => !hidden.has(line.key)), [rows, hidden])
   const hiddenCount = rows.length - lines.length
+  // One monitor from every probe: a heatmap, a row for each probe, reads better than many lines.
+  const heatmap = probes === 'all' && !split && !drawn && targets.length === 1 && onSelectProbe !== undefined
   const hasMeasurements = rows.some(row => (row.statistics?.sampleCount ?? 0) > 0)
 
   return (
@@ -420,7 +432,27 @@ export function ComparePanel({
               animate={{ opacity: 1 }}
               transition={{ duration: 0.2, ease: 'easeOut' }}
             >
-              {lines.length > 0 ? (
+              {heatmap ? (
+                <ProbeHeatmap
+                  probes={rows.flatMap(row =>
+                    row.probe
+                      ? [{
+                          id: row.probe,
+                          name: probeNames?.get(row.probe) ?? row.probe,
+                          points: row.points,
+                          median: row.statistics?.medianLatency ?? null,
+                          loss: row.statistics?.packetLoss ?? 0,
+                          online: probeOnline?.get(row.probe),
+                        }]
+                      : []
+                  )}
+                  start={snapshot.start}
+                  end={snapshot.end}
+                  lossLabel={lossLabel}
+                  onSelectProbe={onSelectProbe}
+                  mask={mask.text}
+                />
+              ) : lines.length > 0 ? (
                 <CompareTrace
                   lines={lines}
                   start={snapshot.start}
@@ -441,16 +473,18 @@ export function ComparePanel({
             </motion.div>
 
             {/* What the colours in the loss strips mean. */}
+            {!heatmap && (
             <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px]">
               <span className="text-muted-foreground">{lossLabel} in the strips:</span>
               <LossKey withClear={false} />
             </div>
+            )}
 
             {/* Which lines are drawn, said where the boxes that choose them
                 are, so it is plain that ticking them is how. One box ticks or
                 unticks them all, lined up over the rows' own: comparing two
                 lines among twenty starts from none, then the two ticked. */}
-            {rows.length > 1 && (
+            {rows.length > 1 && !heatmap && (
               <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 pl-1">
                 <Checkbox
                   label="All lines"
@@ -478,8 +512,8 @@ export function ComparePanel({
                 then the two that say again what the median and the loss do. */}
             <div className={rows.length > 1 ? 'mt-2' : 'mt-4'}>
               <SortableDataTable
-                caption="The lines on the chart"
-                itemName={{ one: 'line', other: 'lines' }}
+                caption={heatmap ? 'The probes, figures over the period' : 'The lines on the chart'}
+                itemName={heatmap ? { one: 'probe', other: 'probes' } : { one: 'line', other: 'lines' }}
                 rowKey="key"
                 rows={rows.map(({ line, name, tag, target, statistics, now }) => ({
                   key: line.key,
@@ -512,7 +546,7 @@ export function ComparePanel({
                               line's own colour, so it is the line's key too.
                               Held to the row's height; its hit area is the
                               full 44px all the same. */}
-                          <span className="-my-3 -ml-3 -mr-1 flex shrink-0">
+                          {!heatmap && <span className="-my-3 -ml-3 -mr-1 flex shrink-0">
                             <Checkbox
                               checked={!off}
                               onCheckedChange={() => {
@@ -522,7 +556,7 @@ export function ComparePanel({
                               aria-label={`Show ${line.label} on the chart`}
                               style={{ '--control-on': line.color, '--control-glyph': 'var(--surface)' } as CSSProperties}
                             />
-                          </span>
+                          </span>}
                           {onSelectTarget ? (
                             <Tooltip content={`Open ${target.name}`}>
                               <button
@@ -605,13 +639,19 @@ export function ComparePanel({
                 {note && <>{note} </>}
                 Time columns are in milliseconds, over the period shown.{' '}
                 <span className="touch:hidden">
-                  {rows.length > 2 && 'Point at a line or its loss strip to pick it out. '}
-                  {zoom ? 'Drag to zoom further · double-click the chart to reset.' : 'Drag across the chart to zoom in.'}
+                  {heatmap
+                    ? 'Click a probe or a square to see that probe on its own.'
+                    : <>
+                        {rows.length > 2 && 'Point at a line or its loss strip to pick it out. '}
+                        {zoom ? 'Drag to zoom further · double-click the chart to reset.' : 'Drag across the chart to zoom in.'}
+                      </>}
                 </span>
                 <span className="hidden touch:inline">
-                  {zoom
-                    ? 'Tap the chart for readings · drag sideways to zoom further.'
-                    : 'Tap the chart for readings · drag sideways to zoom in.'}
+                  {heatmap
+                    ? 'Tap a probe or a square to see that probe on its own.'
+                    : zoom
+                      ? 'Tap the chart for readings · drag sideways to zoom further.'
+                      : 'Tap the chart for readings · drag sideways to zoom in.'}
                 </span>
               </p>
             </div>

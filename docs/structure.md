@@ -56,7 +56,7 @@ src/
 | `bgp/` | BGP monitoring: following RIS Live (`ris-live.ts`) and asking RIPEstat (`ripestat.ts`), judging a prefix (`assess.ts`), learning what is normal for it (`learn.ts`), the monitor that runs it all (`monitor.ts`), keeping it (`store.ts`), how your networks reach a prefix, from this server and each probe agent (`home.ts`), when a route is flapping (`flapping.ts`), exchanges' peering LANs from PeeringDB (`exchanges.ts`), their members' addresses on them from IXPDB (`ixpdb.ts`), and the pure helpers the pages share (`prefix.ts`, `path.ts`, `collectors.ts`, `countries.ts`, and `scope.ts` for narrowing a prefix's page to a place or an upstream). |
 | `db/` | The database: opening and querying it, migrations, maintenance. |
 | `targets/` | Targets and groups as data: checking a new one, sharing, actions taken on several, group paths and health, the Monitors page's layout (`sidebar-layout.ts`), moving a monitor or group about it (`tree-move.ts`) and where a dragged row would land (`tree-drop.ts`), both pure, and how a monitor stands (`monitor-state.ts`). |
-| `charts/` | Readings turned into what is drawn: series, ticks, colours. |
+| `charts/` | Readings turned into what is drawn: series, ticks, colours, the probe heatmap (`probe-heatmap.ts`). |
 | `reports/` | Readings turned into words: outages, evidence for an ISP, where a target's loss is, and the day of readings the overview is worked out from (`day-readings.ts`). |
 | `mcp/` | The MCP server: the protocol and the tools. |
 | `security/` | Sign-in and everything around it, all through Better Auth: holding a sign-in back until a required factor is used (`step-up.ts`), and the headers pages are sent with (`headers.ts`). |

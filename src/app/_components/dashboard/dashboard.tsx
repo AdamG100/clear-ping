@@ -2244,10 +2244,15 @@ export function Dashboard() {
                   onResetZoom={handleResetZoom}
                   refreshKey={lastUpdated?.getTime()}
                   title={`${vocabulary.latencyTitle}: each probe`}
-                  description={`The same monitor from each probe that measures it, on a shared scale. The strips underneath mark when each one had ${vocabulary.lossTitle.toLowerCase()}.`}
+                  description={`The same monitor from each probe that measures it, worst first. A square is how fast replies were in that stretch of time; a coloured ring marks ${vocabulary.lossTitle.toLowerCase()}.`}
                   lossLabel={selectedTarget.probeType === 'ping' || selectedTarget.probeType === 'arp' ? undefined : 'Failed'}
                   probes="all"
                   probeNames={new Map(probeList.map(probe => [probe.id, probe.name]))}
+                  probeOnline={new Map(probeList.map(probe => [probe.id, probe.state === 'online']))}
+                  onSelectProbe={view => {
+                    setProbeTabPressed(view)
+                    startProbeSwitch(() => { setProbeChoice({ targetId: selectedTargetId, view }); setZoom(null) })
+                  }}
                   nameSeries={(target, _family, _resolver, probeName) => probeName ?? target.name}
                   showAddress={false}
                   reportError={reportError}
