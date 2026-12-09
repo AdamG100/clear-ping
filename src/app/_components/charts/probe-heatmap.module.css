@@ -1,5 +1,5 @@
 /* Squares are tints of the accent over a neutral empty square, as in Arc's activity heatmap, so the grid follows the accent and both themes. */
-.root { --level-0: color-mix(in oklab, var(--foreground) 6.5%, var(--surface)); --level-1: color-mix(in oklab, var(--accent) 22%, var(--level-0)); --level-2: color-mix(in oklab, var(--accent) 42%, var(--level-0)); --level-3: color-mix(in oklab, var(--accent) 68%, var(--level-0)); --level-4: var(--accent); position: relative; display: grid; min-width: 0; gap: var(--space-3); color: var(--foreground); }
+.root { --heat-base: color-mix(in oklab, var(--foreground) 6.5%, var(--surface)); --level-0: color-mix(in oklab, var(--accent) 16%, var(--heat-base)); --level-1: color-mix(in oklab, var(--accent) 34%, var(--heat-base)); --level-2: color-mix(in oklab, var(--accent) 54%, var(--heat-base)); --level-3: color-mix(in oklab, var(--accent) 76%, var(--heat-base)); --level-4: var(--accent); --heat-empty: color-mix(in oklab, var(--foreground) 14%, transparent); position: relative; display: grid; min-width: 0; gap: var(--space-3); color: var(--foreground); }
 
 /* The scroller holds the grid: on a phone it scrolls sideways here, not the page. */
 .scroller { overflow-x: auto; overflow-y: hidden; margin: -6px; padding: 6px; overscroll-behavior-x: contain; scrollbar-color: var(--border-strong) transparent; scrollbar-width: thin; }
@@ -20,7 +20,9 @@
 .cell[data-level="2"] { background: var(--level-2); }
 .cell[data-level="3"] { background: var(--level-3); }
 .cell[data-level="4"] { background: var(--level-4); }
-.cell[data-empty] { background: color-mix(in oklab, var(--foreground) 3%, var(--surface)); cursor: default; }
+/* No readings: a hollow square, so it never passes for the fastest shade. */
+.cell[data-empty] { background: transparent; box-shadow: inset 0 0 0 1px var(--heat-empty); cursor: default; }
+.swatch.emptySwatch { background: transparent; box-shadow: inset 0 0 0 1px var(--heat-empty); }
 /* Packet loss: a ring inside the square, in the colour of its loss band. */
 .cell[data-ring] { box-shadow: inset 0 0 0 2px var(--ring); }
 .cell[data-active] { outline: 1.5px solid color-mix(in oklab, var(--foreground) 55%, transparent); outline-offset: 1px; }

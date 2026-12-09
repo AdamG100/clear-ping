@@ -302,7 +302,7 @@ export function ProbeHeatmap({
           </span>
         ))}
         <span className={styles.ringKey}>
-          <span className={styles.swatch} style={{ background: 'color-mix(in oklab, var(--foreground) 3%, var(--surface))' }} aria-hidden />
+          <span className={`${styles.swatch} ${styles.emptySwatch}`} aria-hidden />
           <span>No readings</span>
         </span>
       </div>

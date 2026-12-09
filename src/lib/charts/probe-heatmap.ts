@@ -83,11 +83,16 @@ export function latencyBounds(cells: readonly HeatCell[]): { min: number; max: n
 
 export const LATENCY_STEPS = 5
 
-/** Which of the five steps (0 lightest, 4 strongest) a response time falls on. */
+/**
+ * Which of the five steps (0 lightest, 4 strongest) a response time falls on.
+ * The steps are even on a log scale: 20 ms against 40 ms matters as much as
+ * 200 ms against 400 ms, so nearby fast probes are not all one shade.
+ */
 export function latencyStep(latency: number, bounds: { min: number; max: number }): number {
-  const range = bounds.max - bounds.min
+  const low = Math.log(Math.max(bounds.min, 0.1))
+  const range = Math.log(Math.max(bounds.max, 0.1)) - low
   if (range <= 0) return 0
-  const share = (latency - bounds.min) / range
+  const share = (Math.log(Math.max(latency, 0.1)) - low) / range
   return Math.max(0, Math.min(LATENCY_STEPS - 1, Math.floor(share * LATENCY_STEPS)))
 }
 
