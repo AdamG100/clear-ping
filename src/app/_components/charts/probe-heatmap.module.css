@@ -12,9 +12,9 @@
 .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dot { flex: none; width: 6px; height: 6px; border-radius: 50%; }
 
-.cells { display: grid; grid-template-columns: repeat(var(--cols), minmax(var(--cell-w), 1fr)); gap: var(--gap); outline: none; }
+.cells { display: grid; grid-template-columns: repeat(var(--cols), minmax(var(--cell-w), 1fr)); gap: var(--gap); outline: none; align-self: stretch; padding-block: 2px; }
 
-.cell { height: 14px; border-radius: 3px; background: var(--level-0); cursor: pointer; transition: background-color 320ms var(--ease-standard), transform var(--duration-spring) var(--ease-spring), opacity var(--duration-fast) var(--ease-standard); }
+.cell { min-height: 14px; border-radius: 3px; background: var(--level-0); cursor: pointer; transition: background-color 320ms var(--ease-standard), transform var(--duration-spring) var(--ease-spring), opacity var(--duration-fast) var(--ease-standard); }
 .cell[data-level="0"] { background: var(--level-0); }
 .cell[data-level="1"] { background: var(--level-1); }
 .cell[data-level="2"] { background: var(--level-2); }

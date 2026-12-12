@@ -23,6 +23,8 @@ import styles from './probe-heatmap.module.css'
 export interface HeatmapProbe {
   id: string
   name: string
+  /** Probe name when a group shows multiple sources for a monitor. */
+  source?: string
   points: DataPoint[]
   /** Median response time over the period, for ordering. */
   median: number | null
@@ -146,7 +148,7 @@ export function ProbeHeatmap({
       const cell: HeatCell | undefined = entry?.cells[col]
       if (!entry || !cell) return null
       const from = start + col * columnMs
-      const name = mask(entry.probe.name)
+      const name = mask([entry.probe.name, entry.probe.source].filter(Boolean).join(' · '))
       const time = `${cellTime(from)} to ${clockTime(from + columnMs)}`
       const response =
         cell.samples === 0 ? 'No readings' : cell.latency === null ? 'No reply' : `${ms(cell.latency)} average`
@@ -199,7 +201,7 @@ export function ProbeHeatmap({
       End: { row: here.row, col: columns - 1 },
     }
     if (event.key === 'Enter' || event.key === ' ') {
-      if (active) {
+      if (active && rows[active.row]) {
         event.preventDefault()
         onSelectProbe(rows[active.row].probe.id)
       }
@@ -243,9 +245,12 @@ export function ProbeHeatmap({
         >
           {rows.map(({ probe, cells }, r) => (
             <div key={probe.id} className={styles.row}>
-              <button type="button" className={styles.label} title={mask(probe.name)} onClick={() => onSelectProbe(probe.id)}>
+              <button type="button" className={styles.label} title={mask([probe.name, probe.source].filter(Boolean).join(' · '))} onClick={() => onSelectProbe(probe.id)}>
                 {probe.online !== undefined && <span className={cn(styles.dot, dotClass(probe.online))} aria-hidden />}
-                <span className={styles.name}>{mask(probe.name)}</span>
+                <span className="grid min-w-0">
+                  <span className={styles.name}>{mask(probe.name)}</span>
+                  {probe.source && <span className="truncate text-[11px] text-muted-foreground">{mask(probe.source)}</span>}
+                </span>
               </button>
               <div className={styles.cells}>
                 {cells.map((cell, c) => {
@@ -266,7 +271,7 @@ export function ProbeHeatmap({
                       onClick={empty ? undefined : () => onSelectProbe(probe.id)}
                       style={
                         {
-                          '--delay': `${Math.min(900, (r + c) * 12)}ms`,
+                          '--delay': `${Math.min(160, (r + c) * 5)}ms`,
                           ...(ringed ? { '--ring': PACKET_LOSS_BANDS[lossBandIndex(cell.loss!)].cssVar } : {}),
                         } as CSSProperties
                       }

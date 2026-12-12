@@ -1,0 +1,18 @@
+/* Keep a reading and its unit together, even as new values arrive. */
+.legend td[data-numeric] { white-space: nowrap; }
+
+@media (width > 620px) {
+  .legend td[data-numeric],
+  .legend th[data-numeric] button { padding-inline: 0.5rem; }
+  .legend td[data-primary] { width: 100%; min-width: 15rem; max-width: 0; }
+}
+
+/* The phone layout moves headers into a scrolling sort strip. Label the
+   secondary readings in each row so their meaning survives wrapping. */
+@media (width <= 620px) {
+  .legend td[data-numeric] ~ td[data-numeric]::before {
+    content: attr(data-label) " ";
+    font-family: var(--font-body);
+    color: var(--text-muted);
+  }
+}

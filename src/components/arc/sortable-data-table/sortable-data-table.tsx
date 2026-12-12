@@ -26,6 +26,8 @@ export type SortableDataTableProps<T extends Record<string, unknown>> = {
   columns: DataColumn<T>[];
   rowKey: keyof T | ((row: T) => string);
   caption?: string;
+  /** Let the browser size columns when live values or the available width change. */
+  autoLayout?: boolean;
   emptyMessage?: string;
   /** Sort applied on the first render. */
   defaultSort?: SortState;
@@ -123,7 +125,7 @@ function SelectBox({ checked, mixed = false, label, nav, reduced, onToggle, inpu
   </label>;
 }
 
-export function SortableDataTable<T extends Record<string, unknown>>({ rows, columns, rowKey, caption = "Data table", emptyMessage = "No rows to show", defaultSort, onSortChange, selectable = false, selectedKeys, defaultSelectedKeys, onSelectionChange, itemName = { one: "row", other: "rows" } }: SortableDataTableProps<T>) {
+export function SortableDataTable<T extends Record<string, unknown>>({ rows, columns, rowKey, caption = "Data table", autoLayout = false, emptyMessage = "No rows to show", defaultSort, onSortChange, selectable = false, selectedKeys, defaultSelectedKeys, onSelectionChange, itemName = { one: "row", other: "rows" } }: SortableDataTableProps<T>) {
   const reduced = useReducedMotion() ?? false;
   const tableRef = useRef<HTMLTableElement>(null);
   const selectAllRef = useRef<HTMLInputElement>(null);
@@ -155,10 +157,10 @@ export function SortableDataTable<T extends Record<string, unknown>>({ rows, col
   // Measure the natural column widths once, then hold them with a fixed layout so nothing reflows while rows move.
   const signature = [selectable ? "select" : "", ...columns.map(column => column.key)].join("\u0000");
   const [locked, setLocked] = useState<{ signature: string; widths: Record<string, number> } | null>(null);
-  const widths = locked?.signature === signature ? locked.widths : null;
+  const widths = !autoLayout && locked?.signature === signature ? locked.widths : null;
   useLayoutEffect(() => {
     const table = tableRef.current;
-    if (!table || widths) return;
+    if (!table || widths || autoLayout) return;
     const measure = () => {
       const total = table.getBoundingClientRect().width;
       if (!total || getComputedStyle(table).display !== "table") return false;
@@ -171,7 +173,7 @@ export function SortableDataTable<T extends Record<string, unknown>>({ rows, col
     const observer = new ResizeObserver(() => { if (measure()) observer.disconnect(); });
     observer.observe(table);
     return () => observer.disconnect();
-  }, [signature, widths]);
+  }, [signature, widths, autoLayout]);
 
   // A still tint under the sorted column fills the gaps that open while rows pass each other.
   const [band, setBand] = useState<{ left: number; width: number } | null>(null);

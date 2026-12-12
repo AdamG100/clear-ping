@@ -30,6 +30,7 @@ import { RangeLoading, rangeLoadingLabel } from './range-loading'
 import { LossFigure } from './loss-figure'
 import { LossKey } from './loss-key'
 import { ProbeHeatmap } from './probe-heatmap'
+import styles from './compare-panel.module.css'
 import { TraceSkeleton } from '../dashboard/skeleton'
 import { RightClickMenu } from '../monitors/menu'
 import { Masked } from '../privacy/masked'
@@ -114,6 +115,7 @@ function useComparison(
   // Which targets, and how often each is probed: everything about them that
   // the result depends on, as a value that only changes when one of those does.
   const owner = targets.map(target => `${target.id}:${target.interval}`).join(',')
+  const view = `${owner}|${split ?? ''}|${splitFamily ?? ''}|${probes ?? ''}|${drawn ?? ''}`
   // Resolvers' lines are named by the server from the target's list as it is
   // now, so a resolver renamed or taken off is a reason to ask again.
   const named = split ? JSON.stringify(targets.map(target => target.probeConfig?.resolvers ?? [])) : ''
@@ -164,7 +166,7 @@ function useComparison(
 
       const result: ComparisonResponse = await response.json()
       const next: Snapshot = {
-        owner,
+        owner: view,
         start: result.start,
         end: result.end,
         window: zoom,
@@ -189,7 +191,7 @@ function useComparison(
     } finally {
       if (requestId === requestIdRef.current) setPending(false)
     }
-  }, [owner, timeRange, zoom, reportError, split, splitFamily, named, probes, drawn])
+  }, [owner, view, timeRange, zoom, reportError, split, splitFamily, named, probes, drawn])
 
   const loadRef = useRef(load)
   useEffect(() => {
@@ -200,7 +202,7 @@ function useComparison(
     loadRef.current()
   }, [owner, timeRange, zoom, refreshKey, splitFamily, named, probes, drawn])
 
-  const current = snapshot !== null && snapshot.owner === owner ? snapshot : null
+  const current = snapshot !== null && snapshot.owner === view ? snapshot : null
 
   return {
     snapshot: current,
@@ -442,6 +444,7 @@ export function ComparePanel({
                       ? [{
                           id: row.line.key,
                           name: row.name,
+                          source: row.tag,
                           points: row.points,
                           median: row.statistics?.medianLatency ?? null,
                           loss: row.statistics?.packetLoss ?? 0,
@@ -496,7 +499,7 @@ export function ComparePanel({
             {rows.length > 1 && (
               <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 pl-1">
                 <Checkbox
-                  label={heatmap ? (byProbe ? 'All probes' : 'All monitors') : 'All lines'}
+                  label={heatmap ? (byProbe ? 'All probes' : probes === 'all' ? 'All rows' : 'All monitors') : 'All lines'}
                   checked={hiddenCount === 0 ? true : hiddenCount === rows.length ? false : 'indeterminate'}
                   onCheckedChange={() => setHidden(hiddenCount === 0 ? new Set(rows.map(row => row.line.key)) : new Set())}
                 />
@@ -515,12 +518,9 @@ export function ComparePanel({
             {/* The legend. Smokeping prints each line's figures beside its
                 colour; here that is a table, so the lines can be compared by
                 number as well as by eye. */}
-            {/* The columns a narrow pane has no room for are left out, least
-                telling first, so that the ones that remain fit without the
-                table having to be scrolled sideways: the extremes go first,
-                then the two that say again what the median and the loss do. */}
-            <div className={rows.length > 1 ? 'mt-2' : 'mt-4'}>
+            <div className={cn(styles.legend, rows.length > 1 ? 'mt-2' : 'mt-4')}>
               <SortableDataTable
+                autoLayout
                 caption={heatmap ? (byProbe ? 'The probes, figures over the period' : 'The monitors, figures over the period') : 'The lines on the chart'}
                 itemName={heatmap ? (byProbe ? { one: 'probe', other: 'probes' } : { one: 'monitor', other: 'monitors' }) : { one: 'line', other: 'lines' }}
                 rowKey="key"
@@ -554,8 +554,8 @@ export function ComparePanel({
                       const legend = (
                         <span
                           className="flex items-center gap-2"
-                          onMouseEnter={() => { if (!off) setHighlighted(line.key) }}
-                          onMouseLeave={() => setHighlighted(null)}
+                          onMouseEnter={() => { if (!heatmap && !off) setHighlighted(line.key) }}
+                          onMouseLeave={() => { if (!heatmap) setHighlighted(null) }}
                         >
                           {/* Whether the line is drawn: a box filled with the
                               line's own colour, so it is the line's key too.
@@ -569,7 +569,7 @@ export function ComparePanel({
                                 toggleLine(line.key)
                                 setHighlighted(null)
                               }}
-                              aria-label={heatmap ? `Show ${name} on the heatmap` : `Show ${line.label} on the chart`}
+                              aria-label={heatmap ? `Show ${line.label} on the heatmap` : `Show ${line.label} on the chart`}
                               style={heatmap ? undefined : ({ '--control-on': line.color, '--control-glyph': 'var(--surface)' } as CSSProperties)}
                             />
                           </span>
@@ -578,8 +578,8 @@ export function ComparePanel({
                               <button
                                 type="button"
                                 onClick={openRow.onClick}
-                                onFocus={() => setHighlighted(line.key)}
-                                onBlur={() => setHighlighted(null)}
+                                onFocus={() => { if (!heatmap) setHighlighted(line.key) }}
+                                onBlur={() => { if (!heatmap) setHighlighted(null) }}
                                 className={cn(
                                   'min-w-0 cursor-pointer truncate text-left font-medium underline-offset-2 hover:underline',
                                   off ? 'text-muted-foreground' : 'text-foreground'
@@ -595,11 +595,11 @@ export function ComparePanel({
                           )}
                           {tag && (
                             <span className="shrink-0">
-                              <Badge size="sm">{tag}</Badge>
+                              <Badge size="sm">{mask.text(tag)}</Badge>
                             </span>
                           )}
                           {showAddress && (
-                            <span className="hidden min-w-0 truncate font-mono text-xs text-muted-foreground @4xl/main:inline">
+                            <span className="hidden min-w-0 truncate font-mono text-xs text-muted-foreground @5xl/main:inline">
                               <Masked text value={targetAddressLabel(target)} />
                             </span>
                           )}
