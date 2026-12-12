@@ -132,12 +132,20 @@ function useTargets(reportError: (title: string, error?: unknown) => void) {
   // What the local probe is called: Settings can rename it.
   const [localProbeName, setLocalProbeName] = useState(DEFAULT_LOCAL_PROBE_NAME)
   const [isLoaded, setIsLoaded] = useState(false)
+  const latestRequest = useRef(0)
+  const pendingMoves = useRef(new Set<Promise<Response>>())
 
   const loadTargets = useCallback(async () => {
+    const request = ++latestRequest.current
     try {
+      // A refresh during a drop must read the order after the write.
+      if (pendingMoves.current.size) await Promise.allSettled(pendingMoves.current)
+      if (request !== latestRequest.current) return
       const response = await fetch('/api/targets?packetLoss=true')
+      if (request !== latestRequest.current) return
       if (response.ok) {
         const data = await response.json()
+        if (request !== latestRequest.current) return
         // Each read keeps what has not changed (see keepUnchanged), so a read that finds
         // nothing new redraws nothing, and one that finds a few readings only those monitors.
         setTargets(held => keepUnchanged(held, data.targets || data))
@@ -181,9 +189,9 @@ function useTargets(reportError: (title: string, error?: unknown) => void) {
         reportError('Could not load monitors', `Server responded ${response.status}`)
       }
     } catch (error) {
-      reportError('Could not load monitors', error)
+      if (request === latestRequest.current) reportError('Could not load monitors', error)
     } finally {
-      setIsLoaded(true)
+      if (request === latestRequest.current) setIsLoaded(true)
     }
   }, [reportError])
 
@@ -351,17 +359,21 @@ function useTargets(reportError: (title: string, error?: unknown) => void) {
    * and put back, with what the server said, if it is refused.
    */
   const arrange = useCallback(async (arrangement: Arrangement): Promise<boolean> => {
+    // A refresh already in flight still has the old order.
+    latestRequest.current++
     const before = { targets, groups, groupOrders }
     const after = applyArrangement(before, arrangement)
     setTargets(after.targets)
     setGroups(after.groups)
     setGroupOrders(after.groupOrders)
     try {
-      const response = await fetch('/api/groups/arrange', {
+      const saving = fetch('/api/groups/arrange', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(arrangement),
       })
+      pendingMoves.current.add(saving)
+      const response = await saving.finally(() => pendingMoves.current.delete(saving))
       if (response.ok) return true
       const { error } = await response.json().catch(() => ({ error: `Server responded ${response.status}` }))
       reportError('Could not move it', error)
@@ -456,19 +468,23 @@ function useTargets(reportError: (title: string, error?: unknown) => void) {
 function useAlerts(reportError: (title: string, error?: unknown) => void) {
   const [alerts, setAlerts] = useState<AlertResponse[]>([])
   const [loaded, setLoaded] = useState(false)
+  const latestRequest = useRef(0)
 
   const load = useCallback(async () => {
+    const request = ++latestRequest.current
     try {
       const response = await fetch('/api/alerts')
+      if (request !== latestRequest.current) return
       if (response.ok) {
         const read = (await response.json()).alerts ?? []
+        if (request !== latestRequest.current) return
         setAlerts(held => keepUnchanged(held, read))
       }
       else reportError('Could not load alerts', `Server responded ${response.status}`)
     } catch (error) {
-      reportError('Could not load alerts', error)
+      if (request === latestRequest.current) reportError('Could not load alerts', error)
     } finally {
-      setLoaded(true)
+      if (request === latestRequest.current) setLoaded(true)
     }
   }, [reportError])
 
@@ -1129,7 +1145,9 @@ export function Dashboard() {
   const groupProbeNames = useMemo(() => new Map(probeList.map(probe => [probe.id, probe.name])), [probeList])
 
   // A comparison loads its own data, so the single-series fetch stands down.
-  const singleSeriesTargetId = groupTargets || comparingFamilies || comparingProbes ? null : selectedTargetId
+  // The URL can name a monitor before its interval, family and probes are
+  // known. Don't request a guessed chart or refresh one hidden behind a page.
+  const singleSeriesTargetId = page || groupTargets || comparingFamilies || comparingProbes ? null : selectedTarget?.id ?? null
 
   const { points, statistics, window: shownWindow, span: shownSpan, outages: agentOutages, pending, reload, initialLoad, prefetch } =
     useTargetMeasurements(singleSeriesTargetId, timeRange, selectedTarget?.interval ?? 300, reportError, zoom, shownFamily, multiProbe ? shownProbe : undefined)
@@ -1170,15 +1188,46 @@ export function Dashboard() {
   }, [reload, reloadTargets, reloadAlerts])
 
   useEffect(() => {
-    const interval = setInterval(async () => {
-      // Nobody is looking at a hidden tab; it catches up when it is shown again.
-      if (document.hidden) return
-      await reloadTargetsRef.current()
-      await reloadRef.current()
-      await reloadAlertsRef.current()
-    }, REFRESH_INTERVAL_MS)
-    return () => clearInterval(interval)
+    let lastRefresh = Date.now()
+    let refreshing = false
+    const refresh = async () => {
+      if (document.hidden || refreshing) return
+      refreshing = true
+      lastRefresh = Date.now()
+      try {
+        await Promise.all([reloadTargetsRef.current(), reloadRef.current(), reloadAlertsRef.current()])
+      } finally {
+        refreshing = false
+      }
+    }
+    let interval = setInterval(refresh, REFRESH_INTERVAL_MS)
+    const resume = () => {
+      if (document.hidden || Date.now() - lastRefresh < REFRESH_INTERVAL_MS) return
+      clearInterval(interval)
+      void refresh()
+      interval = setInterval(refresh, REFRESH_INTERVAL_MS)
+    }
+    document.addEventListener('visibilitychange', resume)
+    return () => {
+      clearInterval(interval)
+      document.removeEventListener('visibilitychange', resume)
+    }
   }, [])
+
+  // A manual reading is a snapshot. A later successful round from the
+  // affected probe and family also clears it when the scheduler took it.
+  const failedReading = useRef<{ target: string; probe: ProbeId; family?: AddressFamily; at: number } | null>(null)
+  useEffect(() => {
+    const failed = failedReading.current
+    if (!failed) return
+    const target = latest[failed.target]
+    const probe = target?.byProbe ? target.byProbe[failed.probe] : target
+    const reading = failed.family && probe?.byFamily ? probe.byFamily[failed.family] : probe
+    if (reading?.success && reading.timestamp.getTime() > failed.at) {
+      dismiss('manual-reading')
+      failedReading.current = null
+    }
+  }, [latest, dismiss])
 
   const handleProbe = useCallback(async () => {
     if (!selectedTargetId || probing) return
@@ -1189,14 +1238,24 @@ export function Dashboard() {
       const response = await fetch(`/api/targets/${selectedTargetId}/probe${asked}`, { method: 'POST' })
       if (!response.ok) {
         const { error } = await response.json().catch(() => ({ error: `Server responded ${response.status}` }))
-        reportError('Reading failed', error)
-        return
+        // An unavailable agent (503) says nothing about the monitor's status.
+        if (response.status === 503) {
+          failedReading.current = null
+          notify({ id: 'manual-reading', tone: 'warning', title: 'Probe unavailable for this reading', detail: error })
+          return
+        }
+        throw new Error(error)
       }
 
       const { result } = await response.json()
+      failedReading.current = result?.success ? null : {
+        target: selectedTargetId, probe: result?.probe ?? shownProbe, family: result?.family,
+        at: result?.timestamp ? new Date(result.timestamp).getTime() : Date.now(),
+      }
       notify({
-        tone: result?.success ? 'success' : 'error',
-        title: result?.success ? 'Reading taken' : 'Reading failed',
+        id: 'manual-reading',
+        tone: result?.success ? 'success' : 'warning',
+        title: result?.success ? 'Reading taken' : `Reading failed for ${mask.text(selectedTarget?.name ?? 'this monitor')}`,
         detail: result?.success
           ? vocabulary.summarize(result.latency, result.packetLoss ?? 0)
           : result?.errorMessage,
@@ -1205,11 +1264,12 @@ export function Dashboard() {
       // measurement is already stored by the time we reload.
       await Promise.all([reload(), reloadTargets()])
     } catch (error) {
-      reportError('Reading failed', error)
+      failedReading.current = null
+      notify({ id: 'manual-reading', tone: 'error', title: 'Reading failed', detail: error instanceof Error ? error.message : String(error) })
     } finally {
       setProbing(false)
     }
-  }, [selectedTargetId, probing, comparingProbes, multiProbe, shownProbe, reload, reloadTargets, notify, reportError, vocabulary])
+  }, [selectedTargetId, selectedTarget, mask, probing, comparingProbes, multiProbe, shownProbe, reload, reloadTargets, notify, vocabulary])
 
   // Check now, from a row of the Blacklists page. The server already holds back a check asked for again too soon.
   const [checkingBlacklists, setCheckingBlacklists] = useState<ReadonlySet<string>>(new Set())
@@ -2183,7 +2243,7 @@ export function Dashboard() {
             {monitorProbeIds.length > 0 && (
               <ProbePanel
                 probes={monitorProbeIds.map(id => probeList.find(probe => probe.id === id) ?? { id, name: probeNameOf(id), local: false, state: 'offline' as const })}
-                readings={latest[selectedTarget.id]?.byProbe ?? {}}
+                readings={multiProbe ? latest[selectedTarget.id]?.byProbe ?? {} : { [shownProbe]: latest[selectedTarget.id] }}
                 lossLabel={vocabulary.lossTitle.toLowerCase()}
                 selected={
                   !multiProbe

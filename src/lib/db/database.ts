@@ -1575,10 +1575,14 @@ export async function getLatestMeasurementForAllTargets(): Promise<Record<string
  * first, and everything from there on is read.
  */
 async function getRecentLossReadings(database: sqlite3.Database): Promise<Map<string, LossReading[]>> {
+  // Seek by family before time. With the covering (probe, time, family)
+  // index, a missing family made SQLite scan the probe's entire history
+  // from timestamp zero on every refresh, even for single-stack monitors.
   const recentOf = (family: string) => `
     SELECT m.target_id, m.probe, m.family, m.timestamp, m.packet_loss, m.success
     FROM target_probes tp
-    CROSS JOIN measurements m ON m.target_id = tp.target_id AND m.probe = tp.probe AND m.family ${family}
+    CROSS JOIN measurements m INDEXED BY idx_measurements_target_probe_family_timestamp
+      ON m.target_id = tp.target_id AND m.probe = tp.probe AND m.family ${family}
       AND m.timestamp >= COALESCE((SELECT timestamp FROM measurements WHERE target_id = tp.target_id AND probe = tp.probe AND family ${family}
                                    ORDER BY timestamp DESC LIMIT 1 OFFSET ${LOSS_READINGS_IN_A_ROW - 1}), 0)
     WHERE tp.removed_at IS NULL`;
