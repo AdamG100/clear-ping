@@ -3,14 +3,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 /**
- * A row of the Monitors table that is only drawn once it is near the screen.
+ * Draw a monitor row while it is near the screen.
  *
  * Every row is some sixty elements, with a checkbox, a menu and a tooltip of
  * its own, so a long list made the page slow to open, to search and to fold.
- * Until it is within a screenful of view a row is a space of the same height,
- * so nothing moves when it fills in, and once drawn it stays drawn. Tabbing
- * onto the space draws the row and puts focus on it, so the keyboard reaches
- * every row.
+ * Keep its measured space when it leaves view, so scrolling through the
+ * whole list doesn't make every future update touch every menu and chart.
+ * Tabbing onto the space draws the row and puts focus on it.
  */
 
 /** A row's height: min-h-14. */
@@ -18,23 +17,18 @@ const ROW_HEIGHT_PX = 56
 /** How far beyond the screen rows are already drawn. */
 const MARGIN = '400px 0px'
 
-const wanted = new WeakMap<Element, () => void>()
+type VisibilityChange = (entry: IntersectionObserverEntry) => void
+const wanted = new WeakMap<Element, VisibilityChange>()
 let observer: IntersectionObserver | undefined
 
-function watch(element: Element, draw: () => void): () => void {
+function watch(element: Element, onChange: VisibilityChange): () => void {
   observer ??= new IntersectionObserver(
     entries => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting) continue
-        const draw = wanted.get(entry.target)
-        wanted.delete(entry.target)
-        observer?.unobserve(entry.target)
-        draw?.()
-      }
+      for (const entry of entries) wanted.get(entry.target)?.(entry)
     },
     { rootMargin: MARGIN }
   )
-  wanted.set(element, draw)
+  wanted.set(element, onChange)
   observer.observe(element)
   return () => {
     wanted.delete(element)
@@ -43,16 +37,22 @@ function watch(element: Element, draw: () => void): () => void {
 }
 
 export function DeferredRow({ children }: { children: ReactNode }) {
-  const [drawn, setDrawn] = useState(typeof IntersectionObserver === 'undefined')
-  const space = useRef<HTMLDivElement>(null)
+  const [space, setSpace] = useState<number | null>(typeof IntersectionObserver === 'undefined' ? null : ROW_HEIGHT_PX)
+  const drawn = space === null
   const toFocus = useRef(false)
   const holder = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    const element = space.current
-    if (drawn || !element) return
-    return watch(element, () => setDrawn(true))
-  }, [drawn])
+    const element = holder.current
+    if (!element || typeof IntersectionObserver === 'undefined') return
+    return watch(element, entry => {
+      if (entry.isIntersecting) setSpace(null)
+      // Keep the active control and the grip holding pointer capture alive.
+      else if (!element.contains(document.activeElement) && !element.closest('[data-lifted]')) {
+        setSpace(entry.boundingClientRect.height || ROW_HEIGHT_PX)
+      }
+    })
+  }, [])
 
   // Focus arrived on the space: it is the row now.
   useEffect(() => {
@@ -65,17 +65,17 @@ export function DeferredRow({ children }: { children: ReactNode }) {
   if (!drawn) {
     return (
       <div
-        ref={space}
+        ref={holder}
         role="row"
         aria-label="Monitor"
         tabIndex={0}
-        style={{ height: ROW_HEIGHT_PX }}
+        style={{ height: space }}
         onFocus={() => {
           toFocus.current = true
-          setDrawn(true)
+          setSpace(null)
         }}
       />
     )
   }
-  return <div ref={holder} className="contents">{children}</div>
+  return <div ref={holder}>{children}</div>
 }

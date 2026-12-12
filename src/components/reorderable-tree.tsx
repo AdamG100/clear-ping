@@ -13,10 +13,10 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react'
-import { AnimatePresence, Reorder, motion, useDragControls, useMotionValue, useReducedMotion, type MotionValue, type Transition } from 'motion/react'
+import { AnimatePresence, motion, useReducedMotion, type Transition } from 'motion/react'
 import { motionTokens } from '@/components/arc/lib/motion-tokens'
 import { groupLabel, groupName } from '@/lib/targets/group-path'
-import { UNGROUPED, type SidebarLayout } from '@/lib/targets/sidebar-layout'
+import type { SidebarLayout } from '@/lib/targets/sidebar-layout'
 import { dropHint, type DropHint, type DropRow, type OwnPlace } from '@/lib/targets/tree-drop'
 import {
   applyMove,
@@ -26,7 +26,6 @@ import {
   leavesOf,
   moveAnnouncement,
   nodeKey,
-  placementOf,
   type Arrangement,
   type MoveKey,
   type MoveRefusal,
@@ -36,11 +35,8 @@ import {
 
 /**
  * A tree of groups and the monitors in them, rearranged by dragging a grip or
- * with the arrow keys on it. It is Arc's reorderable list (`Reorder` from
- * motion, the grip, the lift, the spring) once for each level of the tree: a
- * row reorders among its own level as it does there, and held over another
- * group's row it goes into that group instead, with a line or a highlight
- * saying where. What a row looks like is the caller's, drawn inside.
+ * with the arrow keys on it. Keep rows in place until the drop so the
+ * insertion line and the saved move use the same positions.
  *
  * Within a group the groups inside it come first and its monitors after.
  */
@@ -50,8 +46,6 @@ const OPEN_AFTER_MS = 600
 /** Distance from the scrolled area's top or bottom edge at which it starts to scroll. */
 const SCROLL_EDGE_PX = 48
 const MAX_SCROLL_PX_PER_FRAME = 14
-/** The drop settles on a spring close to `spring.snappy`: quick, with a hint of give. */
-const SETTLE = { bounceStiffness: 520, bounceDamping: 40 }
 const FOLD: Transition = { duration: motionTokens.duration.fast, ease: [...motionTokens.ease.standard] }
 
 /** What goes on the button a row draws as its grip: spread it on a `<button type="button">`. */
@@ -82,7 +76,7 @@ export interface LeafRender {
 }
 
 export interface ReorderableTreeProps {
-  /** What is on screen: ahead of what is saved while something is held. */
+  /** The displayed order, including moves that are still saving. */
   layout: SidebarLayout
   onLayoutChange: (layout: SidebarLayout) => void
   /** Called once for each move that changed something. Resolves to false if it could not be saved; the move is then undone. */
@@ -110,14 +104,13 @@ export interface ReorderableTreeProps {
 interface DragSession {
   node: TreeNode
   element: HTMLElement
-  y: MotionValue<number>
   start: SidebarLayout
   pointerY: number
-  lastY: number
-  ticks: number
+  startY: number
+  rootTop: number
+  offset: number
   frame: number
-  signature: string
-  moved: boolean
+  geometry?: { height: number; width: number; rows: DropRow[]; own: OwnPlace }
 }
 
 interface TreeApi {
@@ -133,10 +126,8 @@ interface TreeApi {
   renderEmpty?: ReorderableTreeProps['renderEmpty']
   renderUngrouped?: ReorderableTreeProps['renderUngrouped']
   showUngrouped: boolean
-  beginDrag: (node: TreeNode, element: HTMLElement, y: MotionValue<number>, pointerY: number) => void
-  endDrag: () => void
+  beginDrag: (node: TreeNode, element: HTMLElement, event: ReactPointerEvent<HTMLButtonElement>) => void
   keyMove: (node: TreeNode, key: MoveKey) => void
-  reorderLevel: (parent: string, kind: TreeNode['kind'], order: string[]) => void
 }
 
 const TreeContext = createContext<TreeApi | null>(null)
@@ -168,7 +159,7 @@ export function ReorderableTree({
   const rootRef = useRef<HTMLDivElement>(null)
   const [dragging, setDragging] = useState(false)
   const [hint, setHint] = useState<DropHint | null>(null)
-  const [lineTop, setLineTop] = useState<number | null>(null)
+  const lineRef = useRef<HTMLDivElement>(null)
   const [announcement, setAnnouncement] = useState('')
   const [movedKey, setMovedKey] = useState<string | null>(null)
 
@@ -179,7 +170,6 @@ export function ReorderableTree({
   }, [layout, collapsed, onLayoutChange, onMove, onRefuse, onOpen, nameOfMonitor])
 
   const session = useRef<DragSession | null>(null)
-  const hintRef = useRef<DropHint | null>(null)
   const openTimer = useRef<{ group: string; timer: number } | null>(null)
   const stopListening = useRef<(() => void) | null>(null)
 
@@ -190,106 +180,44 @@ export function ReorderableTree({
 
   // ─── Reading where the pointer is ───────────────────────────────────────
 
-  const measure = useCallback((drag: DragSession): { hint: DropHint | null; lineTop: number | null } => {
+  // Positions are relative to the tree. Scrolling changes only its origin.
+  // Opening a group or mounting deferred rows can change its dimensions.
+  const measure = useCallback((drag: DragSession, bounds: DOMRect): DropHint | null => {
     const root = rootRef.current
-    if (!root) return { hint: null, lineTop: null }
-    const rows: DropRow[] = []
-    for (const element of root.querySelectorAll<HTMLElement>('[data-tree-header], [data-tree-leaf]')) {
-      if (drag.element.contains(element)) continue
-      const rect = element.getBoundingClientRect()
-      if (rect.height === 0) continue
-      if (element.dataset.treeLeaf !== undefined) {
-        rows.push({ kind: 'leaf', id: element.dataset.treeLeaf, group: element.dataset.treeLeafGroup ?? '', top: rect.top, bottom: rect.bottom })
-      } else {
-        rows.push({ kind: 'header', group: element.dataset.treeHeader ?? '', top: rect.top, bottom: rect.bottom, open: element.dataset.open === 'true' })
+    if (!root) return null
+    const { top, height, width } = bounds
+    if (!drag.geometry || height !== drag.geometry.height || width !== drag.geometry.width) {
+      const rows: DropRow[] = []
+      for (const element of root.querySelectorAll<HTMLElement>('[data-tree-header], [data-tree-leaf]')) {
+        if (drag.element.contains(element)) continue
+        const rect = element.getBoundingClientRect()
+        if (!rect.height) continue
+        const bounds = { top: rect.top - top, bottom: rect.bottom - top }
+        if (element.dataset.treeLeaf !== undefined) {
+          rows.push({ kind: 'leaf', id: element.dataset.treeLeaf, group: element.dataset.treeLeafGroup ?? '', ...bounds })
+        } else {
+          rows.push({ kind: 'header', group: element.dataset.treeHeader ?? '', open: element.dataset.open === 'true', ...bounds })
+        }
       }
+      const box = drag.element.getBoundingClientRect()
+      const header = drag.element.querySelector<HTMLElement>('[data-tree-header]')
+      const origin = top + drag.offset
+      const own = { top: box.top - origin, bottom: box.bottom - origin, headerBottom: (header?.getBoundingClientRect().bottom ?? box.bottom) - origin }
+      drag.geometry = { height, width, rows, own }
     }
-    // Where it stood before it was lifted: what is drawn has the lift's offset in it.
-    const lift = drag.y.get()
-    const box = drag.element.getBoundingClientRect()
-    const header = drag.element.querySelector<HTMLElement>('[data-tree-header]')
-    const own: OwnPlace = {
-      top: box.top - lift,
-      bottom: box.bottom - lift,
-      headerBottom: header ? header.getBoundingClientRect().bottom - lift : box.bottom - lift,
-    }
-    const next = dropHint(latest.current.layout, drag.node, rows, drag.pointerY, own)
-    const line = next?.kind === 'between' ? next.line - root.getBoundingClientRect().top : null
-    return { hint: next, lineTop: line }
+    const { rows, own } = drag.geometry
+    return dropHint(drag.start, drag.node, rows, drag.pointerY - top, own)
   }, [])
 
-  const scrollNearEdges = useCallback((drag: DragSession): number => {
+  const scrollNearEdges = useCallback((drag: DragSession) => {
     const viewport = rootRef.current?.closest<HTMLElement>('[data-slot="scroll-area-viewport"], [data-scroll-root]')
-    if (!viewport) return 0
+    if (!viewport) return
     const rect = viewport.getBoundingClientRect()
     const speed = (distance: number) => Math.ceil(MAX_SCROLL_PX_PER_FRAME * (1 - Math.max(0, distance) / SCROLL_EDGE_PX))
-    const before = viewport.scrollTop
     const fromTop = drag.pointerY - rect.top
     const fromBottom = rect.bottom - drag.pointerY
     if (fromTop < SCROLL_EDGE_PX) viewport.scrollTop -= speed(fromTop)
     else if (fromBottom < SCROLL_EDGE_PX) viewport.scrollTop += speed(fromBottom)
-    return viewport.scrollTop - before
-  }, [])
-
-  // The loop calls itself by way of this, so it always runs the latest.
-  const tickRef = useRef<() => void>(() => {})
-  const tick = useCallback(() => {
-    const drag = session.current
-    if (!drag) return
-    const scrolled = scrollNearEdges(drag)
-    // Rows are read again when the pointer has moved, the page has scrolled, or now and then for rows that slid.
-    drag.ticks++
-    if (scrolled === 0 && drag.pointerY === drag.lastY && drag.ticks % 12 !== 0) {
-      drag.frame = requestAnimationFrame(() => tickRef.current())
-      return
-    }
-    drag.lastY = drag.pointerY
-    const reading = measure(drag)
-    const signature = JSON.stringify(reading.hint) + String(reading.lineTop)
-    if (signature !== drag.signature || scrolled !== 0) {
-      drag.signature = signature
-      hintRef.current = reading.hint
-      setHint(reading.hint)
-      setLineTop(reading.lineTop)
-
-      // Held over a folded group, it opens.
-      const over = reading.hint?.kind === 'into' ? reading.hint.folder : null
-      if (over && latest.current.collapsed.has(over)) {
-        if (openTimer.current?.group !== over) {
-          clearOpenTimer()
-          openTimer.current = { group: over, timer: window.setTimeout(() => latest.current.onOpen(over), OPEN_AFTER_MS) }
-        }
-      } else {
-        clearOpenTimer()
-      }
-    }
-    drag.frame = requestAnimationFrame(() => tickRef.current())
-  }, [measure, scrollNearEdges, clearOpenTimer])
-  useEffect(() => {
-    tickRef.current = tick
-  }, [tick])
-
-  const beginDrag = useCallback((node: TreeNode, element: HTMLElement, y: MotionValue<number>, pointerY: number) => {
-    const onPointerMove = (event: PointerEvent) => {
-      if (session.current) session.current.pointerY = event.clientY
-    }
-    window.addEventListener('pointermove', onPointerMove)
-    stopListening.current = () => window.removeEventListener('pointermove', onPointerMove)
-    const drag: DragSession = {
-      node,
-      element,
-      y,
-      start: latest.current.layout,
-      pointerY,
-      lastY: NaN,
-      ticks: 0,
-      frame: 0,
-      signature: '',
-      moved: false,
-    }
-    session.current = drag
-    setDragging(true)
-    drag.frame = requestAnimationFrame(() => tickRef.current())
   }, [])
 
   // ─── Applying a move ────────────────────────────────────────────────────
@@ -300,48 +228,102 @@ export function ReorderableTree({
     if (saved === false) latest.current.onLayoutChange(before)
   }, [])
 
-  const endDrag = useCallback(() => {
-    const drag = session.current
-    if (!drag) return
-    cancelAnimationFrame(drag.frame)
-    stopListening.current?.()
-    stopListening.current = null
-    clearOpenTimer()
-
-    // Read once more where it was let go, rather than trusting the last frame.
-    const final = measure(drag).hint
-    session.current = null
-    hintRef.current = null
-    setDragging(false)
-    setHint(null)
-    setLineTop(null)
-
-    const { node, start } = drag
-    const now = placementOf(latest.current.layout, node)
-    const first = placementOf(start, node)
-    if (!now || !first) return
-
-    const refuse = (reason: MoveRefusal, parent: string) => {
-      latest.current.onLayoutChange(start)
-      if (reason === 'name-clash') latest.current.onRefuse(reason, node.kind === 'group' ? groupName(node.path) : '', parent)
+  const beginDrag = useCallback((node: TreeNode, element: HTMLElement, event: ReactPointerEvent<HTMLButtonElement>) => {
+    const root = rootRef.current
+    if (!root || session.current || !event.isPrimary || event.button !== 0) return
+    const { pointerId, clientY } = event
+    const grip = event.currentTarget
+    grip.setPointerCapture(pointerId)
+    const drag: DragSession = {
+      node, element, start: latest.current.layout, pointerY: clientY, startY: clientY,
+      rootTop: root.getBoundingClientRect().top, offset: 0, frame: 0,
     }
-    if (final?.kind === 'refused') return refuse(final.reason, final.folder)
+    session.current = drag
+    let active = false
+    let highlighted: Exclude<DropHint, { kind: 'between' }> | null = null
 
-    // Reordered among its own level, which the list has been doing as it was held:
-    // that stands unless it was let go over another group.
-    const destination =
-      final && (final.kind === 'into' || final.destination.parent !== now.parent)
-        ? final.destination
-        : { parent: now.parent, index: now.index }
-
-    const result = applyMove(start, node, destination)
-    if (!result.ok) return refuse(result.reason, result.parent)
-    if (!result.changed) {
-      if (latest.current.layout !== start) latest.current.onLayoutChange(start)
-      return
+    const tick = () => {
+      if (session.current !== drag) return
+      scrollNearEdges(drag)
+      drag.frame = requestAnimationFrame(tick)
+      const bounds = root.getBoundingClientRect()
+      const offset = drag.pointerY - drag.startY + drag.rootTop - bounds.top
+      if (drag.offset === offset && drag.geometry?.height === bounds.height && drag.geometry.width === bounds.width) return
+      const next = measure(drag, bounds)
+      // Follow the pointer without re-rendering the tree on every frame.
+      if (drag.offset !== offset) {
+        drag.offset = offset
+        element.style.translate = `0 ${offset}px`
+      }
+      const line = lineRef.current
+      if (line) {
+        const hidden = next?.kind !== 'between'
+        if (line.hidden !== hidden) line.hidden = hidden
+        if (next?.kind === 'between') line.style.top = `${next.line}px`
+      }
+      const folder = next && next.kind !== 'between' ? next : null
+      if (folder?.kind !== highlighted?.kind || folder?.folder !== highlighted?.folder) {
+        highlighted = folder
+        setHint(folder)
+      }
+      const over = next?.kind === 'into' ? next.folder : null
+      if (over && latest.current.collapsed.has(over)) {
+        if (openTimer.current?.group !== over) {
+          clearOpenTimer()
+          openTimer.current = { group: over, timer: window.setTimeout(() => latest.current.onOpen(over), OPEN_AFTER_MS) }
+        }
+      } else clearOpenTimer()
     }
-    void commit(start, node, result)
-  }, [measure, clearOpenTimer, commit])
+
+    const move = (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return
+      drag.pointerY = e.clientY
+      if (active || Math.abs(drag.pointerY - drag.startY) < 3) return
+      active = true
+      element.dataset.lifted = 'true'
+      setDragging(true)
+      drag.frame = requestAnimationFrame(tick)
+    }
+    const finish = (e?: PointerEvent) => {
+      if (e && e.pointerId !== pointerId) return
+      if (e) drag.pointerY = e.clientY
+      const final = active && e?.type === 'pointerup' ? measure(drag, root.getBoundingClientRect()) : null
+      stopListening.current?.()
+      stopListening.current = null
+      session.current = null
+      cancelAnimationFrame(drag.frame)
+      clearOpenTimer()
+      if (grip.hasPointerCapture(pointerId)) grip.releasePointerCapture(pointerId)
+      if (!active) return
+      element.style.translate = ''
+      delete element.dataset.lifted
+      setDragging(false)
+      setHint(null)
+      if (!final) return
+      const result = final.kind === 'refused' ? final : applyMove(drag.start, node, final.destination)
+      if ('reason' in result) {
+        if (result.reason === 'name-clash' && node.kind === 'group') {
+          latest.current.onRefuse(result.reason, groupName(node.path), 'folder' in result ? result.folder : result.parent)
+        }
+      } else if (result.changed) void commit(drag.start, node, result)
+    }
+    const cancel = () => finish()
+    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') cancel() }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', finish)
+    window.addEventListener('pointercancel', finish)
+    grip.addEventListener('lostpointercapture', finish)
+    window.addEventListener('blur', cancel)
+    window.addEventListener('keydown', escape)
+    stopListening.current = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', finish)
+      window.removeEventListener('pointercancel', finish)
+      grip.removeEventListener('lostpointercapture', finish)
+      window.removeEventListener('blur', cancel)
+      window.removeEventListener('keydown', escape)
+    }
+  }, [measure, scrollNearEdges, clearOpenTimer, commit])
 
   const keyMove = useCallback((node: TreeNode, key: MoveKey) => {
     const { layout: current } = latest.current
@@ -381,20 +363,6 @@ export function ReorderableTree({
     []
   )
 
-  const reorderLevel = useCallback((parent: string, kind: TreeNode['kind'], order: string[]) => {
-    // Held over a group to go into it, the groups beside it must not swap away from under it.
-    if (hintRef.current && hintRef.current.kind !== 'between') return
-    const current = latest.current.layout
-    if (kind === 'monitor') {
-      latest.current.onLayoutChange({ ...current, items: { ...current.items, [parent || UNGROUPED]: order } })
-    } else if (parent) {
-      latest.current.onLayoutChange({ ...current, children: { ...current.children, [parent]: order } })
-    } else {
-      const kept = current.groups.filter(group => group === UNGROUPED)
-      latest.current.onLayoutChange({ ...current, groups: [...order, ...kept] })
-    }
-  }, [])
-
   const hasFolders = foldersOf(layout, '').length > 0
   const api: TreeApi = {
     layout,
@@ -410,9 +378,7 @@ export function ReorderableTree({
     renderUngrouped,
     showUngrouped: hasFolders && !!renderUngrouped && (leavesOf(layout, '').length > 0 || dragging),
     beginDrag,
-    endDrag,
     keyMove,
-    reorderLevel,
   }
 
   return (
@@ -425,8 +391,8 @@ export function ReorderableTree({
         className={[className, 'relative', dragging ? 'pointer-events-none select-none' : ''].filter(Boolean).join(' ')}
       >
         <Level parent="" depth={0} />
-        {dragging && lineTop !== null && (
-          <div aria-hidden="true" className="pointer-events-none absolute inset-x-2 z-20 h-0.5 -translate-y-1/2 rounded-full bg-primary" style={{ top: lineTop }} />
+        {dragging && (
+          <div ref={lineRef} hidden aria-hidden="true" className="pointer-events-none absolute inset-x-2 z-20 h-0.5 -translate-y-1/2 rounded-full bg-primary" />
         )}
         <div role="status" aria-live="polite" className="sr-only">{announcement}</div>
       </div>
@@ -444,11 +410,11 @@ function Level({ parent, depth }: { parent: string; depth: number }) {
   return (
     <>
       {folders.length > 0 && (
-        <Reorder.Group as="div" axis="y" values={folders} onReorder={order => api.reorderLevel(parent, 'group', order)} role="presentation">
+        <div role="presentation">
           {folders.map((path, index) => (
             <FolderNode key={path} path={path} depth={depth} position={index + 1} count={folders.length} />
           ))}
-        </Reorder.Group>
+        </div>
       )}
       {ungrouped && (
         <div data-tree-header="" data-open="true">
@@ -456,11 +422,11 @@ function Level({ parent, depth }: { parent: string; depth: number }) {
         </div>
       )}
       {leaves.length > 0 && (
-        <Reorder.Group as="div" axis="y" values={leaves} onReorder={order => api.reorderLevel(parent, 'monitor', order)} role="presentation">
+        <div role="presentation">
           {leaves.map((id, index) => (
             <LeafNode key={id} id={id} group={parent} depth={parent === '' ? (api.showUngrouped ? 1 : 0) : depth} position={index + 1} count={leaves.length} />
           ))}
-        </Reorder.Group>
+        </div>
       )}
     </>
   )
@@ -481,7 +447,7 @@ function FolderNode({ path, depth, position, count }: { path: string; depth: num
   const fold = { initial: { height: 0, opacity: 0, overflow: 'hidden' }, animate: { height: 'auto', opacity: 1, transitionEnd: { overflow: 'visible' } }, exit: { height: 0, opacity: 0, overflow: 'hidden' }, transition: reduced || api.dragging ? { duration: 0 } : FOLD } as const
   const children = foldersOf(api.layout, path).length + leavesOf(api.layout, path).length
   return (
-    <NodeItem node={node} value={path} label={`the group ${groupLabel(path)}`} position={position} count={count}>
+    <NodeItem node={node} label={`the group ${groupLabel(path)}`} position={position} count={count}>
       {(grip) => (
         <>
           <div data-tree-header={path} data-open={!collapsed}>
@@ -505,7 +471,7 @@ function LeafNode({ id, group, depth, position, count }: { id: string; group: st
   const api = useTree()
   const node = useMemo<TreeNode>(() => ({ kind: 'monitor', id }), [id])
   return (
-    <NodeItem node={node} value={id} label={api.nameOfMonitor(id)} position={position} count={count} className="border-t border-border">
+    <NodeItem node={node} label={api.nameOfMonitor(id)} position={position} count={count} className="border-t border-border">
       {(grip) => (
         <div data-tree-leaf={id} data-tree-leaf-group={group}>
           {api.renderLeaf({ id, group, depth, grip })}
@@ -519,7 +485,6 @@ function LeafNode({ id, group, depth, position, count }: { id: string; group: st
 
 function NodeItem({
   node,
-  value,
   label,
   position,
   count,
@@ -527,7 +492,6 @@ function NodeItem({
   children,
 }: {
   node: TreeNode
-  value: string
   label: string
   position: number
   count: number
@@ -535,27 +499,8 @@ function NodeItem({
   children: (grip: TreeGrip | undefined) => ReactNode
 }) {
   const api = useTree()
-  const { beginDrag, endDrag, keyMove, disabled } = api
-  const controls = useDragControls()
-  const reduced = useReducedMotion() ?? false
-  const y = useMotionValue(0)
-  const element = useRef<HTMLDivElement>(null)
-  const [dragged, setDragged] = useState(false)
-  // Lifted as soon as the grip is pressed, before it has moved, and let down if released where it was.
-  const [pressed, setPressed] = useState(false)
-  useEffect(() => {
-    if (!pressed) return
-    const release = () => setPressed(false)
-    window.addEventListener('pointerup', release)
-    window.addEventListener('pointercancel', release)
-    return () => {
-      window.removeEventListener('pointerup', release)
-      window.removeEventListener('pointercancel', release)
-    }
-  }, [pressed])
-
+  const { beginDrag, keyMove, disabled } = api
   const key = nodeKey(node)
-  const raised = dragged || pressed || api.movedKey === key
 
   const grip = useMemo<TreeGrip | undefined>(
     () =>
@@ -566,9 +511,8 @@ function NodeItem({
             'data-tree-grip': key,
             'aria-label': `Move ${label}. Position ${position} of ${count}. Use the up and down arrow keys to move it, left to take it out of its group, right to put it into the group above.`,
             onPointerDown: (event: ReactPointerEvent<HTMLButtonElement>) => {
-              if (event.button !== 0) return
-              setPressed(true)
-              controls.start(event)
+              const element = event.currentTarget.closest<HTMLElement>('[data-tree-node]')
+              if (element) beginDrag(node, element, event)
             },
             onClick: event => event.stopPropagation(),
             onKeyDown: (event: ReactKeyboardEvent<HTMLButtonElement>) => {
@@ -579,36 +523,17 @@ function NodeItem({
               keyMove(node, move)
             },
           },
-    [disabled, key, label, position, count, controls, keyMove, node]
+    [disabled, key, label, position, count, beginDrag, keyMove, node]
   )
 
   return (
-    <Reorder.Item
-      as="div"
-      ref={element}
-      value={value}
-      dragControls={controls}
-      dragListener={false}
-      dragMomentum={false}
-      dragTransition={SETTLE}
-      style={{ y }}
-      animate={{ scale: raised && !reduced ? 1.01 : 1 }}
-      transition={reduced ? { duration: 0 } : { ...motionTokens.spring.smooth, scale: motionTokens.spring.snappy }}
-      data-lifted={raised || undefined}
+    <div
+      data-tree-node
+      data-lifted={api.movedKey === key || undefined}
       role="presentation"
-      onDragStart={(_, info) => {
-        setDragged(true)
-        if (element.current) beginDrag(node, element.current, y, info.point.y - window.scrollY)
-      }}
-      onDragEnd={() => {
-        setDragged(false)
-        endDrag()
-        // Reduced motion: it follows the pointer, but lands at once instead of gliding there.
-        if (reduced) y.jump(0)
-      }}
       className={['relative data-lifted:z-10 data-lifted:rounded-xl data-lifted:bg-card data-lifted:shadow-[var(--shadow-floating)] data-lifted:ring-1 data-lifted:ring-border', className].filter(Boolean).join(' ')}
     >
       {children(grip)}
-    </Reorder.Item>
+    </div>
   )
 }
