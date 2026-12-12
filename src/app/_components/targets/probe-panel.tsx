@@ -92,12 +92,12 @@ export function ProbePanel({
   const firstOne = (ordered.find(probe => probe.state === 'online') ?? ordered[0])?.id
 
   const summary = (
-    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+    <span className={cn('flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1', shown && !single && 'pr-28')}>
       <span>Probes</span>
       <Badge size="sm">{probes.length}</Badge>
       {online > 0 && <Badge size="sm" tone="success">{online} online</Badge>}
       {offline > 0 && <Badge size="sm" tone="danger">{offline} offline</Badge>}
-      <span className={cn('font-normal text-muted-foreground', shown && !single && 'pr-28')}>· Showing: <span className="font-medium text-foreground">{mask.text(showing)}</span></span>
+      <span className="min-w-0 font-normal text-muted-foreground wrap-anywhere">Showing: <span className="font-medium text-foreground">{mask.text(showing)}</span></span>
     </span>
   )
 
@@ -105,7 +105,7 @@ export function ProbePanel({
     <div className="space-y-3 pb-1">
     {!single && (
       <SegmentedControl
-        label="Measured from"
+        label="Probe view"
         value={shown ? 'one' : COMPARE_PROBES}
         onValueChange={value => {
           if (value === COMPARE_PROBES) onSelect(COMPARE_PROBES)
@@ -136,6 +136,7 @@ export function ProbePanel({
           <li key={probe.id} className="min-w-0">
             <button
               type="button"
+              disabled={single}
               aria-pressed={isSelected}
               onClick={() => onSelect(probe.id)}
               onPointerEnter={() => onIntent?.(probe.id)}
@@ -150,7 +151,7 @@ export function ProbePanel({
             >
               <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-foreground">
                 <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', dotClass(probe))} aria-hidden />
-                <span className="truncate">{probe.name}</span>
+                <span className="truncate">{mask.text(probe.name)}</span>
                 {(probe.local || probe.exposure) && (
                   <Badge size="sm" className="ml-auto shrink-0">{probe.local ? 'This machine' : PROBE_AGENT_EXPOSURE[probe.exposure!].label}</Badge>
                 )}
@@ -164,8 +165,8 @@ export function ProbePanel({
                 {probeDetail
                   ? probeDetail(probe)
                   : reading
-                    ? reading.success && reading.latency !== null
-                      ? `${Math.round(reading.latency)} ms · ${Math.round(reading.packetLoss)}% ${lossLabel}`
+                    ? reading.success
+                      ? reading.latency === null ? 'Reading received' : `${Number(reading.latency.toFixed(1))} ms · ${Math.round(reading.packetLoss)}% ${lossLabel}`
                       : `No reply · ${Math.round(reading.packetLoss)}% ${lossLabel}`
                     : <span className="text-muted-foreground">No reading yet</span>}
               </span>
@@ -181,7 +182,7 @@ export function ProbePanel({
   return (
     <div className={cn('overflow-hidden rounded-xl border border-border bg-card px-4', className)}>
       {/* The accordion draws a line above and below itself; the card's own border replaces them. */}
-      <p className="sr-only" role="status" aria-live="polite">Showing {showing}</p>
+      <p className="sr-only" role="status" aria-live="polite">Showing {mask.text(showing)}</p>
       <div className="relative -my-px">
         {shown && !single && (
           // Beside the trigger, not inside it: a button cannot hold a button.
