@@ -1,5 +1,6 @@
 import type {
   BgpConnection,
+  BgpHandovers,
   BgpHome,
   BgpOverview,
   BgpPathCrossing,
@@ -16,9 +17,11 @@ import type {
 import { assess, effectiveRoutes, peerKey, takeBaseline } from './assess'
 import { collectorInfo, collectorName, peerPlace, type Place } from './collectors'
 import { exchangeData, exchangesOnPaths } from './exchanges'
-import { agentChoices, homeCarriers, homeChanges, homeView, traceInto } from './home'
+import { routingProbes, homeCarriers, homeChanges, handoversTo, homeView, traceInto } from './home'
+import { isPrivate, type PniPair } from './handover'
+import { recordSnapshot } from './history'
 import { learn } from './learn'
-import { flattenPath } from './path'
+import { flattenPath, originOf } from './path'
 import { prefixWithin } from './prefix'
 import { asCountry, asName, currentRoutes, resolveResource } from './ripestat'
 import { RisLive, type RisMessage } from './ris-live'
@@ -28,6 +31,7 @@ import {
   deleteBgpPrefix,
   findBgpPrefix,
   getHomeAsns,
+  getPnis,
   isBgpEnabled,
   knownAsCountries,
   knownAsNames,
@@ -41,6 +45,7 @@ import {
   setBgpEnabled,
   setExcludedAgents,
   setHomeAsns,
+  setPni,
   updateBgpPrefix,
   EVENTS_KEPT_MS,
   type BgpUpdateRow,
@@ -145,11 +150,18 @@ class BgpMonitor {
     console.log('[BGP] Starting BGP monitoring')
     this.countries = await knownAsCountries().catch(() => new Map())
     this.homeAsns = await getHomeAsns().catch(() => [])
-    this.know(new Map(this.homeAsns.map(asn => [asn, 'This server'])))
-    this.lookUpHome()
+    await this.refreshNetworks().catch(error => console.warn('[BGP] Probe discovery failed', error))
     for (const prefix of await listBgpPrefixes()) this.track(prefix)
     // The stream's opening reads every prefix afresh (onOpen).
     this.stream.start([...this.watched.values()].map(each => each.prefix.prefix))
+    this.timers.push(setInterval(() => {
+      if (this.connection.state !== 'live') return
+      for (const watched of this.watched.values()) {
+        if (watched.synced) void recordSnapshot(watched.prefix.id, watched.status).catch(error => console.warn('[BGP] Snapshot failed', error))
+      }
+    }, 300_000))
+    // Pick up background probe lookups even if nobody opens Routing.
+    this.timers.push(setInterval(() => void this.refreshNetworks().catch(error => console.warn('[BGP] Probe discovery failed', error)), 60_000))
     this.timers.push(setInterval(() => void this.resyncAll(), RESYNC_EVERY_MS))
     this.timers.push(setInterval(() => void pruneBgp().catch(error => console.error('[BGP] Pruning failed:', error)), PRUNE_EVERY_MS))
     void pruneBgp().catch(() => {})
@@ -181,14 +193,14 @@ class BgpMonitor {
   async setHomeAsns(asns: readonly number[]): Promise<number[]> {
     await setHomeAsns(asns)
     this.homeAsns = await getHomeAsns()
-    this.know(new Map(this.homeAsns.map(asn => [asn, 'This server'])))
-    this.lookUpHome()
+    await this.refreshNetworks()
     return this.homeAsns
   }
 
   /** Choose which probe agents Routing uses: all but these. Their routes are followed afresh, as with a changed network. */
   async setExcludedAgents(ids: readonly string[]): Promise<void> {
     await setExcludedAgents(ids)
+    await this.refreshNetworks()
     for (const watched of this.watched.values()) watched.home = null
   }
 
@@ -202,6 +214,7 @@ class BgpMonitor {
     if (same) return
     this.mine = mine
     for (const watched of this.watched.values()) watched.home = null
+    this.lookUp([...mine.keys()].map(asn => ({ collector: '', path: [asn] })))
   }
 
   /** Trace into the prefix from every vantage point now. Null when it is not being followed. */
@@ -259,6 +272,7 @@ class BgpMonitor {
       await this.takeFirstNormal(watched, routes)
       await this.recordDirectPeers(watched, routes)
       await this.judge(watched)
+      await recordSnapshot(watched.prefix.id, watched.status).catch(error => console.warn('[BGP] Snapshot failed', error))
       this.lookUp(routes)
       this.traceLater(watched, { staleOnly: true })
     } catch (error) {
@@ -435,8 +449,9 @@ class BgpMonitor {
   // ─── Networks ───────────────────────────────────────────────────────────
 
   /** Your own network's name too: it may be in no path, so nothing else would ask for it. */
-  private lookUpHome(): void {
-    this.lookUp(this.homeAsns.map(asn => ({ collector: '', path: [asn] })))
+  private async refreshNetworks(): Promise<void> {
+    const { mine } = await routingProbes(this.homeAsns)
+    this.know(mine)
   }
 
   /**
@@ -500,18 +515,34 @@ class BgpMonitor {
     return { ...watched.prefix, status: watched.status }
   }
 
+  /** Validate the announcement itself, including any more-specific carrying a watched IP. */
+  originPairs() {
+    const pairs = new Map<string, { watched: string; prefix: string; asn: number }>()
+    for (const watched of this.watched.values()) {
+      const { prefix, address } = watched.prefix
+      for (const route of effectiveRoutes([...watched.routes.values()], prefix, address).values()) {
+        const asn = originOf(route.path)
+        if (asn) pairs.set([prefix, route.prefix, asn].join('|'), { watched: prefix, prefix: route.prefix, asn })
+      }
+    }
+    return [...pairs.values()]
+  }
+
   async overview(): Promise<BgpOverview> {
     const enabled = await isBgpEnabled()
     // Turned on in another process, or before this one started: catch up.
     if (enabled && !this.running) await this.start()
     // Listed even while it is off, judged against no routes, so turning it on shows what is there.
-    const prefixes = this.running
+    // Startup may still be loading watched prefixes when the first overview arrives.
+    const prefixes = this.running && this.watched.size > 0
       ? [...this.watched.values()].map(each => this.summary(each))
       : (await listBgpPrefixes()).map(prefix => ({ ...prefix, status: assess(prefix, []) }))
     const homeAsns = await getHomeAsns()
+    const { local, agents, mine } = await routingProbes(homeAsns, enabled)
+    if (enabled) this.know(mine)
     const asns = [
       ...prefixes.flatMap(each => [...each.status.upstreams.map(up => up.asn), ...each.status.origins, ...(each.baseline?.origins ?? [])]),
-      ...homeAsns,
+      ...mine.keys(),
     ]
     return {
       enabled,
@@ -519,7 +550,8 @@ class BgpMonitor {
       prefixes,
       asNames: Object.fromEntries(await knownAsNames(asns)),
       homeAsns,
-      agents: await agentChoices(),
+      local,
+      agents,
     }
   }
 
@@ -572,13 +604,14 @@ class BgpMonitor {
       path: update.path,
       previousPath: update.previousPath,
     }))
-    const home = await homeView(id, watched.prefix.prefix, watched.prefix.address, this.homeAsns, peers, asn => this.countries.get(asn))
+    const home = await homeView(id, watched.prefix.prefix, watched.prefix.address, this.homeAsns, peers, asn => this.countries.get(asn), watched.status.origins, await getPnis())
     this.know(new Map(Object.entries(home.mine).map(([asn, whose]) => [Number(asn), whose])))
     // The networks your traces passed through, and either side of where one
     // probably crossed an exchange: named like the rest, and looked up if not
     // yet; and where each of your networks is, to place it on the page.
     const traced = home.vantages.flatMap(vantage => [
       ...vantage.tracedPath,
+      ...vantage.traces.flatMap(trace => [trace.handover.from, trace.handover.to].filter(asn => asn !== null)),
       ...vantage.traces.flatMap(trace => [...(trace.likely ? [trace.likely.from, trace.likely.to] : []), ...trace.hops.flatMap(hop => (hop.member ? [hop.member] : []))]),
     ])
     if (traced.length > 0) this.lookUp([{ collector: '', path: traced }], home.vantages.flatMap(vantage => vantage.asns))
@@ -619,7 +652,25 @@ class BgpMonitor {
       ...vantage.routes.flatMap(peer => (peer.route ? [{ path: peer.route.path, from: vantage.name }] : [])),
       ...(vantage.tracedPath.length > 1 ? [{ path: vantage.tracedPath, from: vantage.name }] : []),
     ])
-    return exchangesOnPaths(paths, data, asn => this.countries.get(asn))
+    const privately = home.vantages.flatMap(vantage => vantage.traces.map(trace => trace.handover).filter(isPrivate))
+    return exchangesOnPaths(paths, data, asn => this.countries.get(asn), new Set(privately.map(({ from, to }) => `${from}>${to}`)))
+  }
+
+  /** How each probe's network hands its traffic on towards every watched prefix: for the list, where the detail of each is too much. */
+  async handovers(): Promise<BgpHandovers> {
+    const prefixes = await handoversTo(
+      [...this.watched.values()].map(({ prefix, status }) => ({ id: prefix.id, prefix: prefix.prefix, address: prefix.address, origins: status.origins })),
+      this.homeAsns,
+      await getPnis()
+    )
+    const asns = [...new Set(Object.values(prefixes).flat().flatMap(each => each.handovers.flatMap(({ from, to }) => [from, to])).filter(asn => asn !== null))]
+    if (asns.length > 0) this.lookUp([{ collector: '', path: asns }])
+    return { prefixes, asNames: Object.fromEntries(await knownAsNames(asns)) }
+  }
+
+  /** Say that two networks have a private link, or take that back. */
+  async setPni(pair: PniPair, confirmed: boolean): Promise<void> {
+    await setPni(pair, confirmed)
   }
 
   // ─── Changes ────────────────────────────────────────────────────────────

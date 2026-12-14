@@ -49,6 +49,9 @@ export const CONNECTION_TONE: Record<BgpConnectionState, BadgeTone> = {
 export const SOURCE_NOTE =
   'The routes RIPE NCC’s RIS route collectors receive from their peers at internet exchanges around the world: read from RIPEstat (stat.ripe.net), and kept current from RIS Live (ris-live.ripe.net). They show how other networks reach a prefix, not what your own routers see.'
 
+export const DIRECT_NOTE =
+  'No other network between the peer and the origin. They may meet at an internet exchange (IX), link privately, or be the same network: BGP does not say which.'
+
 /** AS64501, with the network's name when it is known. */
 export function asLabel(asn: number, names: Record<number, string>): string {
   const name = names[asn]
@@ -71,14 +74,14 @@ export function viaLabel(asn: number): string {
 
 /**
  * Whose a network of yours is, said plainly: "Your ISP" for this server's,
- * which is the network you set as yours; "Probe agent London" for one of
+ * which is the network you set as yours; "London" for one of
  * theirs. `whose` is as the server gives it: "This server", or the agent's name.
  */
 export function whoseLabel(whose: string): string {
-  return whose === 'This server' ? 'Your ISP' : `Probe agent ${whose}`
+  return whose === 'This server' ? 'Your ISP' : whose
 }
 
-/** A vantage point, said the same way: "Your ISP" for this server, "Probe agent London". */
+/** A vantage point, said the same way: "Your ISP" for this server, "London". */
 export function vantageLabel(vantage: Pick<BgpVantage, 'kind' | 'name'>): string {
   return whoseLabel(vantage.kind === 'server' ? 'This server' : vantage.name)
 }
@@ -94,7 +97,7 @@ export interface YourTrace {
 
 /**
  * Your networks as the page marks them: each network, and whose it is said
- * plainly ("Your ISP", "Probe agent London", or both, where two of yours are
+ * plainly ("Your ISP", "London", or both, where two of yours are
  * on one network); and the way each vantage point's traffic went.
  */
 export function yoursOf(vantages: readonly BgpVantage[]): { mine: Record<number, string>; traced: YourTrace[] } {

@@ -1,17 +1,20 @@
-import { BGP_DIRECT, type BgpCrossingRun, type BgpHome, type BgpHomeTrace, type BgpPeerRoute, type BgpRoute, type BgpVantage } from '@/types/bgp'
+import { BGP_DIRECT, type BgpCrossingRun, type BgpHandover, type BgpHandovers, type BgpHome, type BgpHomeTrace, type BgpPeerRoute, type BgpRoute, type BgpVantage } from '@/types/bgp'
 import { countryRegion } from './countries'
 import type { Target } from '@/types/probe'
 import { getAllTargets } from '../db/database'
 import { runTrace } from '../probe-agents/client'
 import { localProbeName } from '../probe-agents/probes'
 import { listProbeAgents } from '../probe-agents/store'
-import { DEFAULT_LOCAL_PROBE_NAME } from '@/types/probe-agent'
+import { foundPlaces } from '../probe-agents/location'
+import { DEFAULT_LOCAL_PROBE_NAME, LOCAL_PROBE } from '@/types/probe-agent'
 import { collectorInfo } from './collectors'
 import { crossingOf, exchangeData, exchangeOf, likelyCrossing, memberOf, type ExchangeData } from './exchanges'
+import { sharedFacilities } from './facilities'
+import { handoverOf, isPrivate, type PniPair } from './handover'
 import { upstreamOf } from './path'
 import { addressIn, firstHost, isAddress, isPublicAddress } from './prefix'
 import { addressAsn } from './ripestat'
-import { getExcludedAgents, listBgpTraces, recordBgpTrace, type BgpTraceRow } from './store'
+import { getExcludedAgents, latestProbeHops, listBgpTraces, recordBgpTrace, type BgpTraceRow } from './store'
 
 /**
  * "From your networks": how the prefix is reached from where you are. Each
@@ -22,8 +25,8 @@ import { getExcludedAgents, listBgpTraces, recordBgpTrace, type BgpTraceRow } fr
  * - the path its traffic takes, by traceroute into the prefix, and the
  *   exchange it crosses, which BGP cannot show.
  *
- * This server's network is the one you set; a probe agent's is found from its
- * traces, as the network of the first hop on the internet.
+ * Use the probe lookup, falling back to the first public hop in a saved
+ * routing trace. A manual override applies only to the local probe.
  *
  * The traces are Routing's own, kept with the prefix rather than in a
  * target's history. They are taken when how the prefix stands changes, when a
@@ -65,10 +68,34 @@ async function vantages(): Promise<Vantage[]> {
   ]
 }
 
-/** Every probe agent, and whether Routing uses it. */
-export async function agentChoices(): Promise<BgpHome['agents']> {
-  const [agents, excluded] = await Promise.all([listProbeAgents().catch(() => []), getExcludedAgents().catch((): string[] => [])])
-  return agents.map(agent => ({ id: agent.id, name: agent.name, included: !excluded.includes(agent.id) }))
+/** Resolve networks once across prefixes so the selected page never changes which routes we monitor. */
+export async function routingProbes(manual: readonly number[], enabled = true) {
+  const [agents, excluded, name, places, hops] = await Promise.all([
+    listProbeAgents(),
+    getExcludedAgents(),
+    localProbeName(),
+    enabled ? foundPlaces() : null,
+    enabled ? latestProbeHops() : null,
+  ])
+  function probe(id: string, name: string, included: boolean) {
+    const place = places?.get(id === SERVER ? LOCAL_PROBE : id)
+    const recent = hops?.get(id)
+    const detectedAsn = place?.asn ?? (included && recent ? networkOf({ hops: recent }) : null)
+    return { id, name, included, detectedAsn, network: place?.asn ? place.network : null }
+  }
+  const local = probe(SERVER, name, true)
+  const choices = agents.map(agent => probe(agent.id, agent.name, !excluded.includes(agent.id)))
+  return { local, agents: choices, mine: probeOwners(local, choices, manual) }
+}
+
+export function probeOwners(local: BgpHome['local'], agents: BgpHome['agents'], manual: readonly number[]) {
+  const owners = new Map<number, string>()
+  for (const point of [local, ...agents]) {
+    if (!point.included) continue
+    const asns = point === local && manual.length ? manual : [point.detectedAsn]
+    for (const asn of asns) if (asn !== null && !owners.has(asn)) owners.set(asn, point.name)
+  }
+  return owners
 }
 
 /** Your targets whose address is inside the prefix, paused ones aside. */
@@ -252,20 +279,46 @@ export function asPathOf(asns: readonly (number | null)[]): number[] {
   return path
 }
 
+/** What a trace's first handover is judged against: whose network it is from, who announces the prefix, and the PNIs confirmed. */
+interface Judged {
+  home: readonly number[]
+  origins: readonly number[]
+  confirmed: readonly PniPair[]
+}
+
+/** How the trace left the probe's network (see handover.ts). */
+function handoverIn(trace: Pick<BgpTraceRow, 'address' | 'hops'>, data: ExchangeData | null, judged: Judged): BgpHandover {
+  return handoverOf({
+    ...judged,
+    hops: trace.hops.map(hop => {
+      const asn = hopAsn(hop.address, data)
+      // Not found yet is not the same as found to have none.
+      const pending = asn === null && hop.address !== null && isPublicAddress(hop.address) && !asnOfAddress.has(hop.address)
+      return { hop: hop.hop, address: hop.address, asn: pending ? undefined : asn }
+    }),
+    destination: trace.address,
+    exchanges: data,
+    sharedFacilities,
+  })
+}
+
 /** Where a trace crossed, by hop on a LAN or else by the members either side of a hop. */
-function crossedBy(hops: BgpTraceRow['hops'], data: ExchangeData | null): Pick<BgpCrossingRun, 'crossing' | 'likely'> {
+function crossedBy(trace: Pick<BgpTraceRow, 'address' | 'hops'>, data: ExchangeData | null, judged: Judged): Pick<BgpCrossingRun, 'crossing' | 'likely' | 'pni'> {
+  const { hops } = trace
   const crossing = crossingOf(hops, data?.lans ?? [])
   if (crossing) return { crossing: crossing.name, likely: null }
+  const handover = handoverIn(trace, data, judged)
+  if (isPrivate(handover)) return { crossing: null, likely: null, pni: handover.to }
   const likely = data ? likelyCrossing(hops.map(hop => ({ hop: hop.hop, asn: hopAsn(hop.address, data) })), data) : null
   return { crossing: null, likely: likely ? likely.exchanges.map(exchange => exchange.name) : null }
 }
 
 /** The traces that got somewhere, newest first, gathered into runs that crossed the same way. */
-export function crossingRuns(traces: readonly { at: number; crossed: Pick<BgpCrossingRun, 'crossing' | 'likely'> }[]): BgpCrossingRun[] {
+export function crossingRuns(traces: readonly { at: number; crossed: Pick<BgpCrossingRun, 'crossing' | 'likely' | 'pni'> }[]): BgpCrossingRun[] {
   const runs: BgpCrossingRun[] = []
   for (const { at, crossed } of traces) {
     const last = runs[runs.length - 1]
-    if (last && last.crossing === crossed.crossing && (last.likely ?? []).join() === (crossed.likely ?? []).join()) {
+    if (last && last.crossing === crossed.crossing && (last.pni ?? null) === (crossed.pni ?? null) && (last.likely ?? []).join() === (crossed.likely ?? []).join()) {
       last.from = at
       last.traces++
     } else {
@@ -275,7 +328,7 @@ export function crossingRuns(traces: readonly { at: number; crossed: Pick<BgpCro
   return runs
 }
 
-function homeTrace(traces: BgpTraceRow[], targetName: string | null, data: ExchangeData | null): BgpHomeTrace | null {
+function homeTrace(traces: BgpTraceRow[], targetName: string | null, data: ExchangeData | null, judged: Judged): BgpHomeTrace | null {
   // A trace that failed outright says nothing about where it crossed: the
   // newest one that got somewhere is shown, with the failure if it is newer.
   const [latest] = traces
@@ -285,9 +338,11 @@ function homeTrace(traces: BgpTraceRow[], targetName: string | null, data: Excha
   const usable = traces.filter(trace => trace.hops.length > 0)
   const shown = usable[0] ?? latest
   const crossing = crossingOf(shown.hops, lans, ports)
-  const history = crossingRuns(usable.map(trace => ({ at: trace.at, crossed: crossedBy(trace.hops, data) })))
-  // No hop on an exchange's LAN: where it passes between two members of one, it probably crossed there.
-  const likely = !crossing && data ? likelyCrossing(shown.hops.map(hop => ({ hop: hop.hop, asn: hopAsn(hop.address, data) })), data) : null
+  const history = crossingRuns(usable.map(trace => ({ at: trace.at, crossed: crossedBy(trace, data, judged) })))
+  const handover = handoverIn(shown, data, judged)
+  // No hop on an exchange's LAN: where it passes between two members of one, it probably crossed there,
+  // unless it left over a private link, which networks on an exchange together often have as well.
+  const likely = !crossing && !isPrivate(handover) && data ? likelyCrossing(shown.hops.map(hop => ({ hop: hop.hop, asn: hopAsn(hop.address, data) })), data) : null
   return {
     address: shown.address,
     targetName,
@@ -304,6 +359,7 @@ function homeTrace(traces: BgpTraceRow[], targetName: string | null, data: Excha
     })),
     crossing,
     likely: likely ? { names: likely.exchanges.map(exchange => exchange.name), from: likely.from, to: likely.to, hop: likely.hop } : null,
+    handover,
     history,
   }
 }
@@ -316,25 +372,26 @@ export async function homeView(
   homeAsns: readonly number[],
   peers: readonly BgpPeerRoute[],
   /** The country a network is registered in, where it has been looked up. */
-  countryOf: (asn: number) => string | undefined = () => undefined
+  countryOf: (asn: number) => string | undefined = () => undefined,
+  origins: readonly number[] = [],
+  confirmed: readonly PniPair[] = []
 ): Promise<BgpHome> {
-  const [points, toward, traces, exchanges, agents] = await Promise.all([
+  const [points, toward, traces, exchanges, { local, agents, mine }] = await Promise.all([
     vantages(),
     destinations(prefix, watchedFor),
     listBgpTraces(prefixId),
     exchangeData(),
-    agentChoices(),
+    routingProbes(homeAsns),
   ])
-  const mine = new Map<number, string>()
   const views: BgpVantage[] = points.map(point => {
     const own = traces.filter(trace => trace.vantage === point.id)
     const found = !(point.id === SERVER && homeAsns.length > 0)
-    const asns = found ? [networkOf(own.find(trace => trace.hops.length > 0))].filter((asn): asn is number => asn !== null) : [...homeAsns]
-    for (const asn of asns) if (!mine.has(asn)) mine.set(asn, point.name)
+    const detected = (point.id === SERVER ? local : agents.find(agent => agent.id === point.id))?.detectedAsn
+    const asns = !found ? [...homeAsns] : detected == null ? [] : [detected]
     const names = new Map(toward.map(each => [each.address, each.targetName]))
     // Every address it was traced to that is still traced to, in the order chosen.
     const shown = toward
-      .map(each => homeTrace(own.filter(trace => trace.address === each.address), names.get(each.address) ?? null, exchanges))
+      .map(each => homeTrace(own.filter(trace => trace.address === each.address), names.get(each.address) ?? null, exchanges, { home: asns, origins, confirmed }))
       .filter((trace): trace is BgpHomeTrace => trace !== null)
     // The way its traffic went, by the newest trace to any of them that got somewhere, starting from its own network.
     const newest = own.find(trace => trace.hops.length > 0 && toward.some(each => each.address === trace.address))
@@ -358,7 +415,31 @@ export async function homeView(
     asns: [...homeAsns],
     vantages: views,
     mine: Object.fromEntries(mine),
+    local,
     agents,
     exchangesKnown: (exchanges?.lans.length ?? 0) > 0,
   }
+}
+
+/** How every probe's network hands its traffic on towards each prefix, by the newest traces that got somewhere. */
+export async function handoversTo(
+  prefixes: readonly { id: string; prefix: string; address: string | null; origins: readonly number[] }[],
+  homeAsns: readonly number[],
+  confirmed: readonly PniPair[]
+): Promise<BgpHandovers['prefixes']> {
+  const [points, exchanges, { local, agents }] = await Promise.all([vantages(), exchangeData(), routingProbes(homeAsns)])
+  const rows = await Promise.all(
+    prefixes.map(async ({ id, prefix, address, origins }) => {
+      const [toward, traces] = await Promise.all([destinations(prefix, address), listBgpTraces(id, 5)])
+      const probes = points.flatMap(point => {
+        const detected = (point.id === SERVER ? local : agents.find(agent => agent.id === point.id))?.detectedAsn
+        const home = point.id === SERVER && homeAsns.length > 0 ? homeAsns : detected == null ? [] : [detected]
+        const shown = toward.flatMap(each => traces.find(trace => trace.vantage === point.id && trace.address === each.address && trace.hops.length > 0) ?? [])
+        if (shown.length === 0) return []
+        return [{ probe: point.id, name: point.name, at: Math.max(...shown.map(trace => trace.at)), handovers: shown.map(trace => handoverIn(trace, exchanges, { home, origins, confirmed })) }]
+      })
+      return [id, probes] as const
+    })
+  )
+  return Object.fromEntries(rows)
 }

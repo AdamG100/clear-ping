@@ -40,7 +40,7 @@ export function RegionBars({ byRegion }: { byRegion: Record<BgpRegion, BgpShare>
         const filled = share.total > 0 ? share.seen / share.total : 0
         return (
           <Tooltip key={region} content={describe(region, share)}>
-            <span className="flex w-7 flex-col items-center gap-1">
+            <span className="flex w-5 flex-col @sm/main:w-7 items-center gap-1">
               <span className="relative block h-6 w-2.5 overflow-hidden rounded-full bg-muted">
                 <span
                   className="absolute inset-x-0 bottom-0 rounded-full"

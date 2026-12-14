@@ -46,7 +46,13 @@ in its place and stops the old one at once. See
 | `GET /api/probe-agents` | The probe agents monitors can be probed from, and whether each can be reached. A monitor's `probeAgentId` says which it uses (`null` for the local probe), and is set the same way in `POST` and `PATCH /api/monitors` |
 | `/api/security/probe-agents/…` | Add, change and remove probe agents, connect to one (`…/:id/connect`) and make it a new token (`…/:id/token`); admins only ([Probe agents](probe-agents.md)) |
 | `GET /api/bgp` | BGP monitoring: whether it is on, the connection to RIS Live, and every watched prefix with how it stands ([BGP monitoring](bgp-monitoring.md)) |
-| `POST`, `PUT /api/bgp` | Watch a prefix (`{ resource, label? }`, a prefix or an IP address); turn monitoring on or off (`{ enabled }`, admins only); set your own network (`{ homeAsns: [64500] }`) |
+| `GET /api/bgp?view=history&id=...&days=1` | Per-prefix visibility, withdrawals and upstream counts for 1, 7 or 30 days |
+| `GET /api/bgp?view=validation` | RPKI results for current effective announcements |
+| `GET /api/bgp?view=network&asn=...` | Announcements, neighbours and PeeringDB profile for a probe ASN or watched origin |
+| `GET /api/bgp?view=events` | Recent changes and updates, optionally filtered by watched prefix ID with `id` |
+| `GET /api/bgp?view=handovers` | How each probe's network hands traffic on towards every watched prefix: an exchange, a PNI or transit |
+| `GET /api/bgp?view=performance&id=...` | Monitor readings by probe for 15 minutes either side of `at` (epoch milliseconds, defaults to now) |
+| `POST`, `PUT /api/bgp` | Watch a prefix (`{ resource, label? }`, a prefix or an IP address); turn monitoring on or off (`{ enabled }`, admins only); set your own network (`{ homeAsns: [64500] }`); confirm a PNI between two networks, or take that back (`{ pni: { from: 64500, to: 64501, confirmed: true } }`) |
 | `GET /api/bgp/lookup?resource=` | What watching an address or prefix would watch: the announced prefix that holds it, who announces it, and the announced prefixes around it |
 | `GET`, `POST`, `PATCH`, `DELETE /api/bgp/:id` | One watched prefix in full, with every update and how your network reaches it; trace into it now from the local probe and each probe agent (`POST`); rename it (`{ label }`) or take how it is carried now as normal (`{ acceptNormal: true }`); stop watching it |
 | `GET /api/overview` | The last 24 hours for the Overview: each monitor's uptime, the events with where each fault lay, and how many monitors had trouble in each quarter of an hour |

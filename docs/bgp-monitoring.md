@@ -56,9 +56,44 @@ then:
 - reads the routes afresh whenever the connection to RIS Live comes back, and
   every half hour, so nothing missed while it was down stays wrong.
 
-**Your network**, on the Routing page, is the AS number of the local probe's ISP,
-or your own (for example AS64500). Left unset, it is found the way a probe
-agent's is: the network of the first hop on the internet in its traces.
+## Reading the dashboard
+
+**Manage probes** selects the remote probes that contribute routes and traces.
+ClearPing tries the probe's public address or first public hop, then a saved
+routing trace. A first hop can belong to a provider further along the path.
+If needed, override the local probe with one or more comma-separated ASNs.
+Clear the override to resume discovery. Shared ASNs count once.
+
+- **Overview** shows current incidents and peer visibility by address family.
+  Choose a prefix to view its last 24 hours, 7 days or 30 days. The green line
+  shows the share of peer observations with a route. Orange bars count
+  withdrawals, including repeated messages. The lower band shows each
+  upstream's share of collector routes. These percentages do not measure
+  traffic volume. Move over the chart or use its arrow keys to inspect a time.
+- **Watched prefixes** shows, for each probe, how its network hands traffic
+  over on the way to the prefix. See [Exchanges, PNIs and transit](#exchanges-pnis-and-transit).
+- **Networks** lists discovered ASNs and watched origins. Select one for
+  announcements and upstream neighbours from RIPEstat, plus exchange
+  connections, peering policy and facilities from PeeringDB. Membership
+  does not prove that traffic crossed an exchange. The change list covers
+  watched routes only.
+- **Origin authorisation** checks announced prefix and origin pairs with
+  RIPEstat's RPKI validator. Invalid ASN and invalid length are separate
+  results. No ROA means no covering authorisation was found. Unavailable
+  means the lookup failed. A valid origin does not validate the whole path.
+  Network and validation results can be cached for 15 minutes.
+- **Topology** maps visibility by country. Switch to withdrawals to see
+  messages from the last 24 hours, limited to the latest 2,000 updates.
+  Choose a country to narrow the path graph and upstream comparison.
+- **Probes** compares the last 15 minutes of monitor readings with the
+  latest saved trace and BGP upstreams. Check the trace time before
+  comparing those values. A dash indicates an unavailable observation.
+- **Events** lets you search by prefix, ASN, peer or message and filter by
+  change type. It includes up to 200 changes and 500 updates per prefix.
+  Open **Monitor impact** to compare readings in the 15 minutes before and
+  after an event. Recent events can have a partial window. Matches use
+  current monitor addresses and selected probes. Timing alone cannot
+  establish the cause of a change.
 
 ## Directly connected, or through an upstream
 
@@ -74,9 +109,34 @@ already used for the rest of the world, which is why it is judged on its own
 
 > [!NOTE]
 > BGP cannot say which exchange a route uses: the exchanges' route servers stay
-> out of the path. **At the exchanges** says where the way from your networks
+> out of the path. **Internet exchanges** says where the way from your networks
 > probably crosses one, from PeeringDB's member lists, and a traceroute, in
-> **From your networks**, says for sure.
+> **Probe paths**, says for sure.
+
+## Exchanges, PNIs and transit
+
+Two networks next to each other in BGP can meet at an internet exchange or over
+a private link of their own, a PNI (private network interconnect). BGP does not
+say which, but a probe's traceroute often does. **Connection**, in the list of
+watched prefixes and on the **Probes** page, is judged from the first place a
+trace leaves the probe's network:
+
+| It says | Because |
+|---|---|
+| **IX** and the exchange | A hop answered from the exchange's own addresses |
+| **Likely PNI** | The trace goes straight into the network announcing the prefix, with no exchange address, and nothing below stands in the way |
+| **PNI** | You confirmed it |
+| **Transit** | The next network is not the one announcing the prefix |
+| **Own network** | The probe's network announces the prefix itself |
+| **IX or PNI** | The trace cannot tell: the hop between the two did not answer, the destination was the first to answer, or the two share an exchange but no data centre listed in PeeringDB |
+
+Nobody publishes PNIs, so ClearPing only ever calls one likely. A router can
+answer an exchange crossing from another of its addresses, and a paid private
+link looks the same in a trace. If you know a link is a PNI, press **Confirm
+PNI** on the probe's card under **Probes**; **Not a PNI** takes it back. A
+confirmed PNI counts for every prefix reached between those two networks. When a
+trace crosses an exchange instead, the exchange is shown, as the traffic did not
+take the PNI.
 
 ## How a prefix stands
 
@@ -108,14 +168,14 @@ accept after a planned change:
   normal at once.
 - Nothing is learned while it looks hijacked or withdrawn.
 
-Each time something is learned or forgotten, What changed says what ("AS64510
+Each time something is learned or forgotten, Route changes says what ("AS64510
 is one of its usual upstreams now: it has carried it for a day"). What is
 waiting to be learned is kept with the prefix, so a restart does not start the
 wait again.
 
 ## The prefix's page
 
-- **From your networks:** a card for each place you look from: the local probe,
+- **Probe paths:** a card for each place you look from: the local probe,
   and each of your probe agents, with a timeline of what was seen from there,
   newest first, by day. Above them, a chip for each probe agent says which are
   looked from: choose one to leave it out (it is no longer traced from, and its
@@ -150,15 +210,14 @@ wait again.
     addresses, though, so a crossing can leave no hop on the LAN: then, where
     the trace passes from one network to the next and PeeringDB or IXPDB
     lists both as members of an exchange, it says "Probably crosses" that
-    exchange (or the ones they share). Two members can also be joined by a private link, hence
-    probably. Without PeeringDB it says the exchange is not known rather than
+    exchange (or the ones they share), unless the trace points to a PNI (below). Without PeeringDB it says the exchange is not known rather than
     that there is none.
   - **When it is traced:** whenever how the prefix stands changes, whenever a
     route of yours changes, when **Trace now** is pressed, and when the newest
     trace is over six hours old; unasked, not more than once in 15 minutes,
     however often the routes change. These traces are kept with the prefix, not in
     the monitors' traceroute history. A probe agent that is offline is skipped.
-- **At the exchanges:** the exchanges anywhere in the world on the way to the
+- **Internet exchanges:** the exchanges anywhere in the world on the way to the
   prefix from your own networks: along your ISPs' routes (where they share
   them with RIS) and the way your traceroutes went, from the local probe and each
   probe agent. Where two networks next to each other on that way are both
@@ -204,7 +263,7 @@ wait again.
     and its address, the RIS collector and where it is, the route before and
     the one announced a network at a time with each one's part (the peer, the
     upstream, the origin), and the route that peer has now, if any.
-- **What changed:** changes in how the prefix stands, and in your network's
+- **Route changes:** changes in how the prefix stands, and in your network's
   route, over two weeks.
 - **Your monitors in this prefix:** ClearPing monitors whose address is in it,
   with their latest readings.
@@ -229,6 +288,9 @@ Only a little, and briefly:
   A quiet prefix has tens a day.
 - **Changes in state and in your networks' routes:** two weeks.
 - **Routing's traces:** two weeks.
+- **Visibility, upstream counts and withdrawal totals** are kept for 30 days.
+  Five-minute snapshots start after upgrade. Retained updates can supply
+  earlier withdrawal counts. Missing observations leave gaps.
 - **Routes:** not stored. They are read again from RIPEstat when ClearPing
   starts, and the exchanges' collectors are asked again.
 - **Members' addresses on the exchanges:** read from IXPDB once a day (three
@@ -248,7 +310,7 @@ Only a little, and briefly:
 - The collectors see the internet from where their peers are. A change made
   inside one network that does not change what it announces, such as a
   mitigation diverting traffic within the upstream, is not seen in BGP. The
-  traceroutes in From your networks are what show that.
+  traceroutes in Probe paths are what show that.
 - A network's own routes only show if it shares them with RIS. If it does not,
   the traceroutes still show the exchange its traffic crosses.
 - RIS has collectors at some exchanges and not others: in South Africa at

@@ -5,6 +5,7 @@ import { Button } from '@/components/arc/button/button'
 import { Checkbox } from '@/components/arc/checkbox/checkbox'
 import { Dialog, DialogContent } from '@/components/arc/dialog/dialog'
 import { Input } from '@/components/arc/input/input'
+import type { RoutingProbe } from '@/types/bgp'
 import { useToast } from '@/components/notifications'
 
 /**
@@ -14,7 +15,7 @@ import { useToast } from '@/components/notifications'
 
 function parse(text: string): number[] | null {
   const words = text.split(/[\s,]+/).filter(Boolean)
-  const asns = words.map(word => Number(word.replace(/^as/i, '')))
+  const asns = [...new Set(words.map(word => Number(word.replace(/^as/i, ''))))]
   return asns.every(asn => Number.isInteger(asn) && asn > 0 && asn <= 4_294_967_295) ? asns : null
 }
 
@@ -23,13 +24,15 @@ export function NetworkDialog({
   onOpenChange,
   asns,
   agents,
+  local,
   onSaved,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   asns: number[]
   /** Every probe agent, and whether Routing uses it. */
-  agents: { id: string; name: string; included: boolean }[]
+  agents: RoutingProbe[]
+  local: RoutingProbe
   onSaved: () => void
 }) {
   const { notify, reportError } = useToast()
@@ -37,15 +40,6 @@ export function NetworkDialog({
   const [left, setLeft] = useState<string[]>(agents.filter(agent => !agent.included).map(agent => agent.id))
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-
-  const change = (next: boolean) => {
-    if (next) {
-      setText(asns.map(asn => `AS${asn}`).join(', '))
-      setLeft(agents.filter(agent => !agent.included).map(agent => agent.id))
-    }
-    setProblem(null)
-    onOpenChange(next)
-  }
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -70,7 +64,7 @@ export function NetworkDialog({
       }
       notify({
         tone: 'success',
-        title: parsed.length > 0 ? `Your network is ${parsed.map(asn => `AS${asn}`).join(', ')}` : 'Your network is forgotten',
+        title: 'Routing probes updated',
       })
       onSaved()
       onOpenChange(false)
@@ -82,46 +76,41 @@ export function NetworkDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={change}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        title="Your network"
-        description={`The AS number of your ISP, or your own${agents.length > 0 ? ', and the probe agents to use' : ''}. Each prefix's page then shows how ${agents.length > 0 ? 'they reach' : 'your network reaches'} it.`}
+        title="Manage probes"
+        description="Routing detects each probe's ASN from its public address or a trace. Selected probes apply to every prefix."
       >
         <form onSubmit={submit} noValidate className="space-y-4 text-foreground">
-          <Input
-            label="AS numbers"
-            placeholder="AS64500"
-            value={text}
-            onChange={event => setText(event.target.value)}
-            error={problem ?? undefined}
-            spellCheck={false}
-            autoComplete="off"
-            autoFocus
-          />
-          <p className="text-xs text-muted-foreground">
-            Its routes show where it shares them with RIPE RIS&apos;s collectors, as many ISPs do. The path your traffic
-            takes is traced to your monitors inside each prefix, from the local probe and your probe agents. Leave it empty to
-            forget it.
-          </p>
+          <div className="rounded-2xl border border-border p-3">
+            <p className="text-sm font-medium">{local.name}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{local.detectedAsn ? 'Detected AS' + local.detectedAsn + ' ' + (local.network ?? '') : 'No ASN detected yet'}</p>
+          </div>
           {agents.length > 0 && (
             <fieldset className="space-y-2">
-              <legend className="text-sm font-medium">Probe agents in Routing</legend>
-              <p className="text-xs text-muted-foreground">
-                Each one is traced from and its network drawn in its own colour on the paths. All are in, and any added later
-                join them; untick one to leave it out.
-              </p>
+              <legend className="text-sm font-medium">Include remote probes</legend>
               {agents.map(agent => (
                 <Checkbox
                   key={agent.id}
-                  label={agent.name}
+                  label={[agent.name, agent.detectedAsn ? 'AS' + agent.detectedAsn : 'ASN pending', agent.network].filter(Boolean).join(' / ')}
                   checked={!left.includes(agent.id)}
                   onCheckedChange={checked => setLeft(current => (checked === true ? current.filter(id => id !== agent.id) : [...current, agent.id]))}
                 />
               ))}
             </fieldset>
           )}
+          <Input
+            label="Local ASN override (optional)"
+            placeholder="Automatic"
+            value={text}
+            onChange={event => setText(event.target.value)}
+            error={problem ?? undefined}
+            spellCheck={false}
+            autoComplete="off"
+          />
+          <p className="text-xs text-muted-foreground">Enter one or more ASNs separated by commas to override {local.name}. Clear this field to use automatic detection.</p>
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="ghost" onClick={() => change(false)}>
+            <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
             <Button type="submit" loading={busy}>

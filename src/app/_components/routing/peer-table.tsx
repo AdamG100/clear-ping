@@ -11,7 +11,7 @@ import { hops } from '@/lib/bgp/path'
 import { upstreamOfPeer } from '@/lib/bgp/scope'
 import { BGP_DIRECT, BGP_REGIONS, type BgpPeerRoute, type BgpUpstreamShare } from '@/types/bgp'
 import { cn } from '@/lib/utils'
-import { ago, asLabel } from './state'
+import { ago, asLabel, DIRECT_NOTE } from './state'
 
 /**
  * Every collector peer in the page's scope and the route it has, by the
@@ -52,12 +52,14 @@ function AsPath({ peer, names, colors }: { peer: BgpPeerRoute; names: Record<num
   if (upstream === BGP_DIRECT) {
     return (
       <span className="flex flex-wrap items-center gap-1">
-        <span
-          className="rounded-md px-1.5 py-0.5 text-[11px] leading-none"
-          style={{ color: colors.get(BGP_DIRECT), background: `color-mix(in oklab, ${colors.get(BGP_DIRECT)} 14%, transparent)` }}
-        >
-          Directly connected
-        </span>
+        <Tooltip content={DIRECT_NOTE}>
+          <span
+            className="rounded-md px-1.5 py-0.5 text-[11px] leading-none"
+            style={{ color: colors.get(BGP_DIRECT), background: `color-mix(in oklab, ${colors.get(BGP_DIRECT)} 14%, transparent)` }}
+          >
+            Directly connected
+          </span>
+        </Tooltip>
         <span className="text-[10px] text-muted-foreground/60" aria-hidden="true">›</span>
         <Hop asn={after[after.length - 1]} names={names} origin />
         {prepends > 0 && <span className="text-[10px] text-muted-foreground">+{prepends} prepended</span>}

@@ -889,7 +889,29 @@ const MIGRATIONS: Migration[] = [
   { name: 'cron jobs', up: heartbeats },
   { name: 'alert actions', up: alertActions },
   { name: 'missed alert columns', up: missedAlertColumns },
+  { name: 'routing history', up: routingHistory },
 ];
+
+async function routingHistory(database: Database): Promise<void> {
+  await run(database, `CREATE TABLE IF NOT EXISTS bgp_history (
+    prefix_id TEXT NOT NULL REFERENCES bgp_prefixes(id) ON DELETE CASCADE,
+    bucket INTEGER NOT NULL,
+    seen INTEGER,
+    total INTEGER,
+    upstreams TEXT,
+    withdrawals INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(prefix_id, bucket)
+  ) WITHOUT ROWID`);
+  // Count withdrawals in the same transaction as their updates, before raw data expires.
+  await run(database, `CREATE TRIGGER IF NOT EXISTS bgp_count_withdrawals AFTER INSERT ON bgp_updates
+    WHEN new.kind = 'withdraw' BEGIN
+      INSERT INTO bgp_history(prefix_id, bucket, withdrawals) VALUES(new.prefix_id, new.at / 300000 * 300000, 1)
+      ON CONFLICT(prefix_id, bucket) DO UPDATE SET withdrawals = withdrawals + 1;
+    END`);
+  await run(database, `INSERT OR IGNORE INTO bgp_history(prefix_id, bucket, withdrawals)
+    SELECT prefix_id, at / 300000 * 300000, COUNT(*) FROM bgp_updates WHERE kind = 'withdraw'
+    GROUP BY prefix_id, at / 300000`);
+}
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
 

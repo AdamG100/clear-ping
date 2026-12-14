@@ -55,7 +55,7 @@ function apiKey(): string | undefined {
   return process.env.CLEARPING_PEERINGDB_API_KEY?.trim() || undefined
 }
 
-async function ask<T>(path: string): Promise<T[]> {
+export async function askPeeringDb<T>(path: string): Promise<T[]> {
   // A key lifts PeeringDB's throttling of anonymous reads of whole tables.
   const key = apiKey()
   const response = await fetch(`${PEERINGDB}/${path}`, {
@@ -73,10 +73,10 @@ async function ask<T>(path: string): Promise<T[]> {
 
 async function read(): Promise<Omit<ExchangeData, 'ports'>> {
   const [prefixes, lans, exchanges, memberships] = await Promise.all([
-    ask<{ prefix: string; ixlan_id: number }>('ixpfx?fields=prefix,ixlan_id'),
-    ask<{ id: number; ix_id: number }>('ixlan?fields=id,ix_id'),
-    ask<{ id: number; name: string; city: string; country: string }>('ix?fields=id,name,city,country'),
-    ask<{ asn: number; ix_id: number }>('netixlan?fields=asn,ix_id'),
+    askPeeringDb<{ prefix: string; ixlan_id: number }>('ixpfx?fields=prefix,ixlan_id'),
+    askPeeringDb<{ id: number; ix_id: number }>('ixlan?fields=id,ix_id'),
+    askPeeringDb<{ id: number; name: string; city: string; country: string }>('ix?fields=id,name,city,country'),
+    askPeeringDb<{ asn: number; ix_id: number }>('netixlan?fields=asn,ix_id'),
   ])
   const list = exchanges.map(ix => ({ name: ix.name, city: ix.city, country: ix.country }))
   const placeOf = new Map(exchanges.map((ix, index) => [ix.id, index]))
@@ -293,11 +293,14 @@ const MOST_CANDIDATES = 3
 export function exchangesOnPaths(
   paths: readonly { path: readonly number[]; from: string }[],
   data: Pick<ExchangeData, 'exchanges' | 'members'>,
-  countryOf: (asn: number) => string | undefined = () => undefined
+  countryOf: (asn: number) => string | undefined = () => undefined,
+  /** Pairs known to hand over another way, such as a private link: "from>to". */
+  elsewhere: ReadonlySet<string> = new Set()
 ): BgpPathCrossing[] {
   const placed = new Map<string, BgpExchange[] | null>()
   const where = (from: number, to: number): BgpExchange[] | null => {
     const key = `${from}>${to}`
+    if (elsewhere.has(key)) return null
     if (placed.has(key)) return placed.get(key)!
     const shared = sharedExchanges(from, to, data)
     const home = new Set([countryOf(from), countryOf(to)].filter(Boolean))

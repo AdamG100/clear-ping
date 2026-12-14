@@ -121,12 +121,12 @@ export function SeenFrom({
           const content = (
             <>
               <div className="flex items-baseline justify-between gap-3 text-sm">
-                <span className={cn('flex min-w-0 items-center gap-2', row.total === 0 && 'text-muted-foreground')}>
+                <span className={cn('flex min-w-0 flex-wrap items-center gap-2', row.total === 0 && 'text-muted-foreground')}>
                   {row.country && (
                     <span className="shrink-0 rounded border border-border px-1 font-mono text-[10px] text-muted-foreground">{row.country}</span>
                   )}
                   <span className="truncate">{row.label}</span>
-                  {yours.has(row.key) && <Badge size="sm" tone="info">{[...yours.get(row.key)!].join(', ')}</Badge>}
+                  {[...(yours.get(row.key) ?? [])].map(name => <Badge key={name} size="sm" tone="info">{name}</Badge>)}
                 </span>
                 <span className="flex shrink-0 items-center gap-1 font-mono text-xs tabular-nums text-muted-foreground">
                   {row.total === 0

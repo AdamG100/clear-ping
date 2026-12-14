@@ -180,6 +180,14 @@ export interface BgpPrefixSummary extends BgpPrefix {
   status: BgpStatus
 }
 
+export interface RoutingProbe {
+  id: string
+  name: string
+  included: boolean
+  detectedAsn: number | null
+  network: string | null
+}
+
 export interface BgpOverview {
   enabled: boolean
   connection: BgpConnection
@@ -188,7 +196,8 @@ export interface BgpOverview {
   /** Your own network's AS numbers, for "From your network". */
   homeAsns: number[]
   /** Every probe agent, and whether Routing uses it. */
-  agents: { id: string; name: string; included: boolean }[]
+  agents: RoutingProbe[]
+  local: RoutingProbe
 }
 
 /** A collector peer as the prefix page lists it: its route, or the lack of one. */
@@ -227,6 +236,34 @@ export interface BgpCrossing extends BgpExchange {
   member: number | null
 }
 
+/**
+ * How a probe's network hands its traffic to the next one, by a traceroute:
+ * over an exchange, over a private link (a PNI), or through transit.
+ */
+export interface BgpHandover {
+  /** `pni` is one confirmed by hand; `own` is a prefix the probe's network announces itself. */
+  kind: 'exchange' | 'pni' | 'likely-pni' | 'transit' | 'own' | 'unclear'
+  /** For `unclear`, what stood in the way of telling. */
+  why: 'looking-up' | 'no-answer' | 'destination' | 'no-facility' | 'no-exchanges' | 'no-handover' | null
+  from: number | null
+  to: number | null
+  exchange: string | null
+  /** The first address past the probe's network, and its hop. */
+  address: string | null
+  hop: number | null
+  /** Whether a PNI between the two was confirmed by hand, even where this trace went another way. */
+  confirmed: boolean
+  /** The exchanges both are members of, and the data centres both are in, by PeeringDB. */
+  sharedExchanges: string[]
+  facilities: string[]
+}
+
+/** Every probe's handovers towards each watched prefix, for the list of them. */
+export interface BgpHandovers {
+  asNames: Record<number, string>
+  prefixes: Record<string, { probe: string; name: string; at: number; handovers: BgpHandover[] }[]>
+}
+
 /** The latest traceroute from a vantage point to an address inside the prefix. */
 export interface BgpHomeTrace {
   /** Where it was traced to: one of your targets in the prefix, or an address in it. */
@@ -247,6 +284,7 @@ export interface BgpHomeTrace {
    * on the LAN. Null when there is no such pair, or a hop on a LAN was found.
    */
   likely: { names: string[]; from: number; to: number; hop: number } | null
+  handover: BgpHandover
   /**
    * Where the kept traces to this address crossed, newest first: each a run
    * of traces that crossed the same exchange (or the same likely ones, or
@@ -265,6 +303,8 @@ export interface BgpCrossingRun {
   crossing: string | null
   /** With no hop on a LAN: the exchanges it probably crossed. */
   likely: string[] | null
+  /** The network handed to over a private link, confirmed or likely. */
+  pni?: number | null
 }
 
 /**
@@ -304,7 +344,8 @@ export interface BgpHome {
   /** Every network of yours, and whose it is: "This server", or a probe agent's name. For marking yours across the page. */
   mine: Record<number, string>
   /** Every probe agent, and whether Routing uses it as a vantage point. All are, until one is taken out. */
-  agents: { id: string; name: string; included: boolean }[]
+  agents: RoutingProbe[]
+  local: RoutingProbe
   /** Whether the exchanges' peering LANs could be read from PeeringDB. */
   exchangesKnown: boolean
 }

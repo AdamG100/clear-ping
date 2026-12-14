@@ -5,7 +5,8 @@ import { BGP_DIRECT, BGP_REGIONS, type BgpPeerRoute, type BgpRegion, type BgpUps
 import { countryName } from '@/lib/bgp/countries'
 import { hops, upstreamOf } from '@/lib/bgp/path'
 import { cn } from '@/lib/utils'
-import { asLabel, type YourTrace } from './state'
+import { Tooltip } from '@/components/arc/tooltip/tooltip'
+import { asLabel, carrierLabel, DIRECT_NOTE, type YourTrace } from './state'
 
 /**
  * The way the world reaches the prefix, as one picture: the regions the
@@ -57,6 +58,40 @@ function ownerLine(index: number): { color: string; dash: string } {
     color: index === 0 ? 'var(--foreground)' : `var(--line-${16 - ((index - 1) % 8)})`,
     dash: dashes[index % dashes.length],
   }
+}
+
+const COLUMN_NAMES = ['Seen from', 'Heard from', 'Upstream', 'Origin']
+
+function nodeName(node: Node) {
+  if (node.column === 0 && node.label === REGION_SHORT.europe) return 'Europe & Middle East'
+  return node.detail && node.detail !== String(node.peers) ? node.label + ' ' + node.detail : node.label
+}
+
+function PathTip({ title, count, total, note, owners, action }: {
+  title: string
+  count: number
+  total: number
+  note?: string
+  owners?: Set<string>
+  action?: string
+}) {
+  return (
+    <span className="block space-y-1.5 text-xs leading-relaxed">
+      <strong className="block break-words text-sm">{title}</strong>
+      <span className="block tabular-nums">{count === 0 ? 'Trace only' : (
+        <>{count} of {total} peers ({Number((100 * count / total).toFixed(1))}%)</>
+      )}</span>
+      {note && <span className="block">{note}</span>}
+      {owners && <span className="block font-medium">Also taken by: {[...owners].join(', ')}</span>}
+      {action && <span className="block opacity-75">{action}</span>}
+    </span>
+  )
+}
+
+/** How many letters of a name fit its box: capitals are wider. */
+function fits(text: string, most: number): number {
+  const capitals = text.slice(0, most).replace(/[^A-Z0-9]/g, '').length
+  return Math.floor(most - capitals * 0.35)
 }
 
 function truncate(text: string, length: number): string {
@@ -247,7 +282,7 @@ export function PathGraph({
     const owners = [...new Set([...myLinks.values()].flatMap(each => [...each]))].sort(
       (a, b) => Number(b.startsWith('Your ISP')) - Number(a.startsWith('Your ISP')) || a.localeCompare(b)
     )
-    return { nodes: [...nodes.values()], edges: [...edges.values()], position, height, flows: flows.length, myLinks, myNodes, owners }
+    return { nodes: [...nodes.values()], byId: nodes, edges: [...edges.values()], position, height, flows: flows.length, myLinks, myNodes, owners }
   }, [peers, upstreams, names, colors, byCountry, mine, traced])
 
   if (graph.flows === 0) {
@@ -267,7 +302,7 @@ export function PathGraph({
         role="group"
         aria-label="How the collectors' peers reach the prefix: where they are, then the network they hear it from, then its upstream, then its origin"
       >
-        {['Seen from', 'Heard from', 'Upstream', 'Origin'].map((title, column) => (
+        {COLUMN_NAMES.map((title, column) => (
           <text
             key={title}
             x={(column * (WIDTH - NODE_WIDTH)) / 3 + 2}
@@ -289,21 +324,34 @@ export function PathGraph({
           const y2 = to.y + NODE_HEIGHT / 2
           const bend = (x2 - x1) / 2
           const lit = litOtherNode !== null ? edge.from === litOtherNode || edge.to === litOtherNode : litUpstream === null || litUpstream === edge.upstream
+          const fromName = nodeName(graph.byId.get(edge.from)!)
+          const toName = nodeName(graph.byId.get(edge.to)!)
+          const direct = edge.upstream === BGP_DIRECT
+          const action = selected === edge.upstream ? 'Show all upstreams' : direct ? 'Show direct routes' : 'Filter by AS' + edge.upstream
           return (
-            <path
+            <Tooltip
               key={`${edge.from}>${edge.to}>${edge.upstream}`}
-              d={`M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`}
-              fill="none"
-              stroke={colors.get(edge.upstream) ?? 'var(--signal-none)'}
-              strokeWidth={thickness(edge.peers)}
-              strokeLinecap="round"
-              opacity={lit ? (litNode !== null || selected !== null ? 0.75 : 0.5) : 0.07}
-              className="cursor-pointer transition-opacity duration-150"
-              // A band is its upstream's: choosing it chooses that.
-              onClick={() => onSelect(selected === edge.upstream ? null : edge.upstream)}
+              content={<PathTip
+                title={fromName + ' \u2192 ' + toName}
+                owners={graph.myLinks.get(edge.from + '>' + edge.to)}
+                count={edge.peers}
+                total={graph.flows}
+                note={direct ? DIRECT_NOTE : 'Upstream: ' + carrierLabel(edge.upstream, names)}
+                action={action}
+              />}
             >
-              <title>{`${edge.peers} peer${edge.peers === 1 ? '' : 's'}: choose to follow its upstream`}</title>
-            </path>
+              <path
+                d={`M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`}
+                fill="none"
+                stroke={colors.get(edge.upstream) ?? 'var(--signal-none)'}
+                strokeWidth={thickness(edge.peers)}
+                strokeLinecap="round"
+                opacity={lit ? (litNode !== null || selected !== null ? 0.75 : 0.5) : 0.07}
+                className="cursor-pointer transition-opacity duration-150"
+                // A band is its upstream's: choosing it chooses that.
+                onClick={() => onSelect(selected === edge.upstream ? null : edge.upstream)}
+              />
+            </Tooltip>
           )
         })}
 
@@ -319,10 +367,12 @@ export function PathGraph({
           const bend = (x2 - x1) / 2
           // Where several share a link, each is a little to one side of the others.
           const sharing = graph.owners.filter(owner => whoseLinks.has(owner))
+          // Let an underlying collector band keep its click and hover targets.
+          const overlaysBand = graph.edges.some(edge => edge.from === fromId && edge.to === toId)
           return sharing.map((owner, index) => {
             const style = ownerLine(graph.owners.indexOf(owner))
             const shift = (index - (sharing.length - 1) / 2) * 3.5
-            return (
+            const line = (
               <path
                 key={`mine:${key}:${owner}`}
                 d={`M ${x1} ${y1 + shift} C ${x1 + bend} ${y1 + shift}, ${x2 - bend} ${y2 + shift}, ${x2} ${y2 + shift}`}
@@ -332,8 +382,20 @@ export function PathGraph({
                 strokeDasharray={style.dash}
                 strokeLinecap="round"
                 opacity={0.95}
-                pointerEvents="none"
+                pointerEvents={overlaysBand ? 'none' : 'stroke'}
               />
+            )
+            if (overlaysBand) return line
+            return (
+              <Tooltip key={line.key} content={<PathTip
+                title={nodeName(graph.byId.get(fromId)!) + ' \u2192 ' + nodeName(graph.byId.get(toId)!)}
+                count={0}
+                total={graph.flows}
+                owners={whoseLinks}
+                note="Estimated from traceroute. This does not confirm a BGP session or IX crossing."
+              />}>
+                {line}
+              </Tooltip>
             )
           })
         })}
@@ -357,64 +419,80 @@ export function PathGraph({
           const faded = node.column === 2 && selected !== null && !chosen && litNode === null
           const what =
             upstream !== null
-              ? chosen ? 'Show every upstream again' : `Narrow the page to ${node.label}`
+              ? chosen ? 'Show all upstreams' : upstream === BGP_DIRECT ? 'Show direct routes' : `Filter by ${node.label}`
               : node.column === 0
-                ? `Narrow the page to ${node.label}`
+                ? `Narrow the page to ${nodeName(node)}`
                 : chosen ? 'Stop following it' : 'Follow its routes'
+          const note = upstream === BGP_DIRECT ? DIRECT_NOTE
+            : node.unusual ? 'This upstream is outside the usual baseline.'
+            : other ? 'Smaller networks grouped together.'
+            : node.column === 3 ? 'This network announces the prefix.'
+            : node.column === 2 ? 'The last network before the origin.'
+            : undefined
           return (
-            <g
+            <Tooltip
               key={node.id}
-              transform={`translate(${at.x} ${at.y})`}
-              onMouseEnter={() => setHovered(node.id)}
-              onMouseLeave={() => setHovered(null)}
-              onClick={action ?? undefined}
-              onKeyDown={event => {
-                if (action && (event.key === 'Enter' || event.key === ' ')) {
-                  event.preventDefault()
-                  action()
-                }
-              }}
-              role={action ? 'button' : undefined}
-              tabIndex={action ? 0 : undefined}
-              aria-pressed={action && node.column !== 0 ? chosen : undefined}
-              aria-label={action ? `${node.label}${node.detail && node.detail !== String(node.peers) ? ` ${node.detail}` : ''}, ${node.peers} peers${graph.myNodes.has(node.id) ? `, among them ${[...graph.myNodes.get(node.id)!].join(' and ')}` : ''}. ${what}` : undefined}
-              opacity={faded ? 0.45 : 1}
-              className={cn('outline-none transition-opacity duration-150', action && 'cursor-pointer [&:focus-visible>rect]:stroke-[var(--focus-color)]')}
+              content={<PathTip
+                title={COLUMN_NAMES[node.column] + ' \u00b7 ' + nodeName(node)}
+                count={node.peers}
+                total={graph.flows}
+                note={note}
+                owners={graph.myNodes.get(node.id)}
+                action={action ? what : undefined}
+              />}
             >
-              <rect
-                width={NODE_WIDTH}
-                height={NODE_HEIGHT}
-                rx={8}
-                className="fill-card"
-                style={chosen ? { fill: `color-mix(in oklab, ${node.color ?? 'var(--foreground)'} 16%, var(--card))` } : undefined}
-                stroke={node.color ?? (chosen ? 'var(--foreground)' : 'var(--border-strong)')}
-                strokeWidth={chosen ? 2.75 : hovered === node.id && action ? 2.25 : node.color ? 1.75 : 1}
-                strokeDasharray={node.unusual ? '4 3' : undefined}
-              />
-              {node.color && <circle cx={12} cy={NODE_HEIGHT / 2} r={4} fill={node.color} />}
-              <text x={node.color ? 22 : 10} y={NODE_HEIGHT / 2 + 4} fontSize={12} className={node.column === 0 || other || node.id === `2:${BGP_DIRECT}` ? 'fill-foreground' : 'fill-foreground font-mono'}>
-                {node.column === 0 ? truncate(node.label, 20) : node.label}
-                <tspan className="fill-muted-foreground font-sans" dx={6}>
-                  {truncate(node.detail, node.color ? 17 : 19)}
-                </tspan>
-              </text>
-              {graph.myNodes.has(node.id) && (() => {
-                // Whose routes pass through here, by name: "Your ISP", or a probe agent's. A tab
-                // on the node's top edge, in the gap between rows, so it never covers the name.
-                const owners = [...graph.myNodes.get(node.id)!]
-                const text = truncate(owners[0], 22) + (owners.length > 1 ? ` +${owners.length - 1}` : '')
-                const width = Math.round(text.length * 5.3 + 12)
-                return (
-                  <g transform={`translate(${NODE_WIDTH - width - 8} -8)`} pointerEvents="none">
-                    <rect width={width} height={15} rx={7.5} className="fill-primary stroke-card" strokeWidth={2} />
-                    <text x={width / 2} y={11} fontSize={9} textAnchor="middle" className="fill-primary-foreground font-sans">
-                      {text}
-                    </text>
-                  </g>
-                )
-              })()}
-              <title>{`${node.label}${node.detail ? ` ${node.detail}` : ''}: ${node.peers > 0 ? `${node.peers} peer${node.peers === 1 ? '' : 's'}` : 'no collector peer'}${node.unusual ? ', not one of its usual upstreams' : ''}${graph.myNodes.has(node.id) ? `. Yours through here: ${[...graph.myNodes.get(node.id)!].join(' and ')}` : ''}${action ? `. ${what}` : ''}`}</title>
-            </g>
+              <g
+                transform={`translate(${at.x} ${at.y})`}
+                onMouseEnter={() => setHovered(node.id)}
+                onMouseLeave={() => setHovered(null)}
+                onClick={action ?? undefined}
+                onKeyDown={event => {
+                  if (action && (event.key === 'Enter' || event.key === ' ')) {
+                    event.preventDefault()
+                    action()
+                  }
+                }}
+                role={action ? 'button' : 'img'}
+                tabIndex={0}
+                aria-pressed={action && node.column !== 0 ? chosen : undefined}
+                aria-label={nodeName(node) + ', ' + node.peers + (node.peers === 1 ? ' collector peer' : ' collector peers') + (action ? '. ' + what : '')}
+                opacity={faded ? 0.45 : 1}
+                className={cn('outline-none transition-opacity duration-150 [&:focus-visible>rect]:stroke-[var(--focus-color)]', action && 'cursor-pointer')}
+              >
+                <rect
+                  width={NODE_WIDTH}
+                  height={NODE_HEIGHT}
+                  rx={8}
+                  className="fill-card"
+                  style={chosen ? { fill: `color-mix(in oklab, ${node.color ?? 'var(--foreground)'} 16%, var(--card))` } : undefined}
+                  stroke={node.color ?? (chosen ? 'var(--foreground)' : 'var(--border-strong)')}
+                  strokeWidth={chosen ? 2.75 : hovered === node.id && action ? 2.25 : node.color ? 1.75 : 1}
+                  strokeDasharray={node.unusual ? '4 3' : undefined}
+                />
+                {node.color && <circle cx={12} cy={NODE_HEIGHT / 2} r={4} fill={node.color} />}
+                <text x={node.color ? 22 : 10} y={NODE_HEIGHT / 2 + 4} fontSize={12} className={node.column === 0 || other || node.id === `2:${BGP_DIRECT}` ? 'fill-foreground' : 'fill-foreground font-mono'}>
+                  {node.column === 0 ? truncate(node.label, 20) : node.label}
+                  <tspan className="fill-muted-foreground font-sans" dx={6}>
+                    {truncate(node.detail, fits(node.detail, node.color ? 17 : 19))}
+                  </tspan>
+                </text>
+                {graph.myNodes.has(node.id) && (() => {
+                  // Whose routes pass through here, by name: "Your ISP", or a probe agent's. A tab
+                  // on the node's top edge, in the gap between rows, so it never covers the name.
+                  const owners = [...graph.myNodes.get(node.id)!]
+                  const text = truncate(owners[0], 22) + (owners.length > 1 ? ` +${owners.length - 1}` : '')
+                  const width = Math.round(text.length * 5.3 + 12)
+                  return (
+                    <g transform={`translate(${NODE_WIDTH - width - 8} -8)`} pointerEvents="none">
+                      <rect width={width} height={15} rx={7.5} className="fill-primary stroke-card" strokeWidth={2} />
+                      <text x={width / 2} y={11} fontSize={9} textAnchor="middle" className="fill-primary-foreground font-sans">
+                        {text}
+                      </text>
+                    </g>
+                  )
+                })()}
+              </g>
+            </Tooltip>
           )
         })}
       </svg>
