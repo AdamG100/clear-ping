@@ -68,6 +68,8 @@
   },
   "overrides": {
     "@better-auth/core": "1.7.28",
-    "minimatch": "^11.0.1"
+    "minimatch": "^11.0.1",
+    "node-gyp": "^13.2.0",
+    "tar": "^8.1.5"
   }
 }
