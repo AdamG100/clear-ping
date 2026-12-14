@@ -79,7 +79,7 @@ export function RoutingTab({ onOpenRouting }: { onOpenRouting: () => void }) {
             </p>
             <p>
               While it is on, ClearPing keeps one connection open to RIS Live (ris-live.ripe.net), and asks RIPEstat
-              (stat.ripe.net) and PeeringDB (peeringdb.com) about the prefixes you watch. When it is off, Routing is greyed
+              (stat.ripe.net) and PeeringDB (peeringdb.com) about watched routes and probe networks. ClearPing keeps five-minute visibility and upstream snapshots for 30 days. When it is off, Routing is greyed
               out in the sidebar and nothing is asked.
             </p>
           </div>

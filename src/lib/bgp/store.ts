@@ -3,6 +3,7 @@ import type sqlite3 from 'sqlite3'
 import type { BgpActivity, BgpBaseline, BgpEvent, BgpPrefix, BgpState } from '@/types/bgp'
 import type { TracerouteHop } from '@/types/probe'
 import { getDatabase } from '../db/database'
+import type { PniPair } from './handover'
 
 /**
  * BGP monitoring as it is kept: whether it is on, the prefixes watched and
@@ -21,11 +22,12 @@ export const EVENTS_KEPT_MS = 14 * 24 * 60 * 60 * 1000
 const ENABLED_KEY = 'bgp.enabled'
 const HOME_KEY = 'bgp.home_asns'
 const EXCLUDED_AGENTS_KEY = 'bgp.excluded_agents'
+const PNIS_KEY = 'bgp.pnis'
 const EXCHANGES_KEY = 'bgp.exchanges'
 /** IXPDB's exchanges and their members' addresses (see ixpdb.ts). */
 export const IXPDB_KEY = 'bgp.ixpdb'
 
-function run(database: Database, sql: string, params: unknown[] = []): Promise<number> {
+export function run(database: Database, sql: string, params: unknown[] = []): Promise<number> {
   return new Promise((resolve, reject) => {
     database.run(sql, params, function (error) {
       if (error) reject(error)
@@ -34,7 +36,7 @@ function run(database: Database, sql: string, params: unknown[] = []): Promise<n
   })
 }
 
-function all<T>(database: Database, sql: string, params: unknown[] = []): Promise<T[]> {
+export function all<T>(database: Database, sql: string, params: unknown[] = []): Promise<T[]> {
   return new Promise((resolve, reject) => {
     database.all(sql, params, (error, rows) => (error ? reject(error) : resolve((rows ?? []) as T[])))
   })
@@ -92,6 +94,26 @@ export async function setExcludedAgents(ids: readonly string[]): Promise<void> {
     await getDatabase(),
     'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
     [EXCLUDED_AGENTS_KEY, JSON.stringify([...new Set(ids)])]
+  )
+}
+
+/** The private links (PNIs) confirmed by hand, as the two networks each joins. */
+export async function getPnis(): Promise<PniPair[]> {
+  const [row] = await all<{ value: string }>(await getDatabase(), 'SELECT value FROM settings WHERE key = ?', [PNIS_KEY])
+  try {
+    const parsed: unknown = row ? JSON.parse(row.value) : []
+    return Array.isArray(parsed) ? parsed.filter((pair): pair is PniPair => Number.isInteger(pair?.from) && Number.isInteger(pair?.to)) : []
+  } catch {
+    return []
+  }
+}
+
+export async function setPni(pair: PniPair, confirmed: boolean): Promise<void> {
+  const others = (await getPnis()).filter(each => !(each.from === pair.from && each.to === pair.to) && !(each.from === pair.to && each.to === pair.from))
+  await run(
+    await getDatabase(),
+    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+    [PNIS_KEY, JSON.stringify(confirmed ? [...others, pair] : others)]
   )
 }
 
@@ -177,6 +199,7 @@ export async function deleteBgpPrefix(id: string): Promise<boolean> {
   // Removed by hand as well as by the cascade, for a connection without foreign keys on.
   await run(database, 'DELETE FROM bgp_updates WHERE prefix_id = ?', [id])
   await run(database, 'DELETE FROM bgp_events WHERE prefix_id = ?', [id])
+  await run(database, 'DELETE FROM bgp_history WHERE prefix_id = ?', [id])
   await run(database, 'DELETE FROM bgp_traces WHERE prefix_id = ?', [id])
   return (await run(database, 'DELETE FROM bgp_prefixes WHERE id = ?', [id])) > 0
 }
@@ -318,6 +341,7 @@ export const MOST_UPDATES_KEPT = 50_000
 /** Forget what is older than it is kept for, and a prefix's updates past the most kept. */
 export async function pruneBgp(now = Date.now()): Promise<void> {
   const database = await getDatabase()
+  await run(database, 'DELETE FROM bgp_history WHERE bucket < ?', [now - 30 * 86400_000])
   await run(database, 'DELETE FROM bgp_updates WHERE at < ?', [now - UPDATES_KEPT_MS])
   const busy = await all<{ prefix_id: string }>(database, 'SELECT prefix_id FROM bgp_updates GROUP BY prefix_id HAVING COUNT(*) > ?', [MOST_UPDATES_KEPT])
   for (const { prefix_id: id } of busy) {
@@ -351,6 +375,26 @@ export async function recordBgpTrace(trace: BgpTraceRow): Promise<void> {
     'INSERT INTO bgp_traces (prefix_id, vantage, at, address, reached, error, hops) VALUES (?, ?, ?, ?, ?, ?, ?)',
     [trace.prefixId, trace.vantage, trace.at, trace.address, trace.reached ? 1 : 0, trace.error, JSON.stringify(trace.hops)]
   )
+}
+
+/** Latest successful routing trace for each probe, across watched prefixes. */
+export async function latestProbeHops(): Promise<Map<string, TracerouteHop[]>> {
+  const rows = await all<{ vantage: string; hops: string }>(
+    await getDatabase(),
+    `SELECT vantage, hops, MAX(at) FROM bgp_traces
+     WHERE hops <> '[]' AND prefix_id IN (SELECT id FROM bgp_prefixes) GROUP BY vantage`,
+    []
+  )
+  const result = new Map<string, TracerouteHop[]>()
+  for (const row of rows) {
+    try {
+      const hops = JSON.parse(row.hops)
+      if (Array.isArray(hops)) result.set(row.vantage, hops)
+    } catch {
+      // Ignore malformed historical traces.
+    }
+  }
+  return result
 }
 
 /** The traces into a prefix, newest first, as many to each vantage point and address as `perPair`. */

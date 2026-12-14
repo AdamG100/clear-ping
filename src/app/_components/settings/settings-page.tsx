@@ -1392,6 +1392,7 @@ const ACTIONS: Record<string, string> = {
   'probe.place': 'changed where a probe is',
   'probe.heartbeat': 'changed how long a probe agent may go quiet',
   'bgp.agents': 'changed where Routing looks from',
+  'bgp.pni': 'changed a confirmed PNI in Routing',
   'blacklists.snds': 'changed the Microsoft SNDS key',
   'account.role': 'changed a role',
   'alert.purge-traces': 'deleted the routes an alert saved',

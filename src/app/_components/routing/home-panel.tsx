@@ -11,11 +11,12 @@ import { hops, upstreamOf } from '@/lib/bgp/path'
 import { displayLocale, displayTimeZone } from '@/lib/time-zone'
 import { BGP_DIRECT, type BgpCrossingRun, type BgpHomeTrace, type BgpPrefixDetail, type BgpUpdate, type BgpVantage } from '@/types/bgp'
 import { cn } from '@/lib/utils'
-import { asLabel, vantageLabel } from './state'
+import { ConfirmPni, distinctHandovers, HandoverBadge, handoverNote } from './handover'
+import { asLabel } from './state'
 import { Masked } from '../privacy/masked'
 
 /**
- * "From your networks": what the rest of the page cannot say, from each place
+ * "Probe paths": what the rest of the page cannot say, from each place
  * you look from (this server, and each probe agent). Its network's routes to
  * the prefix, where that network shares them with RIS; and which exchange its
  * traffic actually crosses, by traceroute, which tells JINX from NAPAfrica
@@ -42,6 +43,10 @@ function crossingSaid(trace: BgpHomeTrace, known: boolean, names: Record<number,
     const into = trace.crossing.member ? `, into ${asLabel(trace.crossing.member, names)}` : ''
     return { title: `Crosses ${trace.crossing.name}`, detail: `at ${trace.crossing.address}, hop ${trace.crossing.hop}${into}`, color: 'var(--signal-perfect)' }
   }
+  if (trace.handover.kind === 'pni' || trace.handover.kind === 'likely-pni') {
+    const { kind, to } = trace.handover
+    return { title: `${kind === 'pni' ? 'PNI' : 'Likely PNI'} with ${asLabel(to!, names)}`, detail: handoverNote(trace.handover), color: 'var(--signal-perfect)' }
+  }
   if (!known) return { title: 'Exchange not known', detail: 'PeeringDB could not be read', color: 'var(--signal-none)' }
   if (trace.likely) {
     const { from, to, hop } = trace.likely
@@ -64,6 +69,7 @@ function crossingSaid(trace: BgpHomeTrace, known: boolean, names: Record<number,
 function runSaid(run: BgpCrossingRun): string {
   if (run.crossing) return run.crossing
   if (run.likely && run.likely.length > 0) return `${oneOf(run.likely)} (probably)`
+  if (run.pni) return `a private link to AS${run.pni}`
   return 'no exchange'
 }
 
@@ -309,11 +315,14 @@ function moments(
 
 function Vantage({
   vantage,
+  onChanged,
   seen: { events, flapping },
   names,
   now,
 }: {
   vantage: BgpVantage
+  /** Read it again after a PNI is confirmed. Absent for those who cannot. */
+  onChanged?: () => Promise<void> | void
   /** Its timeline, and what of it is flapping. */
   seen: ReturnType<typeof moments>
   names: Record<number, string>
@@ -323,38 +332,39 @@ function Vantage({
   const lost = vantage.routes.filter(peer => !peer.route)
   const tracedPath = vantage.tracedPath ?? []
   return (
-    <article className="min-w-0 space-y-4 rounded-2xl border border-primary/30 bg-background/40 p-4">
+    <article className="min-w-0 space-y-4 rounded-2xl border border-border bg-background/40 p-4">
       <header className="flex items-start gap-3">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary">
           {vantage.kind === 'server' ? <Server {...ICON} /> : <RadioTower {...ICON} />}
         </span>
         <div className="min-w-0">
           <h3 className="flex flex-wrap items-center gap-2 text-sm font-medium">
-            {vantage.kind === 'server' ? vantage.name : `Probe agent: ${vantage.name}`}
-            <Badge size="sm" tone="info">{vantageLabel(vantage)}</Badge>
+            {vantage.name}
+            {vantage.unavailable && <Badge size="sm" tone="warning">Unavailable</Badge>}
             {flapping.length > 0 && <Badge size="sm" tone="warning">Flapping</Badge>}
           </h3>
           <p className="mt-0.5 text-xs text-muted-foreground">
             {network
-              ? `${network}${vantage.found ? ', found from its traces' : ''}`
+              ? `${network}${vantage.found ? ' (automatic)' : ''}`
               : vantage.traces.length > 0
-                ? 'Its network could not be found from its traces yet'
-                : 'Its network is found from its first trace'}
+                ? 'No ASN detected yet'
+                : 'Waiting for an address or trace'}
           </p>
-          {!network && vantage.traces.length > 0 && vantage.kind === 'server' && (
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Until it is, nothing is marked &ldquo;Your ISP&rdquo;. Use &ldquo;Set your network&rdquo; with your ISP&apos;s AS number to mark it now.
-            </p>
-          )}
           {network && vantage.routes.length === 0 && (
             <p className="mt-0.5 text-xs text-muted-foreground">
-              It does not share its routes with RIPE RIS&apos;s collectors, so its traffic&apos;s way in, by trace, is what is drawn across
-              the page{vantage.place ? '' : ' (placed once where its network is registered is looked up)'}.
+              No matching routes from RIPE RIS.
             </p>
           )}
+          {distinctHandovers(vantage.traces.filter(trace => trace.hops.length > 0).map(trace => trace.handover)).map((handover, index) => (
+            <div key={index} className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              Connection
+              <HandoverBadge handover={handover} names={names} />
+              {onChanged && <ConfirmPni handover={handover} names={names} onChanged={onChanged} />}
+            </div>
+          ))}
           {tracedPath.length > 1 && (
             <div className="mt-1.5">
-              <p className="text-[11px] text-muted-foreground">Its traffic&apos;s way in, by its newest trace</p>
+              <p className="text-[11px] text-muted-foreground">Latest trace</p>
               <Path path={tracedPath} names={names} />
             </div>
           )}
@@ -369,7 +379,7 @@ function Vantage({
               <span>Flapping: {flapping.join('; ')}.</span>
             </p>
           )}
-          {vantage.unavailable && <p className="mt-0.5 text-xs text-signal-moderate">{vantage.unavailable}, so it is not traced from.</p>}
+          {vantage.unavailable && <p className="mt-0.5 text-xs text-signal-moderate">{vantage.unavailable}. Showing saved data.</p>}
         </div>
       </header>
 
@@ -418,7 +428,6 @@ export function HomePanel({
     [home.vantages, detail.updates, names, home.exchangesKnown]
   )
   const flapping = [...seen.values()].some(each => each.flapping.length > 0)
-  const agents = home.vantages.filter(each => each.kind === 'probe-agent').length
   const [choosing, setChoosing] = useState<string | null>(null)
 
   /** Put a probe agent in Routing, or take it out: it is traced from, and marked, or not. */
@@ -458,17 +467,15 @@ export function HomePanel({
   const localName = home.vantages.find(vantage => vantage.kind === 'server')?.name ?? 'the local probe'
 
   return (
-    <section className="min-w-0 rounded-3xl border border-primary/40 bg-card p-4 text-foreground @2xl/main:p-6">
+    <section className="min-w-0 rounded-3xl border border-border bg-card p-4 text-foreground @2xl/main:p-6">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="flex items-center gap-2 text-sm font-medium">
-            From your networks
+            Probe paths
             {flapping && <Badge size="sm" tone="warning">Flapping</Badge>}
           </h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            How {detail.prefix} is reached from {localName}
-            {agents > 0 ? ` and your ${agents} probe agent${agents === 1 ? '' : 's'}` : ''}. Their routes are marked across the page:
-            &ldquo;Your ISP&rdquo; for {localName}&apos;s network{agents > 0 ? ', and each probe agent by name' : ''}.
+            Compare traces to {detail.prefix} with routes reported to RIPE RIS.
           </p>
         </div>
         {!readOnly && (
@@ -479,7 +486,7 @@ export function HomePanel({
             </Button>
             <Button variant="ghost" size="sm" onClick={onSetNetwork}>
               <Settings2 {...ICON} />
-              {home.asns.length > 0 ? 'Change your network' : 'Set your network'}
+              Manage probes
             </Button>
             {onAddProbeAgent && (
               <Button variant="ghost" size="sm" onClick={onAddProbeAgent}>
@@ -493,7 +500,7 @@ export function HomePanel({
 
       {home.agents.length > 0 && (
         <div className="mb-4 flex flex-wrap items-center gap-2" role="group" aria-label="Probe agents in Routing">
-          <span className="text-xs text-muted-foreground">{readOnly ? 'Looking from' : 'Looking from, choose which'}:</span>
+          <span className="text-xs text-muted-foreground">Included probes</span>
           <span className="flex items-center gap-1.5 rounded-full border border-primary/50 bg-primary/15 py-0.5 pl-2 pr-2.5 text-xs">
             <Server size={12} strokeWidth={1.75} aria-hidden="true" />
             {localName}
@@ -532,9 +539,9 @@ export function HomePanel({
         </div>
       )}
 
-      <div className={cn('grid gap-4', home.vantages.length > 1 && '@4xl/main:grid-cols-2')}>
+      <div className={cn('grid gap-4', home.vantages.length > 1 && '@4xl/main:grid-cols-2', home.vantages.length >= 3 && '@5xl/main:grid-cols-3')}>
         {home.vantages.map(vantage => (
-          <Vantage key={vantage.id} vantage={vantage} seen={seen.get(vantage.id)!} names={names} now={now} />
+          <Vantage key={vantage.id} vantage={vantage} seen={seen.get(vantage.id)!} names={names} now={now} onChanged={readOnly ? undefined : onTraced} />
         ))}
       </div>
 

@@ -14,8 +14,8 @@ const TIMEOUT_MS = 20_000
 /** Every collector peer's route to a prefix is a large answer, and slower to build: it is given longer. */
 const LOOKING_GLASS_TIMEOUT_MS = 60_000
 
-async function ask<T>(endpoint: string, resource: string, timeoutMs = TIMEOUT_MS): Promise<T> {
-  const url = `${BASE}/${endpoint}/data.json?resource=${encodeURIComponent(resource)}&sourceapp=clearping`
+export async function ask<T>(endpoint: string, resource: string, timeoutMs = TIMEOUT_MS, extra?: URLSearchParams): Promise<T> {
+  const url = `${BASE}/${endpoint}/data.json?resource=${encodeURIComponent(resource)}&sourceapp=clearping${extra ? '&' + extra.toString() : ''}`
   const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), headers: { accept: 'application/json' } })
   if (!response.ok) throw new Error(`RIPEstat answered ${response.status} for ${endpoint}`)
   const body = (await response.json()) as { data?: T; status?: string; messages?: [string, string][] }

@@ -7,6 +7,7 @@ import { Badge } from '@/components/arc/badge/badge'
 import { Button } from '@/components/arc/button/button'
 import { ConfirmMorph } from '@/components/arc/confirm-morph/confirm-morph'
 import { EmptyState } from '@/components/arc/empty-state/empty-state'
+import SegmentedControl from '@/components/arc/segmented-control/segmented-control'
 import { MetricCard } from '@/components/arc/metric-card/metric-card'
 import { Timeline, type TimelineEvent } from '@/components/arc/timeline/timeline'
 import { Tooltip } from '@/components/arc/tooltip/tooltip'
@@ -23,6 +24,10 @@ import { StatusIndicator } from '../targets/status-indicator'
 import { ActivityStrip, clock } from './activity-strip'
 import { ExchangesOnTheWay, type ExchangeCrossing } from './exchange-panel'
 import { HomePanel } from './home-panel'
+import { GeoVisibility } from './geo-visibility'
+import { ProbeMatrix } from './probe-matrix'
+import { VisibilityHistory } from './visibility-history'
+import { OriginBadges, useInsight } from './insight-data'
 import { NetworkDialog } from './network-dialog'
 import { PathGraph } from './path-graph'
 import { PeerTable } from './peer-table'
@@ -49,7 +54,7 @@ const ICON = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const
 // phone pushed the page sideways.
 const PANEL = 'min-w-0 rounded-3xl border border-border bg-card p-4 text-foreground @2xl/main:p-6'
 
-/** Each change in "What changed" gets an icon of its own, so its marker says what happened before its title is read. */
+/** Each change in "Route changes" gets an icon of its own, so its marker says what happened before its title is read. */
 const EVENT_ICON: Record<BgpState, React.ReactNode> = {
   learning: <Hourglass {...ICON} />,
   normal: <CircleCheck {...ICON} />,
@@ -94,7 +99,7 @@ function ScopeBar({ scope, names, onScope }: { scope: Scope; names: Record<numbe
     <div className="flex min-h-11 flex-wrap items-center gap-2 rounded-2xl border border-border bg-card px-4 py-2 text-sm text-foreground" role="status">
       {chips.length === 0 ? (
         <span className="text-muted-foreground">
-          Pick a region or an upstream below to narrow everything on this page to it.
+          Select a region or upstream to filter paths, updates and peers.
         </span>
       ) : (
         <>
@@ -165,6 +170,7 @@ function TargetsInside({ detail, targets, onSelectTarget }: { detail: BgpPrefixD
 
 export function PrefixPage({
   id,
+  embedded,
   readOnly,
   targets,
   onBack,
@@ -173,6 +179,7 @@ export function PrefixPage({
   reportError,
 }: {
   id: string
+  embedded?: 'paths' | 'probes'
   readOnly: boolean
   targets: Target[]
   onBack: () => void
@@ -186,6 +193,9 @@ export function PrefixPage({
   const [accepting, setAccepting] = useState(false)
   const [scope, setScope] = useState<Scope>(WORLD)
   const [slice, setSlice] = useState<number | null>(null)
+  const [tab, setView] = useState('probes')
+  const view = embedded ?? tab
+  const checks = useInsight('validation', {}, !embedded && !!detail?.status.origins.length)
   const [settingNetwork, setSettingNetwork] = useState(false)
   // Taken from all its upstreams, so each keeps its colour however narrow the page.
   const colors = useMemo(() => upstreamColors(detail?.status.upstreams ?? []), [detail?.status.upstreams])
@@ -268,7 +278,6 @@ export function PrefixPage({
 
   const { status } = detail
   const names = detail.asNames
-  const origin = detail.baseline?.origins[0] ?? status.origins[0]
   const updates = detail.activity.reduce((sum, slice) => sum + slice.announcements + slice.withdrawals, 0)
   const usual = status.upstreams.filter(upstream => upstream.expected)
   const troubled = status.state !== 'normal' && status.state !== 'learning'
@@ -346,18 +355,23 @@ export function PrefixPage({
     : detail.activity
 
   return (
-    <div className={PANE}>
+    <div className={embedded ? 'space-y-4 @2xl/main:space-y-6' : PANE}>
+      {!embedded && <>
       {back}
       <header className={PANE_HEADER}>
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-3">
             <h1 className={`${PANE_TITLE} font-mono`}>{detail.prefix}</h1>
             <Badge tone={STATE_TONE[status.state]}>{STATE_LABEL[status.state]}</Badge>
+            {status.origins.map(asn => <span key={asn} className="inline-flex items-center gap-1 text-xs">
+              {status.origins.length > 1 && 'AS' + asn}
+              <OriginBadges checks={checks} asn={asn} prefix={detail.prefix} />
+            </span>)}
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
             {[
               detail.label,
-              origin !== undefined ? `Announced by ${asLabel(origin, names)}` : null,
+              status.origins.length ? 'Announced by ' + status.origins.map(asn => asLabel(asn, names)).join(', ') : null,
               detail.address ? `watched for ${detail.address}` : null,
               status.lastChange !== null && fetchedAt > 0 ? `a route last changed ${ago(status.lastChange, fetchedAt)}` : null,
             ].filter(Boolean).join(' · ')}
@@ -383,6 +397,7 @@ export function PrefixPage({
           </div>
         )}
       </header>
+      </>}
 
       {troubled && (
         <Alert tone={status.state === 'diverted' || status.state === 'partial' ? 'warning' : 'danger'} title={status.reasons[0]}>
@@ -403,26 +418,43 @@ export function PrefixPage({
         </Alert>
       )}
 
+      {!embedded && <>
       <div className="grid grid-cols-2 gap-3 @2xl/main:gap-4 @5xl/main:grid-cols-4">
         <MetricCard
-          label="Seen by"
+          label="Peer visibility"
           value={status.visibility.seen}
           context={`of ${status.visibility.total} collector peers`}
         />
         <MetricCard
           label="Upstreams"
           value={status.upstreams.length}
-          context={usual.length === status.upstreams.length ? 'all of them usual' : `${status.upstreams.length - usual.length} not usual yet`}
+          context={usual.length === status.upstreams.length ? 'All match baseline' : `${status.upstreams.length - usual.length} outside baseline`}
         />
         <MetricCard
           label="Regions"
           value={regionsSeeing}
-          context={`of ${regionsWithPeers} see it from most of their peers`}
+          context={`of ${regionsWithPeers} with at least 80% visibility`}
         />
-        <MetricCard label="Updates, 24h" value={updates} context={updates === 0 ? 'A quiet, stable prefix' : 'Route changes reported by collector peers'} />
+        <MetricCard label="Updates, 24h" value={updates} context={updates === 0 ? 'No updates recorded' : 'Route changes reported by collector peers'} />
       </div>
 
-      <HomePanel
+      <div className="max-w-full overflow-x-auto">
+        <SegmentedControl
+          label="Routing view"
+          value={view}
+          onValueChange={setView}
+          options={[
+            { value: 'probes', label: 'Probes' },
+            { value: 'paths', label: 'Paths' },
+            { value: 'activity', label: 'Activity' },
+            { value: 'peers', label: 'Peers' },
+          ]}
+        />
+      </div>
+
+      </>}
+      {view === 'probes' && <ProbeMatrix detail={detail} />}
+      {view === 'probes' && <HomePanel
         detail={detail}
         readOnly={readOnly}
         now={fetchedAt}
@@ -430,106 +462,116 @@ export function PrefixPage({
         onAddProbeAgent={onAddProbeAgent}
         onTraced={reload}
         reportError={reportError}
-      />
-      {!readOnly && (
-        <NetworkDialog key={detail.home.asns.join()} open={settingNetwork} onOpenChange={setSettingNetwork} asns={detail.home.asns} agents={detail.home.agents} onSaved={() => void reload()} />
+      />}
+      {!readOnly && settingNetwork && (
+        <NetworkDialog open onOpenChange={setSettingNetwork} asns={detail.home.asns} local={detail.home.local} agents={detail.home.agents} onSaved={() => void reload()} />
       )}
 
-      {((detail.onTheWay?.length ?? 0) > 0 || crossings.some(crossing => crossing.sure)) && (
-        <Panel title="At the exchanges" note="On the way from your ISP">
+      {view === 'probes' && ((detail.onTheWay?.length ?? 0) > 0 || crossings.some(crossing => crossing.sure)) && (
+        <Panel title="Internet exchanges" note="Crossings along your probe paths">
           <ExchangesOnTheWay crossings={detail.onTheWay ?? []} traced={crossings} names={names} />
         </Panel>
       )}
 
-      <ScopeBar scope={scope} names={names} onScope={setScope} />
+      {(view === 'paths' || (view !== 'probes' && narrowed)) && <ScopeBar scope={scope} names={names} onScope={setScope} />}
 
-      <div className="grid gap-4 @5xl/main:grid-cols-2 @2xl/main:gap-6">
-        <Panel title="Where it is seen" note={scope.upstream !== null ? `Peers, and those ${viaLabel(scope.upstream)}` : 'Collector peers, by where they are'}>
-          <SeenFrom peers={detail.peers} scope={scope} onScope={setScope} colors={colors} names={names} mine={mine} traced={traced} />
-        </Panel>
-        <Panel title="Who carries it" note={`The network before the origin, in ${where}`}>
-          <UpstreamMix
-            upstreams={upstreamShares(placed, status.upstreams)}
-            names={names}
-            colors={colors}
-            selected={scope.upstream}
-            onSelect={upstream => setScope(current => ({ ...current, upstream }))}
-            yours={yourWays}
-          />
-        </Panel>
-      </div>
+      {view === 'paths' && (
+        <>
+          <GeoVisibility updates={detail.updates} peers={detail.peers} scope={scope} onScope={setScope} />
+          <div className="grid gap-4 @5xl/main:grid-cols-2 @2xl/main:gap-6">
+            <Panel title="Regional visibility" note={scope.upstream !== null ? `Peers, and those ${viaLabel(scope.upstream)}` : 'Peers reporting a route'}>
+              <SeenFrom peers={detail.peers} scope={scope} onScope={setScope} colors={colors} names={names} mine={mine} traced={traced} />
+            </Panel>
+            <Panel title="Upstream networks" note="Last network before the origin">
+              <UpstreamMix
+                upstreams={upstreamShares(placed, status.upstreams)}
+                names={names}
+                colors={colors}
+                selected={scope.upstream}
+                onSelect={upstream => setScope(current => ({ ...current, upstream }))}
+                yours={yourWays}
+              />
+            </Panel>
+          </div>
 
-      <Panel title="Paths" note={`In ${where}. Choose a place, a network or an upstream`}>
-        <PathGraph
-          peers={placed}
-          upstreams={status.upstreams}
-          names={names}
-          colors={colors}
-          selected={scope.upstream}
-          onSelect={upstream => setScope(current => ({ ...current, upstream }))}
-          onPlace={
-            scope.country !== null
-              ? undefined
-              : place =>
-                  setScope(current =>
-                    current.region === null ? { ...current, region: place as Scope['region'], country: null } : { ...current, country: place }
-                  )
-          }
-          mine={mine}
-          traced={tracedHere}
-          byCountry={scope.region !== null}
-        />
-      </Panel>
-
-      <Panel
-        title="Activity"
-        note={`BGP updates from RIS Live over 24 hours, ${narrowed && !allListed ? `the bars everywhere, the list in ${where}` : `in ${where}`}. Choose a bar to see just those`}
-      >
-        <div className="space-y-4">
-          <ActivityStrip activity={activity} sliceMs={detail.activitySliceMs} selected={slice} onSelect={setSlice} />
-          <UpdateList
-            updates={scopedUpdates}
-            prefix={detail.prefix}
-            names={names}
-            colors={colors}
-            sliceLabel={slice === null ? null : `${clock(slice)} to ${clock(sliceEnd!)}`}
-            onClearSlice={() => setSlice(null)}
-            mine={mine}
-            peers={detail.peers}
-            now={fetchedAt}
-          />
-        </div>
-      </Panel>
-
-      <div className="grid gap-4 @5xl/main:grid-cols-2 @2xl/main:gap-6">
-        <Panel title="What changed" note="Kept for two weeks">
-          {events.length > 0 ? (
-            <Timeline
-              label="Changes in how the prefix stands"
-              events={events}
-              now={fetchedAt || detail.activity.at(-1)?.start || 0}
-              timeZone={displayTimeZone() ?? Intl.DateTimeFormat().resolvedOptions().timeZone}
-              locale={displayLocale()}
-              maxHeight={320}
-              scrollToNew={false}
-              headingLevel={3}
-              unit={['change', 'changes']}
+          <Panel title="Paths" note={`In ${where}. Choose a place, a network or an upstream`}>
+            <PathGraph
+              peers={placed}
+              upstreams={status.upstreams}
+              names={names}
+              colors={colors}
+              selected={scope.upstream}
+              onSelect={upstream => setScope(current => ({ ...current, upstream }))}
+              onPlace={
+                scope.country !== null
+                  ? undefined
+                  : place =>
+                      setScope(current =>
+                        current.region === null ? { ...current, region: place as Scope['region'], country: null } : { ...current, country: place }
+                      )
+              }
+              mine={mine}
+              traced={tracedHere}
+              byCountry={scope.region !== null}
             />
-          ) : (
-            <p className="text-sm text-muted-foreground">Nothing has changed since it was added.</p>
-          )}
-        </Panel>
-        <Panel title="Your monitors in this prefix">
-          <TargetsInside detail={detail} targets={targets} onSelectTarget={onSelectTarget} />
-        </Panel>
-      </div>
+          </Panel>
+        </>
+      )}
 
-      <Panel
+      {view === 'activity' && (
+        <>
+          <VisibilityHistory prefix={detail} />
+          <Panel
+            title="BGP updates"
+            note={`BGP updates from RIS Live over 24 hours, ${narrowed && !allListed ? `the bars everywhere, the list in ${where}` : `in ${where}`}. Choose a bar to see just those`}
+          >
+            <div className="space-y-4">
+              <ActivityStrip activity={activity} sliceMs={detail.activitySliceMs} selected={slice} onSelect={setSlice} />
+              <UpdateList
+                updates={scopedUpdates}
+                prefix={detail.prefix}
+                names={names}
+                colors={colors}
+                sliceLabel={slice === null ? null : `${clock(slice)} to ${clock(sliceEnd!)}`}
+                onClearSlice={() => setSlice(null)}
+                mine={mine}
+                peers={detail.peers}
+                now={fetchedAt}
+              />
+            </div>
+          </Panel>
+
+          <div className="grid gap-4 @5xl/main:grid-cols-2 @2xl/main:gap-6">
+            <Panel title="What changed" note="Kept for two weeks">
+              {events.length > 0 ? (
+                <Timeline
+                  label="Changes in how the prefix stands"
+                  events={events}
+                  now={fetchedAt || detail.activity.at(-1)?.start || 0}
+                  timeZone={displayTimeZone() ?? Intl.DateTimeFormat().resolvedOptions().timeZone}
+                  locale={displayLocale()}
+                  maxHeight={320}
+                  scrollToNew={false}
+                  headingLevel={3}
+                  unit={['change', 'changes']}
+                />
+              ) : (
+                <p className="text-sm text-muted-foreground">Nothing has changed since it was added.</p>
+              )}
+            </Panel>
+            <Panel title="Your monitors in this prefix">
+              <TargetsInside detail={detail} targets={targets} onSelectTarget={onSelectTarget} />
+            </Panel>
+          </div>
+        </>
+      )}
+
+      {view === 'peers' && <Panel
         title="Collector peers"
         note={`${scoped.length} in ${where}${scope.upstream !== null ? ` ${viaLabel(scope.upstream)}` : ''}, ${scoped.filter(peer => peer.route).length} with a route`}
       >
         <PeerTable peers={scoped} prefix={detail.prefix} upstreams={status.upstreams} names={names} colors={colors} mine={mine} now={fetchedAt} />
-      </Panel>
+      </Panel>}
     </div>
   )
 }

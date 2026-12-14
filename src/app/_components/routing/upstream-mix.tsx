@@ -4,7 +4,7 @@ import { Badge } from '@/components/arc/badge/badge'
 import { Tooltip } from '@/components/arc/tooltip/tooltip'
 import { BGP_DIRECT, type BgpUpstreamShare } from '@/types/bgp'
 import { cn } from '@/lib/utils'
-import { carrierLabel } from './state'
+import { carrierLabel, DIRECT_NOTE } from './state'
 
 /**
  * Which networks the world reaches the prefix through, and in what share:
@@ -118,18 +118,20 @@ export function UpstreamMix({
                 <span className="size-2.5 shrink-0 rounded-full" style={{ background: colors.get(upstream.asn) }} aria-hidden="true" />
                 {/* On a narrow screen the badges go under the name rather than squeezing it to a few letters. */}
                 <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
-                  <span className="min-w-[min(12rem,100%)] max-w-full flex-1 truncate">
-                    {upstream.asn === BGP_DIRECT ? (
-                      <>
-                        Directly connected{' '}
-                        <span className="text-xs text-muted-foreground">at an exchange, privately or as its upstream</span>
-                      </>
-                    ) : (
-                      <>
-                        <span className="font-mono text-xs text-muted-foreground">AS{upstream.asn}</span> {names[upstream.asn] ?? ''}
-                      </>
-                    )}
-                  </span>
+                  <Tooltip content={upstream.asn === BGP_DIRECT ? DIRECT_NOTE : carrierLabel(upstream.asn, names)}>
+                    <span className="min-w-[min(12rem,100%)] max-w-full flex-1 truncate">
+                      {upstream.asn === BGP_DIRECT ? (
+                        <>
+                          Directly connected{' '}
+                          <span className="text-xs text-muted-foreground">no intermediate AS</span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="font-mono text-xs text-muted-foreground">AS{upstream.asn}</span> {names[upstream.asn] ?? ''}
+                        </>
+                      )}
+                    </span>
+                  </Tooltip>
                   {yours.has(upstream.asn) && (
                     <Badge tone="info" size="sm">
                       {yours.get(upstream.asn)!.join(', ')}

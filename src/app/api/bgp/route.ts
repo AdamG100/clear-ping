@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { insights, validation } from '@/lib/bgp/insights'
 import { initializeServer } from '@/lib/init'
 import { AlreadyWatchedError, getBgpMonitor } from '@/lib/bgp/monitor'
 import { actorFor } from '@/lib/security/access'
@@ -10,10 +11,18 @@ import { eitherNames } from '@/lib/targets/monitor-names';
  * GET /api/bgp - Whether BGP monitoring is on, the connection to RIS Live,
  * and every watched prefix with how it stands.
  */
-async function handleGET() {
+async function handleGET(request: NextRequest) {
   try {
     await initializeServer()
-    return NextResponse.json(await getBgpMonitor().overview())
+    const overview = await getBgpMonitor().overview()
+    const params = request.nextUrl.searchParams
+    if (!params.has('view')) return NextResponse.json(overview)
+    const data = overview.enabled && params.get('view') === 'validation'
+      ? await validation(getBgpMonitor().originPairs())
+      : overview.enabled && params.get('view') === 'handovers'
+      ? await getBgpMonitor().handovers()
+      : await insights(params, overview)
+    return data === null ? NextResponse.json({ error: 'Unknown routing view or resource' }, { status: 404 }) : NextResponse.json(data)
   } catch (error) {
     console.error('Error reading BGP monitoring:', error)
     return NextResponse.json({ error: 'Failed to read BGP monitoring' }, { status: 500 })
@@ -52,7 +61,8 @@ async function handlePOST(request: NextRequest) {
  * PUT /api/bgp - Turn BGP monitoring on or off, `{ enabled }`, which is a
  * setting and an admin's to change; or set your own network's AS numbers,
  * `{ homeAsns: [64500] }`; or choose the probe agents Routing uses, by those
- * to leave out, `{ excludedAgents: ["<id>"] }`.
+ * to leave out, `{ excludedAgents: ["<id>"] }`; or confirm a private link
+ * (PNI) between two networks, `{ pni: { from, to, confirmed } }`.
  */
 async function handlePUT(request: NextRequest) {
   try {
@@ -76,6 +86,17 @@ async function handlePUT(request: NextRequest) {
       await getBgpMonitor().setExcludedAgents(ids as string[])
       const { actor, via } = await actorFor(request)
       await recordActivity(actor, via, 'bgp.agents', ids.length > 0 ? `${ids.length} probe agent${ids.length === 1 ? '' : 's'} left out` : 'all probe agents')
+      return NextResponse.json(await getBgpMonitor().overview())
+    }
+    if (body?.pni) {
+      const { from, to, confirmed } = body.pni as Record<string, unknown>
+      const isAsn = (asn: unknown): asn is number => Number.isInteger(asn) && (asn as number) > 0 && (asn as number) <= 4_294_967_295
+      if (!isAsn(from) || !isAsn(to) || from === to || typeof confirmed !== 'boolean') {
+        return NextResponse.json({ error: 'Give two AS numbers and whether the PNI is confirmed, as { "from": 64500, "to": 64501, "confirmed": true }' }, { status: 400 })
+      }
+      await getBgpMonitor().setPni({ from, to }, confirmed)
+      const { actor, via } = await actorFor(request)
+      await recordActivity(actor, via, 'bgp.pni', `AS${from} and AS${to}: ${confirmed ? 'confirmed' : 'no longer confirmed'}`)
       return NextResponse.json(await getBgpMonitor().overview())
     }
     if (typeof body?.enabled !== 'boolean') {

@@ -1956,6 +1956,7 @@ export function Dashboard() {
                   targets={transformedTargets}
                   groupOrders={groupOrders}
                   onOpenPrefix={openRoutingPrefix}
+                  onSelectTarget={setSelectedTargetId}
                   onTurnOn={canTurnOnRouting ? openRoutingSettings : undefined}
                   reportError={reportError}
                 />
