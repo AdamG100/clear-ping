@@ -23,6 +23,8 @@
 # /usr/local/bin, makes a system user for it, keeps its settings in
 # /etc/clearping-probe-agent/env (readable by root only) and its certificate in
 # /var/lib/clearping-probe-agent, and runs it as a service that starts on boot.
+# Whatever else it needs and the machine does not have (libatomic, ping,
+# traceroute, arping) it installs with apt, dnf, yum, zypper or pacman.
 
 set -eu
 
@@ -36,6 +38,44 @@ UNIT="/etc/systemd/system/$NAME.service"
 
 say() { printf '%s\n' "$*"; }
 fail() { printf 'clearping-probe-agent install: %s\n' "$*" >&2; exit 1; }
+
+# The shared libraries a program needs that this machine does not have.
+missing_libraries() {
+  command -v ldd >/dev/null 2>&1 || return 0
+  ldd "$1" 2>/dev/null | sed -n 's/^[[:space:]]*\([^[:space:]]*\) => not found.*/\1/p'
+}
+
+# The package manager on this machine, if it is one this script knows.
+package_manager() {
+  for pm in apt-get dnf yum zypper pacman; do
+    if command -v "$pm" >/dev/null 2>&1; then echo "$pm"; return; fi
+  done
+}
+
+# What the package for $2 (libatomic, ping, traceroute or arping) is called by
+# package manager $1.
+package_for() {
+  case "$1:$2" in
+    apt-get:ping) echo iputils-ping ;;
+    apt-get:arping) echo iputils-arping ;;
+    apt-get:libatomic | zypper:libatomic) echo libatomic1 ;;
+    dnf:libatomic | yum:libatomic) echo libatomic ;;
+    pacman:libatomic) echo gcc-libs ;;
+    *:traceroute) echo traceroute ;;
+    *) echo iputils ;;
+  esac
+}
+
+install_packages() {
+  pm=$1
+  shift
+  case "$pm" in
+    apt-get) apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$@" >/dev/null ;;
+    dnf | yum) "$pm" install -y -q "$@" ;;
+    zypper) zypper --non-interactive --quiet install "$@" ;;
+    pacman) pacman -S --needed --noconfirm "$@" ;;
+  esac
+}
 
 [ "$(id -u)" -eq 0 ] || fail "run it as root, with sudo"
 [ "$(uname -s)" = Linux ] || fail "this installs on Linux; elsewhere, run the Docker image"
@@ -95,7 +135,34 @@ else
   fail "this needs curl or wget"
 fi
 chmod 0755 "$TMP"
-VERSION=$("$TMP" --version) || fail "the download does not run on this machine"
+
+# What it needs from this machine: libatomic for Node.js, which the program is
+# built on (a minimal Debian or Ubuntu comes without it), ping and traceroute
+# for its readings, and arping for ARP monitors. Whatever is already here is
+# left as it is.
+NEEDED=""
+case "$(missing_libraries "$TMP")" in *libatomic*) NEEDED=libatomic ;; esac
+for tool in ping traceroute arping; do
+  command -v "$tool" >/dev/null 2>&1 || NEEDED="$NEEDED $tool"
+done
+if [ -n "$NEEDED" ]; then
+  PM=$(package_manager)
+  if [ -z "$PM" ]; then
+    say "No package manager this script knows; install these yourself:$NEEDED"
+  else
+    PACKAGES=""
+    for thing in $NEEDED; do
+      package=$(package_for "$PM" "$thing")
+      case " $PACKAGES " in *" $package "*) ;; *) PACKAGES="$PACKAGES $package" ;; esac
+    done
+    say "Installing$PACKAGES"
+    # shellcheck disable=SC2086 # one word per package
+    install_packages "$PM" $PACKAGES || say "Could not install$PACKAGES; install them yourself"
+  fi
+fi
+
+MISSING=$(missing_libraries "$TMP")
+VERSION=$("$TMP" --version) || fail "the download does not run on this machine${MISSING:+; it is missing $(echo $MISSING)}"
 say "Got $VERSION"
 
 if ! id -u "$NAME" >/dev/null 2>&1; then

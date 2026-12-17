@@ -177,11 +177,12 @@ This installs one program for x64 or ARM64 (Node.js is built in), at
   can read;
 - its certificate is kept in `/var/lib/clearping-probe-agent`.
 
-It needs `ping` and `traceroute` on the machine, and says if either is
-missing. On Debian or Ubuntu: `apt install iputils-ping traceroute`. ARP
-monitors also need `arping` from iputils (`apt install iputils-arping`); it is
-optional, and the agent says at start-up when it is not there. The Docker image
-has all three.
+It also installs whatever else it needs that the machine does not have,
+with the machine's package manager (apt, dnf, yum, zypper or pacman), and
+leaves alone what is already there: `libatomic`, which Node.js needs and a
+minimal Debian or Ubuntu leaves out; `ping` and `traceroute`; and `arping`, for
+ARP monitors. On a machine without one of those package managers it lists what
+to install yourself. The Docker image has all of them.
 
 Check it with `systemctl status clearping-probe-agent`. Read its log with
 `journalctl -u clearping-probe-agent`.
