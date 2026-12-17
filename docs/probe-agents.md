@@ -177,6 +177,10 @@ This installs one program for x64 or ARM64 (Node.js is built in), at
   can read;
 - its certificate is kept in `/var/lib/clearping-probe-agent`.
 
+Node.js needs `libatomic`, which a minimal Debian or Ubuntu leaves out; the
+script installs it when it is missing (`libatomic1` on Debian or Ubuntu,
+`libatomic` on Fedora).
+
 It needs `ping` and `traceroute` on the machine, and says if either is
 missing. On Debian or Ubuntu: `apt install iputils-ping traceroute`. ARP
 monitors also need `arping` from iputils (`apt install iputils-arping`); it is

@@ -37,6 +37,26 @@ UNIT="/etc/systemd/system/$NAME.service"
 say() { printf '%s\n' "$*"; }
 fail() { printf 'clearping-probe-agent install: %s\n' "$*" >&2; exit 1; }
 
+# The shared libraries a program needs that this machine does not have.
+missing_libraries() {
+  command -v ldd >/dev/null 2>&1 || return 0
+  ldd "$1" 2>/dev/null | sed -n 's/^[[:space:]]*\([^[:space:]]*\) => not found.*/\1/p'
+}
+
+install_libatomic() {
+  if command -v apt-get >/dev/null 2>&1; then
+    apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libatomic1 >/dev/null
+  elif command -v dnf >/dev/null 2>&1; then
+    dnf install -y -q libatomic
+  elif command -v yum >/dev/null 2>&1; then
+    yum install -y -q libatomic
+  elif command -v zypper >/dev/null 2>&1; then
+    zypper --non-interactive --quiet install libatomic1
+  else
+    return 1
+  fi
+}
+
 [ "$(id -u)" -eq 0 ] || fail "run it as root, with sudo"
 [ "$(uname -s)" = Linux ] || fail "this installs on Linux; elsewhere, run the Docker image"
 command -v systemctl >/dev/null 2>&1 || fail "this needs systemd; without it, run the Docker image"
@@ -95,7 +115,18 @@ else
   fail "this needs curl or wget"
 fi
 chmod 0755 "$TMP"
-VERSION=$("$TMP" --version) || fail "the download does not run on this machine"
+# Node.js, which the program is built on, needs libatomic, and a minimal
+# Debian or Ubuntu comes without it: put it on if the download says so.
+if ! VERSION=$("$TMP" --version 2>/dev/null); then
+  MISSING=$(missing_libraries "$TMP")
+  case "$MISSING" in
+    *libatomic*)
+      say "Installing libatomic, which it needs"
+      install_libatomic || fail "it needs libatomic; install it (libatomic1 on Debian or Ubuntu, libatomic on Fedora) and run this again"
+      ;;
+  esac
+  VERSION=$("$TMP" --version) || fail "the download does not run on this machine${MISSING:+; it is missing $(echo $MISSING)}"
+fi
 say "Got $VERSION"
 
 if ! id -u "$NAME" >/dev/null 2>&1; then
