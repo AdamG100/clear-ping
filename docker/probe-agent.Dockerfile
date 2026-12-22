@@ -17,7 +17,7 @@
 # web app, no Apprise.
 
 # ── Build ────────────────────────────────────────────────────────────────────
-FROM node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS build
+FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS build
 WORKDIR /app
 
 # Only esbuild is needed, and none of the install scripts: sqlite3 and the
@@ -50,7 +50,7 @@ FROM scratch AS binary
 COPY --from=binary-build /app/dist/probe-agent/clearping-probe-agent /clearping-probe-agent
 
 # ── Runtime ──────────────────────────────────────────────────────────────────
-FROM node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS runtime
+FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS runtime
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends iputils-ping iputils-arping traceroute \
