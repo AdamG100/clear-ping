@@ -39,7 +39,7 @@
     "github-slugger": "^2.0.0",
     "kysely": "^0.29.10",
     "lucide-react": "^1.94.0",
-    "motion": "^14.14.0",
+    "motion": "^15.0.3",
     "next": "^16.5.3",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
