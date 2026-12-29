@@ -47,6 +47,8 @@ function explained(error: unknown, server: Connection): Error {
     ENOTFOUND: `there is no "${server.host}". Check CLEARPING_POSTGRES_HOST.`,
     EAI_AGAIN: `there is no "${server.host}". Check CLEARPING_POSTGRES_HOST.`,
     ECONNREFUSED: 'nothing answers there. Check that the server is running, and CLEARPING_POSTGRES_HOST and CLEARPING_POSTGRES_PORT.',
+    // A folder given as the host is where the server's socket is.
+    ENOENT: 'nothing answers there. Check that the server is running, and CLEARPING_POSTGRES_HOST and CLEARPING_POSTGRES_PORT.',
     '28P01': `the password for "${server.user}" was refused. Check CLEARPING_POSTGRES_USER and CLEARPING_POSTGRES_PASSWORD.`,
     '28000': `"${server.user}" is not let in from here. Check CLEARPING_POSTGRES_USER, CLEARPING_POSTGRES_SSL and the server's pg_hba.conf. It said: ${message}`,
     '3D000': `it has no database called "${server.database}", and "${server.user}" may not make one. Make it there with "${server.user}" as its owner, or set CLEARPING_POSTGRES_DATABASE.`,
@@ -60,7 +62,7 @@ function explained(error: unknown, server: Connection): Error {
 }
 
 /** A server that is only just starting: worth waiting for, as one in the same Compose file is. */
-const NOT_YET = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ETIMEDOUT', 'ECONNRESET', '57P03']);
+const NOT_YET = new Set(['ECONNREFUSED', 'ENOENT', 'ENOTFOUND', 'EAI_AGAIN', 'ETIMEDOUT', 'ECONNRESET', '57P03']);
 const PATIENCE_MS = 60_000;
 const WAITING = 'waiting-for-server';
 

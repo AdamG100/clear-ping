@@ -40,15 +40,16 @@ describe('a server of your own', () => {
 
   it('that is only just starting is waited for, and the page says so', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {})
-    const { CLEARPING_POSTGRES_HOST: host, CLEARPING_POSTGRES_PORT: real } = given
+    const host = given.CLEARPING_POSTGRES_HOST!
+    const real = Number(given.CLEARPING_POSTGRES_PORT)
     const port = await freePort()
-    process.env.CLEARPING_POSTGRES_PORT = String(port)
+    Object.assign(process.env, { CLEARPING_POSTGRES_HOST: '127.0.0.1', CLEARPING_POSTGRES_PORT: String(port) })
     const opening = initDatabase()
     await vi.waitFor(() => expect(upgradeProgress().steps).toMatchObject([{ id: 'waiting-for-server', status: 'running' }]), 5000)
 
     const sockets = new Set<net.Socket>()
     const door = net.createServer(socket => {
-      const through = net.connect(Number(real), host)
+      const through = host.startsWith('/') ? net.connect(`${host}/.s.PGSQL.${real}`) : net.connect(real, host)
       for (const end of [socket, through]) { sockets.add(end); end.on('error', () => {}) }
       socket.pipe(through).pipe(socket)
     }).listen(port, '127.0.0.1')

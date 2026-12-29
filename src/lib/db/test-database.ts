@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import os from 'node:os';
+import path from 'node:path';
 import { inject } from 'vitest';
 
 /**
@@ -6,6 +8,10 @@ import { inject } from 'vitest';
  * pointed at. It is made when the file first opens it.
  */
 const server = inject('postgres');
+
+// A folder that is not there, unless a file makes one of its own: left to
+// itself it is ./data, and the tests would move a developer's own database.
+process.env.CLEARPING_DB_PATH = path.join(os.tmpdir(), `clearping-no-database-${randomUUID()}`, 'clearping.db');
 if (server) {
   Object.assign(process.env, {
     CLEARPING_BUILTIN_POSTGRES: 'false',
