@@ -27,7 +27,8 @@ its latest commit. Open a draft to hold one back.
 - A pull request that changes a workflow has to be merged by hand: GitHub does
   not let the workflow's token do it. Say so when opening one.
 - Never squash these: the patch notes and the version are read from each commit.
-- Dependabot's Node updates merge themselves too; its other updates do not.
+- Dependabot's updates merge themselves, together, between midnight and 06:00
+  South African time; its security fixes merge as soon as they pass.
 
 ## Version numbers
 

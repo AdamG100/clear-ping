@@ -1,12 +1,10 @@
 name: Auto-merge
 
-# Merges a pull request into main, which releases it, once everything has passed
-# on the commit at its head:
+# Merges the owner's pull request into main, which releases it, once the Docker
+# image, Checks and Security review have passed on the commit at its head. Drafts
+# wait, so a draft is how to hold one back.
 #
-#   the owner's pull requests     Docker image, Checks and Security review.
-#                                 Drafts wait, so a draft is how to hold one back.
-#   Dependabot's Node updates     Docker image and Checks.
-#
+# Dependabot's are merged by dependency-updates.yml, together, at night.
 # Anything else stays open for a person, as does a pull request that changes a
 # workflow: GitHub does not let this job's token do that, so the job fails and
 # the merge is done by hand.
@@ -64,8 +62,7 @@ jobs:
           [ "$(field .isDraft)" = false ] || leave "it is a draft"
           [ "$(field .headRefOid)" = "$TESTED" ] || leave "it has a newer commit than this run tested"
 
-          # Whichever workflow finishes last gets past these. The Security
-          # review is not checked for Dependabot, whose pull requests skip it.
+          # Whichever workflow finishes last gets past these.
           passed docker.yml || leave "the Docker image has not passed yet"
           passed checks.yml || leave "the checks have not passed yet"
 
@@ -75,19 +72,6 @@ jobs:
             # Kept as separate commits, because the patch notes and the version
             # number are read from each one (scripts/release-notes.mjs).
             gh pr merge "$BRANCH" --merge --delete-branch --match-head-commit "$TESTED"
-          elif [ "$author" = app/dependabot ] && [[ "$BRANCH" == dependabot/docker/* ]]; then
-            # The subject and body are the patch notes, so not Dependabot's own.
-            # A title without a version is a rebuild of the same Node, which
-            # moves only the digest.
-            version=$(field .title | sed -nE 's/.* to ([0-9]+\.[0-9]+\.[0-9]+)-.*/\1/p')
-            if [ -n "$version" ]; then
-              subject="Update Node.js to $version"
-            else
-              subject="Update the Node.js base image"
-            fi
-            gh pr merge "$BRANCH" --squash --delete-branch --match-head-commit "$TESTED" \
-              --subject "$subject" \
-              --body "The dashboard, the probe agent and its standalone binaries are built on it."
           else
             leave "$author's pull requests are not merged automatically"
           fi
