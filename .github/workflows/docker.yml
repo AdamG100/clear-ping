@@ -655,3 +655,22 @@ jobs:
             "$assets"/clearping-probe-agent-linux-amd64 \
             "$assets"/clearping-probe-agent-linux-arm64 \
             "$assets"/install-probe-agent.sh
+
+  # GitHub sends no email when a run that a bot started fails, such as the one after
+  # a merge by a workflow, so a failure is raised as an issue. It closes after the
+  # next run of main that works.
+  alert:
+    name: Alert if it failed
+    needs: [version, build, publish, probe-agent, publish-probe-agent, release]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+
+    steps:
+      - name: Open or close the issue
+        uses: AdamG100/.github/alert@main
+        with:
+          title: The release failed
+          items: ${{ contains(needs.*.result, 'failure') && 'The newest merge was not fully released, because a job of the release failed.' || '' }}
+          details: See [the run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}).

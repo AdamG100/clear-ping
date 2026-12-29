@@ -26,6 +26,10 @@ updates:
       interval: cron
       cronjob: "0 3 */2 * *"
     open-pull-requests-limit: 10
+    # A new version waits 3 days before it is offered, so a broken release is
+    # usually fixed or withdrawn by then. Security fixes don't wait.
+    cooldown:
+      default-days: 3
     groups:
       # Minor and patch updates, gathered into one pull request. Each major update
       # comes as its own pull request, so a breaking one can't hold the rest back.
