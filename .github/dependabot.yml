@@ -4,27 +4,49 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
-  # The Node base image, pinned by digest. Merged and released without anyone
-  # asking, once the images built with it pass (workflows/auto-merge.yml).
+      interval: cron
+      cronjob: "0 0 * * *"
+      timezone: Africa/Johannesburg
+    cooldown:
+      default-days: 3
+    groups:
+      # One pull request for all of them, major updates included.
+      actions-updates:
+        applies-to: version-updates
+        patterns: ["*"]
+  # The Node base image, pinned by digest. Merged in the nightly run, once the
+  # images built with it pass (workflows/dependency-updates.yml).
   - package-ecosystem: docker
     directory: /docker
     schedule:
-      interval: daily
+      interval: cron
+      cronjob: "0 0 * * *"
+      timezone: Africa/Johannesburg
   # Apprise and what it pulls in, pinned by hash.
   - package-ecosystem: pip
     directory: /docker
     schedule:
-      interval: weekly
-  # npm packages, looked at every two days. New versions are gathered into one
-  # pull request per group, which waits until it is worth merging
+      interval: cron
+      cronjob: "0 0 * * *"
+      timezone: Africa/Johannesburg
+    cooldown:
+      default-days: 3
+    groups:
+      # Minor and patch updates. Each major update comes as its own pull request.
+      pip-updates:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
+  # npm packages, looked at every night. New versions are gathered into one
+  # pull request per group, which is merged in the nightly run
   # (workflows/dependency-updates.yml). Security fixes come as their own group
   # and are merged as soon as they pass.
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: cron
-      cronjob: "0 3 */2 * *"
+      cronjob: "0 0 * * *"
+      timezone: Africa/Johannesburg
     open-pull-requests-limit: 10
     # A new version waits 3 days before it is offered, so a broken release is
     # usually fixed or withdrawn by then. Security fixes don't wait.

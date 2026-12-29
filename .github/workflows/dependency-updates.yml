@@ -1,6 +1,7 @@
 name: Dependency updates
 
-# Merges or closes Dependabot's pull requests: updates that are ready are merged,
+# Merges or closes Dependabot's pull requests: updates that are ready are merged
+# together once a night, security fixes as soon as they pass,
 # ones that failed or were replaced by a group are closed, and what needs a person
 # is listed in an issue. The rules are the same for every repository and kept in one place:
 # https://github.com/AdamG100/.github/blob/main/.github/workflows/dependency-updates.yml
@@ -9,9 +10,10 @@ on:
   workflow_run:
     workflows: [Checks, Docker image]
     types: [completed]
-  # Looks again at updates that are waiting, and lists what needs a person.
+  # Merges the day's updates in one go, and lists what needs a person.
+  # 03:05 in South Africa, three hours after Dependabot looks for updates.
   schedule:
-    - cron: "30 5 * * *"
+    - cron: "5 1 * * *"
   workflow_dispatch:
 
 jobs:
