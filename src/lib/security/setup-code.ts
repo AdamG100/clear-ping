@@ -8,7 +8,7 @@ import { sameSecret } from './secrets'
  * ClearPing first, and the account it makes is an admin. So it also asks for a
  * code that only the person running the server can read: CLEARPING_SETUP_CODE
  * if that is set, otherwise one made at start-up and written to the server's
- * log (`docker logs clear_ping`). Not asked while CLEARPING_AUTH=off is set,
+ * log (`docker logs clearping`). Not asked while CLEARPING_AUTH=off is set,
  * which already proves access to the server's settings.
  */
 

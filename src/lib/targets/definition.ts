@@ -57,7 +57,7 @@ export function validateTargetDefinition(raw: unknown): DefinitionValidation {
   const familyProblem = ipVersionProblem(probeType, ipVersion as IpVersion | undefined)
   if (familyProblem) return { ok: false, error: familyProblem }
 
-  const intervalSeconds = Number(interval || 300)
+  const intervalSeconds = Math.round(Number(interval || 300))
   if (!Number.isFinite(intervalSeconds) || intervalSeconds < 10 || intervalSeconds > 86400) {
     return { ok: false, error: 'Interval must be between 10 and 86400 seconds' }
   }

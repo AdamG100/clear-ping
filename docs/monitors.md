@@ -185,7 +185,8 @@ wait. See [Cron job URLs](security.md#cron-job-urls).
 Click a monitor on the Monitors page to open it.
 
 - **The time range** at the top right: 1 hour, 3, 6, 12 or 24 hours, 2 days,
-  7, 30 or 90 days. Drag across a chart to zoom in on part of it.
+  7, 30 or 90 days, and up to 5 years where [history is kept for
+  longer](database.md#how-long-readings-are-kept). Drag across a chart to zoom in on part of it.
 - **Measure now** takes a reading straight away, from the probe in view (or
   from every probe while they are being compared), without waiting for the
   interval. A cron job has no button, as it is heard and not measured, a

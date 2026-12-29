@@ -1,7 +1,7 @@
 import { lookupService } from 'dns/promises';
 import type { Target, Traceroute, TracerouteHop } from '@/types/probe';
 import { LOCAL_PROBE, type ProbeId } from '@/types/probe-agent';
-import { getDatabase } from '../db/database';
+import { getDatabase } from '../db/open';
 import { primaryProbeOf } from '../targets/probes';
 import { classifyHost, normalizeHost, probeRuns, type TraceFamilies } from '../probes/host';
 import { runTrace } from '../probe-agents/client';
@@ -58,92 +58,36 @@ function toTraceroute(row: TracerouteRow): Traceroute {
   };
 }
 
-export async function ensureTracerouteSchema(): Promise<void> {
-  const db = await getDatabase();
-
-  const run = (sql: string) =>
-    new Promise<void>((resolve, reject) => {
-      db.run(sql, err => (err ? reject(err) : resolve()));
-    });
-
-  await run(`CREATE TABLE IF NOT EXISTS traceroutes (
-      id TEXT PRIMARY KEY,
-      target_id TEXT NOT NULL,
-      timestamp INTEGER NOT NULL,
-      trigger_source TEXT NOT NULL,
-      address TEXT NOT NULL,
-      hops TEXT NOT NULL,
-      reached INTEGER NOT NULL,
-      error_message TEXT,
-      alert_id TEXT,
-      probe TEXT NOT NULL DEFAULT 'local',
-      FOREIGN KEY (target_id) REFERENCES targets(id) ON DELETE CASCADE
-    )`);
-
-  // A table an older image made lacks the columns added since, and an index
-  // on one of them cannot be built until it is there.
-  const columns = await new Promise<{ name: string }[]>((resolve, reject) => {
-    db.all('PRAGMA table_info(traceroutes)', (err, rows) => (err ? reject(err) : resolve((rows ?? []) as { name: string }[])));
-  });
-  // Created before a route remembered which alert took it, and which probe.
-  if (!columns.some(column => column.name === 'alert_id')) await run('ALTER TABLE traceroutes ADD COLUMN alert_id TEXT');
-  if (!columns.some(column => column.name === 'probe')) await run("ALTER TABLE traceroutes ADD COLUMN probe TEXT NOT NULL DEFAULT 'local'");
-
-  await run('CREATE INDEX IF NOT EXISTS idx_traceroutes_target_timestamp ON traceroutes(target_id, timestamp DESC)');
-  await run('CREATE INDEX IF NOT EXISTS idx_traceroutes_alert ON traceroutes(alert_id, timestamp DESC)');
-  await run('CREATE INDEX IF NOT EXISTS idx_traceroutes_target_probe ON traceroutes(target_id, probe, timestamp DESC)');
-}
-
-function runChanges(sql: string, params: unknown[]): Promise<number> {
-  return getDatabase().then(
-    db =>
-      new Promise((resolve, reject) => {
-        db.run(sql, params, function (err) {
-          if (err) reject(err);
-          else resolve(this.changes);
-        });
-      })
-  );
-}
-
 export async function storeTraceroute(trace: Traceroute): Promise<void> {
   const db = await getDatabase();
 
-  await new Promise<void>((resolve, reject) => {
-    db.run(
-      `INSERT INTO traceroutes (id, target_id, timestamp, trigger_source, address, hops, reached, error_message, alert_id, probe)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        trace.id,
-        trace.targetId,
-        trace.timestamp.getTime(),
-        trace.trigger,
-        trace.address,
-        JSON.stringify(trace.hops),
-        trace.reached ? 1 : 0,
-        trace.errorMessage ?? null,
-        trace.alertId ?? null,
-        trace.probe ?? LOCAL_PROBE,
-      ],
-      err => (err ? reject(err) : resolve())
-    );
-  });
+  await db.run(
+    `INSERT INTO traceroutes (id, target_id, timestamp, trigger_source, address, hops, reached, error_message, alert_id, probe)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      trace.id,
+      trace.targetId,
+      trace.timestamp.getTime(),
+      trace.trigger,
+      trace.address,
+      JSON.stringify(trace.hops),
+      trace.reached ? 1 : 0,
+      trace.errorMessage ?? null,
+      trace.alertId ?? null,
+      trace.probe ?? LOCAL_PROBE,
+    ]
+  );
 }
 
 /** A target's newest routes, from one probe when `probe` is given and from all of them otherwise. */
 export async function getTraceroutes(targetId: string, limit = 10, probe?: ProbeId): Promise<Traceroute[]> {
   const db = await getDatabase();
 
-  return new Promise((resolve, reject) => {
-    db.all(
-      `SELECT * FROM traceroutes WHERE target_id = ? ${probe ? 'AND probe = ?' : ''} ORDER BY timestamp DESC LIMIT ?`,
-      [targetId, ...(probe ? [probe] : []), Math.min(50, Math.max(1, Math.floor(limit)))],
-      (err, rows) => {
-        if (err) reject(err);
-        else resolve((rows as TracerouteRow[]).map(toTraceroute));
-      }
-    );
-  });
+  const rows = await db.all<TracerouteRow>(
+    `SELECT * FROM traceroutes WHERE target_id = ? ${probe ? 'AND probe = ?' : ''} ORDER BY timestamp DESC LIMIT ?`,
+    [targetId, ...(probe ? [probe] : []), Math.min(50, Math.max(1, Math.floor(limit)))]
+  );
+  return rows.map(toTraceroute);
 }
 
 /**
@@ -154,31 +98,22 @@ export async function getTraceroutes(targetId: string, limit = 10, probe?: Probe
 export async function lastAlertTraceAt(targetId: string, probe?: ProbeId): Promise<Date | null> {
   const db = await getDatabase();
 
-  return new Promise<Date | null>((resolve, reject) => {
-    db.get(
-      `SELECT MAX(timestamp) AS at FROM traceroutes WHERE target_id = ? AND trigger_source = 'alert' ${probe ? 'AND probe = ?' : ''}`,
-      probe ? [targetId, probe] : [targetId],
-      (err, row) => {
-        if (err) reject(err);
-        else {
-          const at = (row as { at: number | null } | undefined)?.at;
-          resolve(at ? new Date(at) : null);
-        }
-      }
-    );
-  });
+  const newest = await db.get<{ at: number | null }>(
+    `SELECT MAX(timestamp) AS at FROM traceroutes WHERE target_id = ? AND trigger_source = 'alert' ${probe ? 'AND probe = ?' : ''}`,
+    probe ? [targetId, probe] : [targetId]
+  );
+  return newest?.at ? new Date(newest.at) : null;
 }
 
 /** How many traces are kept for a target, including those too old to be listed. */
 export async function countTraceroutes(targetId: string, probe?: ProbeId): Promise<number> {
   const db = await getDatabase();
 
-  return new Promise<number>((resolve, reject) => {
-    db.get(`SELECT COUNT(*) AS total FROM traceroutes WHERE target_id = ? ${probe ? 'AND probe = ?' : ''}`, probe ? [targetId, probe] : [targetId], (err, row) => {
-      if (err) reject(err);
-      else resolve((row as { total: number } | undefined)?.total ?? 0);
-    });
-  });
+  const row = await db.get<{ total: number }>(
+    `SELECT COUNT(*) AS total FROM traceroutes WHERE target_id = ? ${probe ? 'AND probe = ?' : ''}`,
+    probe ? [targetId, probe] : [targetId]
+  );
+  return row?.total ?? 0;
 }
 
 /**
@@ -190,12 +125,7 @@ export async function countTraceroutes(targetId: string, probe?: ProbeId): Promi
 export async function deleteTraceroute(targetId: string, traceId: string): Promise<boolean> {
   const db = await getDatabase();
 
-  return new Promise<boolean>((resolve, reject) => {
-    db.run('DELETE FROM traceroutes WHERE target_id = ? AND id = ?', [targetId, traceId], function (err) {
-      if (err) reject(err);
-      else resolve(this.changes > 0);
-    });
-  });
+  return (await db.run('DELETE FROM traceroutes WHERE target_id = ? AND id = ?', [targetId, traceId])) > 0;
 }
 
 /**
@@ -205,13 +135,10 @@ export async function deleteTraceroute(targetId: string, traceId: string): Promi
 export async function deleteOlderTraceroutes(targetId: string): Promise<number> {
   const db = await getDatabase();
 
-  const all = await new Promise<Pick<TracerouteRow, 'id' | 'address' | 'probe'>[]>((resolve, reject) => {
-    db.all(
-      'SELECT id, address, probe FROM traceroutes WHERE target_id = ? ORDER BY timestamp DESC',
-      [targetId],
-      (err, rows) => (err ? reject(err) : resolve((rows ?? []) as Pick<TracerouteRow, 'id' | 'address' | 'probe'>[]))
-    );
-  });
+  const all = await db.all<Pick<TracerouteRow, 'id' | 'address' | 'probe'>>(
+    'SELECT id, address, probe FROM traceroutes WHERE target_id = ? ORDER BY timestamp DESC',
+    [targetId]
+  );
 
   // What is newest is judged within a probe: its route is not another's.
   const byProbe = new Map<string, typeof all>();
@@ -219,11 +146,7 @@ export async function deleteOlderTraceroutes(targetId: string): Promise<number> 
   const kept = new Set([...byProbe.values()].flatMap(traces => newestPerFamily(traces).map(trace => trace.id)));
   const old = all.filter(trace => !kept.has(trace.id));
 
-  for (const trace of old) {
-    await new Promise<void>((resolve, reject) => {
-      db.run('DELETE FROM traceroutes WHERE id = ?', [trace.id], err => (err ? reject(err) : resolve()));
-    });
-  }
+  if (old.length > 0) await db.run('DELETE FROM traceroutes WHERE id = ANY(?::text[])', [old.map(trace => trace.id)]);
   return old.length;
 }
 
@@ -234,23 +157,19 @@ export async function deleteOlderTraceroutes(targetId: string): Promise<number> 
  */
 export async function trimAlertTraces(alertId: string, keepCount: number, keepDays: number): Promise<number> {
   if (!alertId) return 0;
-  await ensureTracerouteSchema();
 
+  const db = await getDatabase();
   let removed = 0;
   if (Number.isInteger(keepDays) && keepDays > 0) {
     const cutoff = Date.now() - keepDays * 24 * 60 * 60 * 1000;
-    removed += await runChanges('DELETE FROM traceroutes WHERE alert_id = ? AND timestamp < ?', [alertId, cutoff]);
+    removed += await db.run('DELETE FROM traceroutes WHERE alert_id = ? AND timestamp < ?', [alertId, cutoff]);
   }
 
   if (Number.isInteger(keepCount) && keepCount > 0) {
-    const db = await getDatabase();
-    const rows = await new Promise<{ id: string; target_id: string; probe: string | null }[]>((resolve, reject) => {
-      db.all(
-        'SELECT id, target_id, probe FROM traceroutes WHERE alert_id = ? ORDER BY timestamp DESC, id DESC',
-        [alertId],
-        (err, result) => (err ? reject(err) : resolve((result ?? []) as { id: string; target_id: string; probe: string | null }[]))
-      );
-    });
+    const rows = await db.all<{ id: string; target_id: string; probe: string | null }>(
+      'SELECT id, target_id, probe FROM traceroutes WHERE alert_id = ? ORDER BY timestamp DESC, id DESC',
+      [alertId]
+    );
     // Counted for each probe of each target: a monitor measured from several
     // probes has a route from each, and one probe's must not push out another's.
     const seen = new Map<string, number>();
@@ -262,7 +181,7 @@ export async function trimAlertTraces(alertId: string, keepCount: number, keepDa
       if (count > keepCount) extra.push(row.id);
     }
     if (extra.length > 0) {
-      removed += await runChanges(`DELETE FROM traceroutes WHERE id IN (${extra.map(() => '?').join(', ')})`, extra);
+      removed += await db.run('DELETE FROM traceroutes WHERE id = ANY(?::text[])', [extra]);
     }
   }
 
@@ -272,21 +191,14 @@ export async function trimAlertTraces(alertId: string, keepCount: number, keepDa
 /** Delete every route an alert has taken. Returns how many were removed. */
 export async function purgeAlertTraces(alertId: string): Promise<number> {
   if (!alertId) return 0;
-  await ensureTracerouteSchema();
-  return runChanges('DELETE FROM traceroutes WHERE alert_id = ?', [alertId]);
+  return (await getDatabase()).run('DELETE FROM traceroutes WHERE alert_id = ?', [alertId]);
 }
 
 /** Delete traces past the retention window. Returns the number removed. */
 export async function cleanOldTraceroutes(daysToKeep: number): Promise<number> {
   const db = await getDatabase();
-  const cutoff = Date.now() - daysToKeep * 24 * 60 * 60 * 1000;
-
-  return new Promise<number>((resolve, reject) => {
-    db.run('DELETE FROM traceroutes WHERE timestamp < ?', [cutoff], function (err) {
-      if (err) reject(err);
-      else resolve(this.changes);
-    });
-  });
+  const cutoff = Math.floor(Date.now() - daysToKeep * 24 * 60 * 60 * 1000);
+  return db.run('DELETE FROM traceroutes WHERE timestamp < ?', [cutoff]);
 }
 
 /**
@@ -327,11 +239,7 @@ async function reverseName(address: string): Promise<string | null> {
 async function updateTracerouteHops(id: string, hops: TracerouteHop[]): Promise<void> {
   const db = await getDatabase();
 
-  await new Promise<void>((resolve, reject) => {
-    db.run('UPDATE traceroutes SET hops = ? WHERE id = ?', [JSON.stringify(hops), id], err =>
-      err ? reject(err) : resolve()
-    );
-  });
+  await db.run('UPDATE traceroutes SET hops = ? WHERE id = ?', [JSON.stringify(hops), id]);
 }
 
 /**
@@ -405,7 +313,6 @@ export function traceAndStore(
   if (running) return running;
 
   const trace = (async () => {
-    await ensureTracerouteSchema();
     const traces: Traceroute[] = [];
 
     // One after the other. Run together they would compete for the same

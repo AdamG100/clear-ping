@@ -8,8 +8,9 @@ import type { ProbeMeasurement } from '@/types/probe'
 const dbFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'clearping-mcp-')), 'test.db')
 process.env.CLEARPING_DB_PATH = dbFile
 
-const { initDatabase, closeDatabase, createTarget, getAllTargets, storeMeasurements } = await import('../db/database')
-const { ensureTracerouteSchema, storeTraceroute } = await import('../traceroute/store')
+const { initDatabase, closeDatabase } = await import('../db/open')
+const { createTarget, getAllTargets, storeMeasurements } = await import('../db/database')
+const { storeTraceroute } = await import('../traceroute/store')
 const { handleMessage } = await import('./protocol')
 const { clearPingMcp } = await import('./tools')
 
@@ -56,7 +57,6 @@ const data = async (name: string, args: Record<string, unknown> = {}): Promise<a
 
 beforeAll(async () => {
   await initDatabase()
-  await ensureTracerouteSchema()
 
   await createTarget({ id: 'router', name: 'Router', host: '192.168.1.1', probeType: 'ping', interval: 60, status: 'active', group: 'Home/Network' })
   await createTarget({ id: 'internet', name: 'Internet', host: '1.1.1.1', probeType: 'ping', interval: 60, status: 'active', group: 'Outside' })

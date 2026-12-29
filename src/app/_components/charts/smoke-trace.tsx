@@ -8,7 +8,6 @@ import {
 } from '@/lib/charts/packet-loss-colors'
 import type { DataPoint, TimeRange, TimeWindow } from '@/types/probe'
 import type { ProbeAgentOutage } from '@/types/probe-agent'
-import { formatInZone } from '@/lib/time-zone'
 import {
   BrushBox,
   BrushLabel,
@@ -21,6 +20,7 @@ import {
   useChartBrush,
   useChartWidth,
   useOutsidePress,
+  formatWindowEdge,
 } from './chart-brush'
 import { LossKey } from './loss-key'
 
@@ -604,12 +604,7 @@ export const SmokeTrace = memo(function SmokeTrace({
           style={readingsBox}
         >
           <p className="font-mono text-[11px] text-muted-foreground">
-            {formatInZone(active.point.timestamp, 'en-US', {
-              month: 'short',
-              day: 'numeric',
-              hour: '2-digit',
-              minute: '2-digit',
-            })}
+            {formatWindowEdge(active.point.timestamp.getTime())}
           </p>
 
           {active.point.sampleCount === 0 ? (

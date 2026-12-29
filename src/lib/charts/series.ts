@@ -22,7 +22,7 @@ export function comparisonPointsPer(targets: number): number {
 export const MIN_WINDOW_MS = 60_000
 
 /** The widest window served: the longest time range, and a zoom within it. */
-const MAX_WINDOW_HOURS = 90 * 24
+const MAX_WINDOW_HOURS = 5 * 365 * 24
 const MAX_WINDOW_MS = MAX_WINDOW_HOURS * 60 * 60 * 1000
 
 /**

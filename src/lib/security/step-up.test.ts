@@ -16,9 +16,9 @@ import { createOTP } from '@better-auth/utils/otp'
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clearping-step-up-'))
 process.env.CLEARPING_DB_PATH = path.join(dir, 'test.db')
 
-const { initDatabase, closeDatabase } = await import('../db/database')
+const { initDatabase, closeDatabase, getDatabase } = await import('../db/open')
 const store = await import('./store')
-const { authDatabase, closeAuth, getAuth } = await import('./auth')
+const { getAuth } = await import('./auth')
 const { setFactorPolicy } = await import('./settings-store')
 const { identify } = await import('./access')
 const login = await import('@/app/api/auth/login/route')
@@ -75,12 +75,13 @@ async function giveApp(username: string): Promise<string> {
 }
 
 async function givePasskey(username: string) {
-  const db = await authDatabase()
+  const db = await getDatabase()
   const user = await store.findUserByUsername(username)
-  db.prepare(
-    `INSERT INTO passkey (id, name, publicKey, userId, credentialID, counter, deviceType, backedUp, createdAt)
-     VALUES (?, 'test', 'key', ?, ?, 0, 'singleDevice', 0, ?)`
-  ).run(`pk-${username}`, user!.id, `cred-${username}`, Date.now())
+  await db.run(
+    `INSERT INTO passkey (id, name, "publicKey", "userId", "credentialID", counter, "deviceType", "backedUp", "createdAt")
+     VALUES (?, 'test', 'key', ?, ?, 0, 'singleDevice', false, now())`,
+    [`pk-${username}`, user!.id, `cred-${username}`]
+  )
 }
 
 /** Sign in with a passkey, Better Auth having accepted what it signed. */
@@ -119,7 +120,6 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-  closeAuth()
   await closeDatabase()
   fs.rmSync(dir, { recursive: true, force: true })
 })
@@ -142,12 +142,12 @@ describe('a password, for an account with a passkey', () => {
 
   it('leaves no session behind in the database', async () => {
     await setFactorPolicy({ require: 'passkey', appliesTo: 'everyone' })
-    const db = await authDatabase()
+    const db = await getDatabase()
     const user = await store.findUserByUsername('passkey-only')
-    const count = () => (db.prepare('SELECT COUNT(*) AS n FROM session WHERE userId = ?').get(user!.id) as { n: number }).n
-    const before = count()
+    const count = async () => (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM session WHERE "userId" = ?', [user!.id]))!.n
+    const before = await count()
     await new Browser().password('passkey-only')
-    expect(count()).toBe(before)
+    expect(await count()).toBe(before)
   })
 
   it('is enough with no requirement, and for an admin the requirement leaves out', async () => {

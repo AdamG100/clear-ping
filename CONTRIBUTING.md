@@ -42,8 +42,9 @@ npm run build
 npm run build:probe-agent  # the probe agent, as one bundled file
 ```
 
-The tests use temporary SQLite files and a local HTTP server; nothing touches
-the network or your real database. Every pull request runs the same checks, a
+The tests start a temporary PostgreSQL, so it has to be installed
+([Without Docker](docs/database.md#without-docker)), and a local HTTP server;
+nothing touches the network or your real database. Every pull request runs the same checks, a
 Docker build and a security review.
 
 ## How the code is laid out

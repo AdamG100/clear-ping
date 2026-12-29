@@ -21,6 +21,8 @@ import { announcePrivacyChanged, setHiddenHere, useHiddenHere } from '../privacy
 interface Overview {
   settings: PrivacySettings
   readingsKeptDays: number | null
+  /** Hourly summaries after that: null for good, absent when there are none. */
+  summariesKeptDays?: number | null
 }
 
 const HINT = 'text-xs leading-relaxed text-muted-foreground'
@@ -181,6 +183,8 @@ export function PrivacyTab({ canChange, onOpenRouting }: { canChange: boolean; o
           {data.readingsKeptDays === null
             ? 'Readings and saved routes are kept for good: CLEARPING_RETENTION_DAYS is 0 where ClearPing runs.'
             : `Readings and saved routes are kept for ${data.readingsKeptDays} days, set by CLEARPING_RETENTION_DAYS where ClearPing runs.`}
+          {data.summariesKeptDays !== undefined &&
+            ` After that a summary of each hour is kept ${data.summariesKeptDays === null ? 'for good' : `until it is ${data.summariesKeptDays} days old`}, set by CLEARPING_SUMMARY_DAYS.`}
         </p>
       </section>
 

@@ -16,15 +16,14 @@ const job = {
 const stored: { targetId: string; success: boolean; errorMessage?: string }[] = []
 let state: { lastPingAt: number | null; lastMissAt: number | null } = { lastPingAt: null, lastMissAt: null }
 
+vi.mock('./db/open', () => ({
+  getDatabase: vi.fn(async () => ({ all: async () => [], run: async () => 0 })),
+}))
 vi.mock('./db/database', () => ({
   getAllTargets: vi.fn(async () => [job]),
   storeMeasurements: vi.fn(async (rows: typeof stored) => { stored.push(...rows) }),
   cleanOldMeasurements: vi.fn(async () => 0),
   getNeverAnswered: vi.fn(async () => new Set()),
-  getDatabase: vi.fn(async () => ({
-    all: (_sql: string, _params: unknown[], callback: (err: null, rows: unknown[]) => void) => callback(null, []),
-    run: (_sql: string, _params: unknown[], callback: (err: null) => void) => callback(null),
-  })),
 }))
 vi.mock('./heartbeat/store', () => ({
   heartbeatStates: vi.fn(async () => new Map([['cron1', { targetId: 'cron1', token: 't', lastStartAt: null, ...state }]])),
@@ -43,7 +42,7 @@ vi.mock('./probe-agents/store', () => ({
 }))
 vi.mock('./alerts/outbox', () => ({ queueAlert: vi.fn(), flushAlerts: vi.fn(async () => undefined) }))
 vi.mock('./alerts/store', () => ({ evaluateAlerts: vi.fn(async () => []), dispatchAlert: vi.fn(), asksForTrace: vi.fn(() => false), shouldTraceOnAlert: vi.fn(() => false), getAlerts: vi.fn(async () => []) }))
-vi.mock('./traceroute/store', () => ({ ensureTracerouteSchema: vi.fn(), cleanOldTraceroutes: vi.fn(), traceAndStore: vi.fn(), lastAlertTraceAt: vi.fn(async () => null), trimAlertTraces: vi.fn() }))
+vi.mock('./traceroute/store', () => ({ cleanOldTraceroutes: vi.fn(), traceAndStore: vi.fn(), lastAlertTraceAt: vi.fn(async () => null), trimAlertTraces: vi.fn() }))
 
 const { getScheduler } = await import('./scheduler')
 

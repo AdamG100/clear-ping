@@ -6,10 +6,8 @@ import path from 'node:path'
 const dbFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'clearping-groups-')), 'test.db')
 process.env.CLEARPING_DB_PATH = dbFile
 
+const { initDatabase, closeDatabase, getDatabase } = await import('./open')
 const {
-  initDatabase,
-  closeDatabase,
-  getDatabase,
   createTarget,
   updateTarget,
   getAllTargets,
@@ -23,7 +21,7 @@ const {
   deleteGroup,
   deleteEmptyGroups,
 } = await import('./database')
-const { SCHEMA_VERSION, schemaVersion } = await import('./migrations')
+const { SCHEMA_VERSION, schemaVersion } = await import('./schema')
 const { createProbeAgent } = await import('../probe-agents/store')
 
 async function add(id: string, group?: string) {
@@ -242,13 +240,8 @@ describe('setGroupProbes', () => {
     await updateTarget('probe-c', { probeAgentId: probeAgent.id })
 
     const database = await getDatabase()
-    await new Promise<void>((resolve, reject) => {
-      database.run(
-        'UPDATE targets SET resolved_address = ? WHERE id = ?',
-        ['192.0.2.50', 'probe-a'],
-        err => (err ? reject(err) : resolve())
-      )
-    })
+    await database.run('UPDATE targets SET resolved_address = ? WHERE id = ?',
+        ['192.0.2.50', 'probe-a'])
 
     expect(await setGroupProbes('Probe', [probeAgent.id])).toBe(2)
 
@@ -259,14 +252,8 @@ describe('setGroupProbes', () => {
     expect(probes['probe-c']).toBe(probeAgent.id)
     expect(probes['probe-d']).toBeNull()
 
-    const cleared = await new Promise<{ resolved_address: string | null }>((resolve, reject) => {
-      database.get(
-        'SELECT resolved_address FROM targets WHERE id = ?',
-        ['probe-a'],
-        (err, row) => (err ? reject(err) : resolve(row as { resolved_address: string | null }))
-      )
-    })
-    expect(cleared.resolved_address).toBeNull()
+    const cleared = await database.get<{ resolved_address: string | null }>('SELECT resolved_address FROM targets WHERE id = ?', ['probe-a'])
+    expect(cleared!.resolved_address).toBeNull()
 
     expect(await setGroupProbes('Probe', [probeAgent.id])).toBe(0)
     expect(await setGroupProbes('Probe', ['local'])).toBe(2)
@@ -285,9 +272,7 @@ describe('a database from a newer version', () => {
     // What an older image finds after a rollback. It cannot undo the upgrade,
     // and refusing to start would turn the rollback into an outage.
     const database = await getDatabase()
-    await new Promise<void>((resolve, reject) => {
-      database.run(`PRAGMA user_version = ${SCHEMA_VERSION + 5}`, err => (err ? reject(err) : resolve()))
-    })
+    await database.run('UPDATE schema_version SET version = ?', [SCHEMA_VERSION + 5])
     await closeDatabase()
 
     await expect(initDatabase()).resolves.toBeDefined()

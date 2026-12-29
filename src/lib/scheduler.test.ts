@@ -11,15 +11,13 @@ const target: Target = {
   ipVersion: 'ipv4',
 } as Target
 
+vi.mock('./db/open', () => ({
+  getDatabase: vi.fn(async () => ({ all: async () => [{ id: target.id, last_probe_at: 0 }], run: async () => 0 })),
+}))
 vi.mock('./db/database', () => ({
   getAllTargets: vi.fn(async () => [target]),
   storeMeasurements: vi.fn(async () => {}),
   cleanOldMeasurements: vi.fn(async () => 0),
-  getDatabase: vi.fn(async () => ({
-    all: (_sql: string, _params: unknown[], callback: (err: null, rows: unknown[]) => void) =>
-      callback(null, [{ id: target.id, last_probe_at: 0 }]),
-    run: (_sql: string, _params: unknown[], callback: (err: null) => void) => callback(null),
-  })),
 }))
 
 let finishProbe: (results: ProbeResult[]) => void = () => {}
@@ -47,7 +45,7 @@ vi.mock('./probe-agents/store', () => ({
 }))
 vi.mock('./alerts/outbox', () => ({ queueAlert: vi.fn(), flushAlerts: vi.fn(async () => undefined) }))
 vi.mock('./alerts/store', () => ({ evaluateAlerts: vi.fn(async () => []), dispatchAlert: vi.fn(), asksForTrace: vi.fn(() => false), shouldTraceOnAlert: vi.fn(() => false), getAlerts: vi.fn(async () => []) }))
-vi.mock('./traceroute/store', () => ({ ensureTracerouteSchema: vi.fn(), cleanOldTraceroutes: vi.fn(), traceAndStore: vi.fn(), lastAlertTraceAt: vi.fn(async () => null), trimAlertTraces: vi.fn() }))
+vi.mock('./traceroute/store', () => ({ cleanOldTraceroutes: vi.fn(), traceAndStore: vi.fn(), lastAlertTraceAt: vi.fn(async () => null), trimAlertTraces: vi.fn() }))
 
 const { getScheduler, isDue, Lane, nextDueAt, phaseOf } = await import('./scheduler')
 

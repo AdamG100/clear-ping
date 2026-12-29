@@ -5,7 +5,7 @@ export type ProbeType = 'ping' | 'arp' | 'dns' | 'tcp' | 'game' | 'http' | 'hear
 
 export type ProbeStatus = 'active' | 'paused' | 'error';
 
-export type TimeRange = '1h' | '3h' | '6h' | '12h' | '24h' | '2d' | '7d' | '30d' | '90d';
+export type TimeRange = '1h' | '3h' | '6h' | '12h' | '24h' | '2d' | '7d' | '30d' | '90d' | '180d' | '1y' | '2y' | '5y';
 
 export type TargetType = 'ip' | 'domain' | 'arp' | 'dns' | 'tcp' | 'game' | 'http' | 'heartbeat' | 'ssl' | 'domainExpiry' | 'blacklist';
 
@@ -400,7 +400,6 @@ export interface GroupOrder {
 }
 
 export interface ProbeMeasurement {
-  id: string;
   targetId: string;
   timestamp: Date;
   latency: number | null; // mean RTT in milliseconds, null if nothing replied
@@ -630,8 +629,8 @@ export interface Traceroute {
  * how far back it reaches. How finely a range is drawn is not set here: the
  * server works that out from the length of the period (see `bucketWidthFor`).
  *
- * The longest is the 90 days that measurements are kept for unless
- * CLEARPING_RETENTION_DAYS says otherwise.
+ * Those past the 90 days that readings are kept for by default are only
+ * offered where history is kept for longer (`rangesFor`).
  */
 export const TIME_RANGE_CONFIG: Record<TimeRange, { label: string; hours: number }> = {
   '1h': { label: '1 Hour', hours: 1 },
@@ -643,6 +642,10 @@ export const TIME_RANGE_CONFIG: Record<TimeRange, { label: string; hours: number
   '7d': { label: '1 Week', hours: 168 },
   '30d': { label: '30 Days', hours: 720 },
   '90d': { label: '90 Days', hours: 2160 },
+  '180d': { label: '180 Days', hours: 4320 },
+  '1y': { label: '1 Year', hours: 8760 },
+  '2y': { label: '2 Years', hours: 17_520 },
+  '5y': { label: '5 Years', hours: 43_800 },
 };
 
 export type AlertMetric =

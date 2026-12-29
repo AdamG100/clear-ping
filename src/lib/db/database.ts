@@ -1,22 +1,15 @@
-import path from 'path';
-import fs from 'fs';
-import sqlite3 from 'sqlite3';
 import { Target, TargetProbe, ProbeMeasurement, TargetStatistics, GroupOrder, LatestMeasurement, FamilyReading, ProbeReading, BucketedMeasurement, SparklinePoint, IpVersion, ProbeType, ProbeConfig, AddressFamily, DnsResolverReading, ProbeDetails } from '@/types/probe';
-import { addressFamilyFor, FAMILY_LABEL, isDualStack } from '../probes/host';
-import { median, percentile } from '../probes/metrics';
-import { lossBandIndex, PACKET_LOSS_BANDS } from '../charts/packet-loss-colors';
+import { FAMILY_LABEL, isDualStack } from '../probes/host';
 import { groupWithAncestors, isWithinGroup, normalizeGroupPath, parentGroup, rebaseGroupPath } from '../targets/group-path';
-import { runMigrations } from './migrations';
-import { finishProbeUpgrade, reconcileTargetProbes, settleProbeIndexes } from './probe-tags';
-import { databaseFailed, databaseOpeningAgain, databaseReady, upgradeProgress, type UpgradeRecord } from './upgrade-progress';
+import type { Database } from './connection';
+import { getDatabase } from './open';
+import { retention } from './retention';
+import { joinBuckets, joinStatistics, reachesSummaries, spreads, summariseBefore, summaryBuckets, summaryStatistics, SUMMARY_MS, WITHIN_BANDS, type BucketRow, type StatisticsRow } from './summaries';
 import { LOCAL_PROBE, type ProbeId } from '@/types/probe-agent';
 import { agentIdOf, probeIdsOf, probeOf } from '../targets/probes';
 import { splitSecrets, type SplitConfig } from '../targets/secrets';
 import { newToken, tokenHash } from '../security/secrets';
 import { LOSS_READINGS_IN_A_ROW, sustainedLoss as sustainedLossOf, type LossReading } from '../targets/sustained-loss';
-
-// Use sqlite3.Database type
-type Database = sqlite3.Database;
 
 // Database row types
 interface TargetRow {
@@ -56,152 +49,6 @@ function toJson(value: object | undefined | null): string | null {
   return json === '{}' ? null : json;
 }
 
-function runSql(database: Database, sql: string, params: unknown[] = []): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    database.run(sql, params, function (err) {
-      if (err) reject(err);
-      else resolve();
-    });
-  });
-}
-
-function allSql<T>(database: Database, sql: string, params: unknown[] = []): Promise<T[]> {
-  return new Promise<T[]>((resolve, reject) => {
-    database.all(sql, params, (err, rows) => (err ? reject(err) : resolve((rows ?? []) as T[])));
-  });
-}
-
-/** The CREATE TABLE statement a table was made with, or null if it does not exist. */
-export async function tableDefinition(database: Database, table: string): Promise<string | null> {
-  return new Promise((resolve, reject) => {
-    database.get(
-      `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`,
-      [table],
-      (err, row) => {
-        if (err) reject(err);
-        else resolve((row as { sql: string } | undefined)?.sql ?? null);
-      }
-    );
-  });
-}
-
-/**
- * Replace a table's definition while keeping its rows.
- *
- * SQLite cannot alter a CHECK constraint, so loosening one means building the
- * table again under a temporary name, copying the rows across and swapping it
- * in. Foreign keys are switched off for the duration, which is what stops
- * dropping the old table from cascading into every row that references it: with
- * them on, rebuilding `targets` would delete the entire measurement history.
- * The switch cannot be flipped inside a transaction, so it brackets one.
- */
-export async function rebuildTable(
-  database: Database,
-  table: string,
-  createSql: (name: string) => string,
-  columns: string[]
-): Promise<void> {
-  const replacement = `${table}_rebuild`;
-  const list = columns.join(', ');
-
-  await runSql(database, 'PRAGMA foreign_keys = OFF');
-  try {
-    await runSql(database, 'BEGIN IMMEDIATE');
-    try {
-      // Left behind only if a previous attempt was killed part-way.
-      await runSql(database, `DROP TABLE IF EXISTS ${replacement}`);
-      await runSql(database, createSql(replacement));
-      await runSql(database, `INSERT INTO ${replacement} (${list}) SELECT ${list} FROM ${table}`);
-      await runSql(database, `DROP TABLE ${table}`);
-      await runSql(database, `ALTER TABLE ${replacement} RENAME TO ${table}`);
-      await runSql(database, 'COMMIT');
-    } catch (error) {
-      await runSql(database, 'ROLLBACK').catch(() => {});
-      throw error;
-    }
-  } finally {
-    await runSql(database, 'PRAGMA foreign_keys = ON');
-  }
-}
-
-/**
- * File measurements that have no recorded family under the family their
- * target is probed over.
- *
- * Every reading taken before the family was recorded is one of these. Left
- * unfiled, a target's whole history would drop off its chart the day it was
- * switched to both families, because each family's line is drawn from the
- * readings filed under it. An address is its own family and a pinned name
- * says its own; a name left to the resolver is filed under the family it
- * last resolved to, which is the one it will have been measured over unless
- * the resolver's preference changed part-way through its history.
- */
-async function backfillMeasurementFamilies(database: Database): Promise<void> {
-  // Once only: readings are stored with their family now, and with no index
-  // that holds `family` first, looking for the ones without it reads the
-  // whole table at every start.
-  const [done] = await allSql<{ value: string }>(database, 'SELECT value FROM settings WHERE key = ?', [FAMILIES_BACKFILLED]);
-  if (done) return;
-
-  const targets = await new Promise<Pick<TargetRow, 'id' | 'host' | 'ip_version' | 'resolved_address'>[]>(
-    (resolve, reject) => {
-      database.all(
-        `SELECT id, host, ip_version, resolved_address FROM targets
-         WHERE id IN (SELECT DISTINCT target_id FROM measurements WHERE family IS NULL)`,
-        [],
-        (err, rows) => (err ? reject(err) : resolve((rows ?? []) as TargetRow[]))
-      );
-    }
-  );
-
-  for (const target of targets) {
-    const pinned = target.ip_version === 'ipv4' || target.ip_version === 'ipv6' ? target.ip_version : 'auto';
-    const family =
-      addressFamilyFor(target.host, pinned) ??
-      (target.resolved_address ? addressFamilyFor(target.resolved_address) : null);
-    if (!family) continue;
-
-    await runSql(database, 'UPDATE measurements SET family = ? WHERE target_id = ? AND family IS NULL', [
-      family,
-      target.id,
-    ]);
-  }
-
-  await runSql(database, 'INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', [FAMILIES_BACKFILLED, 'true']);
-}
-
-/** Set once every reading that predates the family column has been filed under one. */
-const FAMILIES_BACKFILLED = 'upgrade.families-backfilled';
-
-const TARGET_COLUMNS = [
-  'id', 'name', 'host', 'probe_type', 'interval', 'status', 'group_name', 'created_at',
-  'updated_at', 'last_probe_at', 'sort_order', 'ip_version', 'resolved_address', 'probe_config',
-];
-
-/**
- * `probe_type` is deliberately unconstrained here. It used to carry
- * CHECK(probe_type IN ('ping', 'dns')), which made adding a probe a table
- * rebuild; the set of valid probes is enforced where targets are created and
- * edited instead.
- */
-const targetsTableSql = (name: string) => `
-  CREATE TABLE ${name} (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    host TEXT NOT NULL,
-    probe_type TEXT NOT NULL,
-    interval INTEGER NOT NULL,
-    status TEXT NOT NULL CHECK(status IN ('active', 'paused', 'error')),
-    group_name TEXT,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL,
-    last_probe_at INTEGER DEFAULT 0,
-    sort_order INTEGER DEFAULT 0,
-    ip_version TEXT NOT NULL DEFAULT 'auto',
-    resolved_address TEXT,
-    probe_config TEXT
-  )`;
-
 interface TargetProbeRow {
   target_id: string;
   probe: string;
@@ -233,9 +80,7 @@ function probesFromRows(rows: TargetProbeRow[]): Map<string, TargetProbe[]> {
 
 /** Every probe of the given monitors (or of all), active and former. */
 async function loadProbes(database: Database, targetId?: string): Promise<Map<string, TargetProbe[]>> {
-  const rows = await allSql<TargetProbeRow>(
-    database,
-    `SELECT target_id, probe, position, resolved, removed_at FROM target_probes ${targetId ? 'WHERE target_id = ?' : ''}`,
+  const rows = await database.all<TargetProbeRow>(`SELECT target_id, probe, position, resolved, removed_at FROM target_probes ${targetId ? 'WHERE target_id = ?' : ''}`,
     targetId ? [targetId] : []
   );
   return probesFromRows(rows);
@@ -303,483 +148,15 @@ function readingFilter(scope: ReadingScope = {}): { clause: string; params: (num
   if (scope.probe) {
     clauses.push('AND probe = ?');
     params.push(scope.probe);
+  } else {
+    // Every probe there are readings from, so that they are found by the same index: it has the probe before the time.
+    clauses.push('AND (target_id, probe) IN (SELECT tp.target_id, tp.probe FROM target_probes tp)');
   }
   if (scope.family) {
     clauses.push('AND family = ?');
     params.push(scope.family);
   }
   return { clause: clauses.join(' '), params };
-}
-
-interface StatisticsRow {
-  total: number;
-  avg_latency: number | null;
-  min_latency: number | null;
-  max_latency: number | null;
-  avg_jitter: number | null;
-  min_jitter: number | null;
-  max_jitter: number | null;
-  avg_loss: number | null;
-  min_loss: number | null;
-  max_loss: number | null;
-  failures: number;
-  last_probe: number | null;
-}
-
-/**
- * The one connection, and its opening, for the whole process. Held on
- * globalThis because Next.js bundles route handlers into separate module
- * graphs: a module-local handle meant each of them opened the file again and
- * ran every startup step on its own connection, in parallel with the rest.
- */
-const CONNECTION_KEY = Symbol.for('clearping.database');
-type ConnectionStore = { db: Database | null; opening: Promise<Database> | null; ready?: boolean };
-const connection: ConnectionStore = ((globalThis as typeof globalThis & { [CONNECTION_KEY]?: ConnectionStore })[CONNECTION_KEY] ??= {
-  db: null,
-  opening: null,
-});
-
-/** The last few upgrades, for Settings, Maintenance: when, from which version to which, and what was done. */
-const UPGRADE_HISTORY_KEY = 'upgrade.history';
-const UPGRADE_HISTORY_KEPT = 20;
-
-async function recordUpgrade(database: Database): Promise<void> {
-  const progress = upgradeProgress();
-  if (progress.steps.length === 0) return;
-  const [row] = await allSql<{ value: string }>(database, 'SELECT value FROM settings WHERE key = ?', [UPGRADE_HISTORY_KEY]);
-  let history: UpgradeRecord[] = [];
-  try {
-    history = row ? (JSON.parse(row.value) as UpgradeRecord[]) : [];
-  } catch {
-    history = [];
-  }
-  history.unshift({
-    at: Date.now(),
-    from: progress.from,
-    to: progress.to,
-    tookMs: Date.now() - progress.startedAt,
-    steps: progress.steps.map(step => ({ label: step.label, ...(step.detail ? { detail: step.detail } : {}) })),
-  });
-  await runSql(database, 'INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', [UPGRADE_HISTORY_KEY, JSON.stringify(history.slice(0, UPGRADE_HISTORY_KEPT))]);
-}
-
-/** The upgrades this database has had, newest first. */
-export async function getUpgradeHistory(): Promise<UpgradeRecord[]> {
-  const database = await getDatabase();
-  const [row] = await allSql<{ value: string }>(database, 'SELECT value FROM settings WHERE key = ?', [UPGRADE_HISTORY_KEY]);
-  try {
-    return row ? (JSON.parse(row.value) as UpgradeRecord[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-/**
- * Where the database file is. Configurable so the standalone prober (which may
- * run from a different working directory) and the tests can point at their own
- * file; sign-in (security/auth.ts) opens the same file.
- */
-export function databasePath(): string {
-  return process.env.CLEARPING_DB_PATH
-    ? path.resolve(process.env.CLEARPING_DB_PATH)
-    // The comment keeps the bundler from reading this as a file the build
-    // depends on. Without it a standalone build copies ./data/clearping.db,
-    // the live database, into its output.
-    : path.join(/* turbopackIgnore: true */ process.cwd(), 'data', 'clearping.db');
-}
-
-/**
- * A bind mount Docker created as root, while the image runs as uid 1000, is
- * the usual reason a new install cannot open its database. The process cannot
- * change that ownership itself, so the log gives the command that does.
- */
-function databasePermissionMessage(dbPath: string): string {
-  const uid = process.getuid?.();
-  const who = uid === undefined ? '' : ` It runs as uid ${uid}.`;
-  const fix = uid === undefined
-    ? ''
-    : ` For a Docker bind mount, on the host in the directory with the Compose file:\n\n  sudo chown -R ${uid}:${uid} ./data\n\nor use a named volume, as the docker run examples do.`;
-  return `Cannot open the database at ${dbPath}: permission denied.${who}${fix}`;
-}
-
-/**
- * The database or a file beside it that this process may read but not write,
- * and who owns it: a database restored or copied in by root, say, while the
- * image runs as uid 1000. SQLite opens such a file and only refuses at the
- * first write, which for an upgrade is part-way into it.
- */
-function unwritableFile(dbPath: string): { file: string; owner?: number; mode?: number; readOnlyMount: boolean } | null {
-  for (const file of [path.dirname(dbPath), dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) {
-    if (!fs.existsSync(file)) continue;
-    try {
-      fs.accessSync(file, fs.constants.W_OK);
-    } catch (error) {
-      let owner: number | undefined;
-      let mode: number | undefined;
-      try {
-        const stat = fs.statSync(file);
-        owner = stat.uid;
-        mode = stat.mode & 0o777;
-      } catch {}
-      return { file, owner, mode, readOnlyMount: (error as { code?: string }).code === 'EROFS' };
-    }
-  }
-  return null;
-}
-
-/** Why the database cannot be written, and the command that fixes it. */
-function databaseReadOnlyMessage(dbPath: string, found = unwritableFile(dbPath)): string {
-  const uid = process.getuid?.();
-  const then = '\n\nthen choose Try again, or restart ClearPing.';
-  const onHost = (command: string) => ` On the host, in the directory with the Compose file:\n\n  ${command}${then}`;
-  const mode = found?.mode !== undefined ? ` (mode ${found.mode.toString(8).padStart(3, '0')})` : '';
-
-  // Each cause has its own fix: a chown cannot help a file its owner may not write.
-  let why: string;
-  let fix = '';
-  if (!found || found.readOnlyMount) {
-    why = 'the file system it is on is mounted read-only';
-    fix = ' Check the volume is not mounted with :ro, and that the host can write to the folder (touch ./data/test).' + then.replace('\n\nthen', ' Then');
-  } else if (uid !== undefined && found.owner !== undefined && found.owner !== uid) {
-    why = `${found.file} belongs to uid ${found.owner} and ClearPing runs as uid ${uid}`;
-    fix = onHost(`sudo chown -R ${uid}:${uid} ./data`);
-  } else {
-    why = `${found.file}${mode} has no permission to write, even for its owner`;
-    fix = onHost('sudo chmod -R u+rwX ./data');
-  }
-  return `The database at ${dbPath} can be read but not changed: ${why}. Nothing was changed.${fix}`;
-}
-
-function isReadOnlyError(error: unknown): boolean {
-  return (error as { code?: string }).code === 'SQLITE_READONLY';
-}
-
-function isDatabasePermissionError(error: unknown): boolean {
-  const code = (error as { code?: string }).code;
-  return code === 'EACCES' || code === 'EPERM' || code === 'SQLITE_CANTOPEN';
-}
-
-/**
- * Open `dbPath` and report failure through the callback. Without one, sqlite3
- * emits the error on the database object and it becomes an uncaught exception
- * before anything can explain it.
- */
-function openSqlite(dbPath: string): Promise<Database> {
-  const sqlite = sqlite3.verbose();
-  return new Promise((resolve, reject) => {
-    try {
-      const handle = new sqlite.Database(dbPath, err => {
-        if (!err) {
-          resolve(handle);
-          return;
-        }
-        // close() never calls back on a handle that failed to open.
-        handle.close(() => {});
-        reject(err);
-      });
-    } catch (error) {
-      reject(error as Error);
-    }
-  });
-}
-
-/**
- * Initialize the SQLite database and create tables
- */
-export async function initDatabase(): Promise<Database> {
-  // Open but still being brought up to date is not ready: wait for that.
-  if (connection.db && connection.ready) return connection.db;
-  
-  // Return existing promise if initialization is in progress
-  if (connection.opening) return connection.opening;
-
-  const opening = (async () => {
-    databaseOpeningAgain();
-    const dbPath = databasePath();
-
-    const dataDir = path.dirname(dbPath);
-    try {
-      if (!fs.existsSync(dataDir)) {
-        fs.mkdirSync(dataDir, { recursive: true });
-      }
-      connection.db = await openSqlite(dbPath);
-    } catch (error) {
-      connection.db = null;
-      if (!isDatabasePermissionError(error)) throw error;
-      const message = databasePermissionMessage(dbPath);
-      console.error(`Database: ${message}`);
-      throw new Error(message, { cause: error });
-    }
-
-    // Said before anything is tried, rather than as SQLITE_READONLY from
-    // whichever change happens to write first.
-    const unwritable = unwritableFile(dbPath);
-    if (unwritable) {
-      const message = databaseReadOnlyMessage(dbPath, unwritable);
-      console.error(`Database: ${message}`);
-      throw new Error(message);
-    }
-
-    // Foreign keys are off by default in SQLite, which silently disables the
-    // ON DELETE CASCADE below — deleting a target would leave its measurements
-    // behind forever.
-    //
-    // WAL lets the UI read while the prober writes instead of the two blocking
-    // each other, and NORMAL synchronous avoids an fsync per probe. The worst
-    // case for that trade is losing the last few measurements on an OS crash,
-    // which for sampled monitoring data is an acceptable loss.
-    for (const pragma of [
-      'PRAGMA foreign_keys = ON',
-      'PRAGMA journal_mode = WAL',
-      'PRAGMA synchronous = NORMAL',
-      'PRAGMA busy_timeout = 5000',
-    ]) {
-      await new Promise<void>((resolve, reject) => {
-        connection.db!.run(pragma, function (err) {
-          if (err) reject(err);
-          else resolve();
-        });
-      });
-    }
-
-    // Create targets table
-    await new Promise<void>((resolve, reject) => {
-      connection.db!.run(targetsTableSql('targets').replace('CREATE TABLE', 'CREATE TABLE IF NOT EXISTS'), function(err) {
-        if (err) {
-          console.error('Database: Error creating targets table:', err);
-          reject(err);
-        } else {
-          console.log('Database: Ensured targets table exists');
-          resolve();
-        }
-      });
-    });
-
-    // Create measurements table
-    await new Promise<void>((resolve, reject) => {
-      connection.db!.run(`
-        CREATE TABLE IF NOT EXISTS measurements (
-          id TEXT PRIMARY KEY,
-          target_id TEXT NOT NULL,
-          timestamp INTEGER NOT NULL,
-          latency REAL,
-          latency_min REAL,
-          latency_max REAL,
-          latency_p10 REAL,
-          latency_p25 REAL,
-          latency_p50 REAL,
-          latency_p75 REAL,
-          latency_p90 REAL,
-          packet_loss REAL DEFAULT 0,
-          jitter REAL,
-          success INTEGER NOT NULL,
-          error_message TEXT,
-          FOREIGN KEY (target_id) REFERENCES targets(id) ON DELETE CASCADE
-        )
-      `, function(err) {
-        if (err) {
-          console.error('Database: Error creating measurements table:', err);
-          reject(err);
-        } else {
-          console.log('Database: Ensured measurements table exists');
-          resolve();
-        }
-      });
-    });
-
-    // Columns added after the original schema. Existing databases are migrated
-    // in place; rows written before a column existed keep NULL, and every read
-    // path falls back rather than assuming the value is there.
-    for (const column of [
-      // What the probe learned beyond its timings, as JSON; see ProbeDetails.
-      'details TEXT',
-      // 4 or 6: the address family the probe ran over. A target probed over
-      // both writes one row of each per round. NULL where it is not known,
-      // which includes every row written before the column existed.
-      'family INTEGER',
-      'jitter REAL',
-      'latency_min REAL',
-      'latency_max REAL',
-      'latency_p10 REAL',
-      'latency_p25 REAL',
-      'latency_p50 REAL',
-      'latency_p75 REAL',
-      'latency_p90 REAL',
-    ]) {
-      await new Promise<void>((resolve, reject) => {
-        connection.db!.run(`ALTER TABLE measurements ADD COLUMN ${column}`, function (err) {
-          if (err && !err.message.includes('duplicate column name')) {
-            console.error(`Database: Error adding column ${column}:`, err);
-            reject(err);
-          } else {
-            resolve();
-          }
-        });
-      });
-    }
-
-    // Create indexes
-    await new Promise<void>((resolve, reject) => {
-      connection.db!.run(`CREATE INDEX IF NOT EXISTS idx_measurements_target_timestamp 
-              ON measurements(target_id, timestamp DESC)`, function(err) {
-        if (err) reject(err);
-        else resolve();
-      });
-    });
-
-    // What finds the newest reading of each probe, and each family of it,
-    // without reading the history behind it is made once readings are tagged
-    // with their probe (see probe-tags.ts), in place of the index on family alone.
-
-    await new Promise<void>((resolve, reject) => {
-      connection.db!.run(`CREATE INDEX IF NOT EXISTS idx_measurements_timestamp
-              ON measurements(timestamp DESC)`, function(err) {
-        if (err) reject(err);
-        else resolve();
-      });
-    });
-
-    // Add sort_order column to targets if missing
-    await new Promise<void>((resolve, reject) => {
-      connection.db!.run(`ALTER TABLE targets ADD COLUMN sort_order INTEGER DEFAULT 0`, function(err) {
-        if (err && !err.message.includes('duplicate column name')) {
-          console.error('Database: Error adding sort_order column:', err);
-          reject(err);
-        } else {
-          resolve();
-        }
-      });
-    });
-
-    // Address-family choice for domain targets, and the address the last probe
-    // of one resolved to. Targets that predate the columns read as 'auto',
-    // which is how they were already being probed.
-    for (const column of [
-      `ip_version TEXT NOT NULL DEFAULT 'auto'`,
-      'resolved_address TEXT',
-      // Per-probe settings as JSON; see ProbeConfig.
-      'probe_config TEXT',
-    ]) {
-      await new Promise<void>((resolve, reject) => {
-        connection.db!.run(`ALTER TABLE targets ADD COLUMN ${column}`, function (err) {
-          if (err && !err.message.includes('duplicate column name')) {
-            console.error(`Database: Error adding column ${column}:`, err);
-            reject(err);
-          } else {
-            resolve();
-          }
-        });
-      });
-    }
-
-    // Databases created before TCP and HTTP probes existed only accept 'ping'
-    // and 'dns' in probe_type. Every column the rebuild copies exists by now,
-    // because the ALTERs above have already run.
-    const targetsSql = await tableDefinition(connection.db, 'targets');
-    if (targetsSql && /CHECK\s*\(\s*probe_type/i.test(targetsSql)) {
-      // A rebuild is transactional, but it is also the one migration here that
-      // rewrites existing rows rather than adding to them, so take a snapshot
-      // first. VACUUM INTO copies a consistent image, write-ahead log included.
-      const backupPath = `${dbPath}.before-probe-types-${Date.now()}.bak`;
-      try {
-        await runSql(connection.db, 'VACUUM INTO ?', [backupPath]);
-        console.log(`Database: Backed up to ${backupPath} before migrating the targets table`);
-      } catch (error) {
-        console.warn('Database: Could not back up before migrating; continuing:', error);
-      }
-
-      await rebuildTable(connection.db, 'targets', targetsTableSql, TARGET_COLUMNS);
-      console.log('Database: Migrated targets table to accept new probe types');
-    }
-
-    // Create group_orders table
-    await new Promise<void>((resolve, reject) => {
-      connection.db!.run(`
-        CREATE TABLE IF NOT EXISTS group_orders (
-          group_name TEXT PRIMARY KEY,
-          sort_order INTEGER NOT NULL DEFAULT 0
-        )
-      `, function(err) {
-        if (err) {
-          console.error('Database: Error creating group_orders table:', err);
-          reject(err);
-        } else {
-          resolve();
-        }
-      });
-    });
-
-    // Everything above brings a database of any age up to the shape the
-    // numbered migrations start from. Changes made since are in that list.
-    await runMigrations(connection.db);
-
-    // After the migrations, which make the settings these keep their place in.
-    await backfillMeasurementFamilies(connection.db);
-    await reconcileTargetProbes(connection.db);
-    await finishProbeUpgrade(connection.db);
-    await settleProbeIndexes(connection.db);
-    await recordUpgrade(connection.db).catch(error => console.warn('Database: could not keep a record of the upgrade:', error));
-
-    console.log('Database: Tables and indexes created successfully');
-
-    connection.ready = true;
-    databaseReady();
-    return connection.db!;
-  })().catch(error => {
-    // Read-only though every file looked writable: a read-only mount.
-    if (!isReadOnlyError(error)) throw error;
-    const message = databaseReadOnlyMessage(databasePath());
-    console.error(`Database: ${message}`);
-    throw new Error(message, { cause: error });
-  });
-
-  connection.opening = opening;
-  // A failed open must not stick, or the next attempt in this process repeats
-  // it after the folder has been fixed.
-  void opening.catch(error => {
-    console.error('Database: could not be opened:', error);
-    databaseFailed(error instanceof Error ? error.message : String(error));
-    if (connection.opening === opening && !connection.ready) {
-      connection.opening = null;
-      // Opened but not brought up to date: let it go, and open afresh next time.
-      connection.db?.close(() => {});
-      connection.db = null;
-    }
-  });
-
-  return opening;
-}
-
-/**
- * Close the database handle.
- *
- * Needed for clean shutdown of the standalone prober, and on Windows the file
- * stays locked until the handle is released, so tests cannot remove their
- * temporary database without it.
- */
-export async function closeDatabase(): Promise<void> {
-  const handle = connection.db;
-  connection.db = null;
-  connection.opening = null;
-  connection.ready = false;
-  if (!handle) return;
-
-  await new Promise<void>((resolve, reject) => {
-    handle.close(err => {
-      if (err) reject(err);
-      else resolve();
-    });
-  });
-}
-
-/**
- * Get database instance
- */
-export async function getDatabase(): Promise<Database> {
-  if (!connection.db || !connection.ready) {
-    return await initDatabase();
-  }
-  return connection.db;
 }
 
 /**
@@ -800,18 +177,14 @@ export async function createTarget(target: Omit<Target, 'createdAt' | 'updatedAt
 
   // What is secret in the settings is kept apart, and never comes back out.
   const secrets = splitSecrets(target.probeConfig);
-  await runSql(
-    database,
-    `INSERT INTO targets (id, name, host, probe_type, interval, status, group_name, sort_order, ip_version, probe_config, probe_agent_id, created_at, updated_at)
+  await database.run(`INSERT INTO targets (id, name, host, probe_type, interval, status, group_name, sort_order, ip_version, probe_config, probe_agent_id, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [target.id, target.name, target.host, target.probeType, target.interval, target.status, group, target.sortOrder ?? 0, target.ipVersion ?? 'auto', toJson(target.probeConfig === undefined ? undefined : secrets.config), primaryAgent, now, now]
   );
   await keepSecrets(database, target.id, secrets);
   if (target.probeType === 'heartbeat') await ensureHeartbeatRow(database, target.id);
   for (const [position, probe] of probeIds.entries()) {
-    await runSql(
-      database,
-      'INSERT INTO target_probes (target_id, probe, position, added_at) VALUES (?, ?, ?, ?)',
+    await database.run('INSERT INTO target_probes (target_id, probe, position, added_at) VALUES (?, ?, ?, ?)',
       [target.id, probe, position, now]
     );
   }
@@ -837,39 +210,28 @@ export async function createTarget(target: Omit<Target, 'createdAt' | 'updatedAt
  */
 export async function setTargetProbes(targetId: string, probes: ProbeId[]): Promise<boolean> {
   const database = await getDatabase();
-  const [row] = await allSql<Pick<TargetRow, 'probe_agent_id'>>(database, 'SELECT probe_agent_id FROM targets WHERE id = ?', [targetId]);
+  const [row] = await database.all<Pick<TargetRow, 'probe_agent_id'>>('SELECT probe_agent_id FROM targets WHERE id = ?', [targetId]);
   if (!row || probes.length === 0) return false;
 
   const now = Date.now();
   const primaryChanged = probeOf(row.probe_agent_id) !== probes[0];
-  await runSql(database, 'BEGIN IMMEDIATE');
-  try {
+  await database.transaction(async tx => {
     for (const [position, probe] of probes.entries()) {
-      await runSql(
-        database,
-        `INSERT INTO target_probes (target_id, probe, position, added_at) VALUES (?, ?, ?, ?)
+      await tx.run(`INSERT INTO target_probes (target_id, probe, position, added_at) VALUES (?, ?, ?, ?)
          ON CONFLICT(target_id, probe) DO UPDATE SET position = excluded.position, removed_at = NULL`,
         [targetId, probe, position, now]
       );
     }
     const kept = probes.map(() => '?').join(', ');
-    await runSql(
-      database,
-      `UPDATE target_probes SET removed_at = ?, position = position + 1000
+    await tx.run(`UPDATE target_probes SET removed_at = ?, position = position + 1000
        WHERE target_id = ? AND removed_at IS NULL AND probe NOT IN (${kept})`,
       [now, targetId, ...probes]
     );
-    await runSql(database, `DELETE FROM alert_probe_states WHERE target_id = ? AND probe NOT IN (${kept})`, [targetId, ...probes]);
-    await runSql(
-      database,
-      `UPDATE targets SET probe_agent_id = ?, updated_at = ?${primaryChanged ? ', resolved_address = NULL' : ''} WHERE id = ?`,
+    await tx.run(`DELETE FROM alert_probe_states WHERE target_id = ? AND probe NOT IN (${kept})`, [targetId, ...probes]);
+    await tx.run(`UPDATE targets SET probe_agent_id = ?, updated_at = ?${primaryChanged ? ', resolved_address = NULL' : ''} WHERE id = ?`,
       [agentIdOf(probes[0]), now, targetId]
     );
-    await runSql(database, 'COMMIT');
-  } catch (error) {
-    await runSql(database, 'ROLLBACK').catch(() => {});
-    throw error;
-  }
+  });
   return true;
 }
 
@@ -880,7 +242,7 @@ export async function getAllTargets(): Promise<Target[]> {
   const database = await getDatabase();
 
   const [rows, probes] = await Promise.all([
-    allSql<TargetRow>(database, 'SELECT * FROM targets ORDER BY sort_order ASC, name ASC'),
+    database.all<TargetRow>('SELECT * FROM targets ORDER BY sort_order ASC, name ASC'),
     loadProbes(database),
   ]);
   return rows.map(row => targetFromRow(row, probes.get(row.id)));
@@ -892,7 +254,7 @@ export async function getAllTargets(): Promise<Target[]> {
 export async function getTargetById(id: string): Promise<Target | null> {
   const database = await getDatabase();
 
-  const [row] = await allSql<TargetRow>(database, 'SELECT * FROM targets WHERE id = ?', [id]);
+  const [row] = await database.all<TargetRow>('SELECT * FROM targets WHERE id = ?', [id]);
   if (!row) return null;
   return targetFromRow(row, (await loadProbes(database, id)).get(id));
 }
@@ -969,7 +331,7 @@ export async function updateTarget(id: string, updates: Partial<Target>): Promis
   // could otherwise collect them on a server of their own.
   let movesAway = false;
   if (updates.host !== undefined || updates.probeType !== undefined || updates.probeConfig !== undefined) {
-    const [before] = await allSql<{ host: string; probe_type: string; probe_config: string | null }>(database, 'SELECT host, probe_type, probe_config FROM targets WHERE id = ?', [id]);
+    const [before] = await database.all<{ host: string; probe_type: string; probe_config: string | null }>('SELECT host, probe_type, probe_config FROM targets WHERE id = ?', [id]);
     if (before) {
       const was = (before.probe_config ? JSON.parse(before.probe_config) : {}) as ProbeConfig;
       const next = updates.probeConfig;
@@ -988,14 +350,8 @@ export async function updateTarget(id: string, updates: Partial<Target>): Promis
     values.push(now);
     values.push(id);
 
-    // `this.changes` is 0 when no row matched, which is how callers tell a
-    // successful update from an update against a target that doesn't exist.
-    changed = await new Promise<boolean>((resolve, reject) => {
-      database.run(`UPDATE targets SET ${fields.join(', ')} WHERE id = ?`, values, function(err) {
-        if (err) reject(err);
-        else resolve(this.changes > 0);
-      });
-    });
+    // Nothing touched is how callers tell an update from one of a target that does not exist.
+    changed = (await database.run(`UPDATE targets SET ${fields.join(', ')} WHERE id = ?`, values)) > 0;
   }
   if (changed && movesAway) await forgetSecretsNotGiven(database, id, secrets?.values ?? new Map());
   if (secrets && changed) await keepSecrets(database, id, secrets);
@@ -1007,7 +363,7 @@ export async function updateTarget(id: string, updates: Partial<Target>): Promis
 /** A cron job monitor's token, made once. (Read and changed in heartbeat/store.ts.) */
 async function ensureHeartbeatRow(database: Database, targetId: string): Promise<void> {
   const token = newToken('hb_');
-  await runSql(database, 'INSERT OR IGNORE INTO heartbeats (target_id, token, token_hash, created_at) VALUES (?, ?, ?, ?)', [targetId, token, tokenHash(token), Date.now()]);
+  await database.run('INSERT INTO heartbeats (target_id, token, token_hash, created_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING', [targetId, token, tokenHash(token), Date.now()]);
 }
 
 /**
@@ -1017,17 +373,13 @@ async function ensureHeartbeatRow(database: Database, targetId: string): Promise
  */
 async function keepSecrets(database: Database, targetId: string, secrets: SplitConfig): Promise<void> {
   for (const [name, value] of secrets.values) {
-    await runSql(
-      database,
-      `INSERT INTO target_secrets (target_id, kind, name, value) VALUES (?, 'header', ?, ?)
+    await database.run(`INSERT INTO target_secrets (target_id, kind, name, value) VALUES (?, 'header', ?, ?)
        ON CONFLICT(target_id, kind, name) DO UPDATE SET value = excluded.value`,
       [targetId, name, value]
     );
   }
   const kept = secrets.names.map(() => '?').join(', ');
-  await runSql(
-    database,
-    `DELETE FROM target_secrets WHERE target_id = ? AND kind = 'header'${secrets.names.length > 0 ? ` AND name NOT IN (${kept})` : ''}`,
+  await database.run(`DELETE FROM target_secrets WHERE target_id = ? AND kind = 'header'${secrets.names.length > 0 ? ` AND name NOT IN (${kept})` : ''}`,
     [targetId, ...secrets.names]
   );
 }
@@ -1036,9 +388,7 @@ async function keepSecrets(database: Database, targetId: string, secrets: SplitC
 async function forgetSecretsNotGiven(database: Database, targetId: string, given: ReadonlyMap<string, string>): Promise<void> {
   const names = [...given.keys()];
   const kept = names.map(() => '?').join(', ');
-  await runSql(
-    database,
-    `DELETE FROM target_secrets WHERE target_id = ? AND kind = 'header'${names.length > 0 ? ` AND name NOT IN (${kept})` : ''}`,
+  await database.run(`DELETE FROM target_secrets WHERE target_id = ? AND kind = 'header'${names.length > 0 ? ` AND name NOT IN (${kept})` : ''}`,
     [targetId, ...names]
   );
 }
@@ -1046,69 +396,25 @@ async function forgetSecretsNotGiven(database: Database, targetId: string, given
 /** A monitor's header values by name, in lower case: what is put back into its settings when a reading is taken. */
 export async function getHeaderSecrets(targetId: string): Promise<Map<string, string>> {
   const database = await getDatabase();
-  const rows = await allSql<{ name: string; value: string }>(database, `SELECT name, value FROM target_secrets WHERE target_id = ? AND kind = 'header'`, [targetId]);
+  const rows = await database.all<{ name: string; value: string }>(`SELECT name, value FROM target_secrets WHERE target_id = ? AND kind = 'header'`, [targetId]);
   return new Map(rows.map(row => [row.name, row.value]));
 }
 
-/**
- * Delete a target and all its measurements, as `deleteTargets` does: its
- * history a few thousand rows at a time, so a long one does not hold up
- * everything else that writes while it goes.
- */
+/** Delete a target and everything recorded for it. */
 export async function deleteTarget(id: string): Promise<boolean> {
   return (await deleteTargets([id])) > 0;
 }
 
 /**
- * Delete several targets, each with everything recorded for it. Returns how
- * many there were to delete: an id that is not a target's is passed over.
+ * Delete several targets, each with everything recorded for it, which goes
+ * with it by the tables' own rules. Returns how many there were to delete: an
+ * id that is not a target's is passed over.
  */
 export async function deleteTargets(ids: string[]): Promise<number> {
   const database = await getDatabase();
-  const run = (sql: string, params: unknown[]) =>
-    withBusyRetry(
-      () =>
-        new Promise<number>((resolve, reject) => {
-          database.run(sql, params, function (err) {
-            if (err) reject(err);
-            else resolve(this.changes);
-          });
-        })
-    );
-
   let deleted = 0;
-  for (const id of ids) {
-    // The history first, a few thousand rows at a time. Left to the cascade,
-    // one statement removes all of it, and a target with months of readings
-    // holds the write lock for many seconds: everything else that writes,
-    // the prober included, waits out its busy timeout and fails.
-    while ((await run(
-      'DELETE FROM measurements WHERE rowid IN (SELECT rowid FROM measurements WHERE target_id = ? LIMIT 5000)',
-      [id]
-    )) > 0) {
-      // Let whatever is waiting for the lock have it.
-      await new Promise(resolve => setImmediate(resolve));
-    }
-    deleted += await run('DELETE FROM targets WHERE id = ?', [id]);
-  }
+  for (const id of ids) deleted += await database.run('DELETE FROM targets WHERE id = ?', [id]);
   return deleted;
-}
-
-/**
- * Run a write again when another writer held the database past the busy
- * timeout. Clearing out a long list of targets takes the write lock for a
- * while, and the prober is writing results at the same time.
- */
-export async function withBusyRetry<T>(work: () => Promise<T>, attempts = 5): Promise<T> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await work();
-    } catch (error) {
-      const busy = (error as { code?: string })?.code === 'SQLITE_BUSY';
-      if (!busy || attempt >= attempts) throw error;
-      await new Promise(resolve => setTimeout(resolve, 200 * attempt));
-    }
-  }
 }
 
 /**
@@ -1117,22 +423,16 @@ export async function withBusyRetry<T>(work: () => Promise<T>, attempts = 5): Pr
 export async function setResolvedAddress(id: string, address: string): Promise<void> {
   const database = await getDatabase();
 
-  return new Promise<void>((resolve, reject) => {
-    database.run('UPDATE targets SET resolved_address = ? WHERE id = ?', [address, id], function (err) {
-      if (err) reject(err);
-      else resolve();
-    });
-  });
+  await database.run('UPDATE targets SET resolved_address = ? WHERE id = ?', [address, id]);
 }
 
 const INSERT_MEASUREMENT = `
-  INSERT INTO measurements (id, target_id, timestamp, latency, latency_min, latency_max, latency_p10, latency_p25, latency_p50, latency_p75, latency_p90, packet_loss, jitter, success, error_message, details, family, probe)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  INSERT INTO measurements (target_id, timestamp, latency, latency_min, latency_max, latency_p10, latency_p25, latency_p50, latency_p75, latency_p90, packet_loss, jitter, success, error_message, details, family, probe)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `;
 
 function measurementParams(measurement: ProbeMeasurement & { packetLoss?: number }) {
   return [
-    measurement.id,
     measurement.targetId,
     measurement.timestamp.getTime(),
     measurement.latency,
@@ -1156,7 +456,7 @@ function measurementParams(measurement: ProbeMeasurement & { packetLoss?: number
 export async function storeMeasurement(measurement: ProbeMeasurement & { packetLoss?: number }): Promise<void> {
   const database = await getDatabase();
 
-  await runSql(database, INSERT_MEASUREMENT, measurementParams(measurement));
+  await database.run(INSERT_MEASUREMENT, measurementParams(measurement));
 }
 
 /**
@@ -1165,7 +465,7 @@ export async function storeMeasurement(measurement: ProbeMeasurement & { packetL
 export async function storeMeasurements(measurements: ProbeMeasurement[]): Promise<void> {
   const database = await getDatabase();
 
-  await Promise.all(measurements.map(item => runSql(database, INSERT_MEASUREMENT, measurementParams(item))));
+  await Promise.all(measurements.map(item => database.run(INSERT_MEASUREMENT, measurementParams(item))));
 }
 
 /**
@@ -1180,41 +480,23 @@ export async function getMeasurements(
   const database = await getDatabase();
   const only = readingFilter(scope);
 
-  return new Promise((resolve, reject) => {
-    database.all(`
-      SELECT * FROM measurements
-      WHERE target_id = ? AND timestamp >= ? AND timestamp <= ? ${only.clause}
-      ORDER BY timestamp ASC
-    `, [targetId, startTime.getTime(), endTime.getTime(), ...only.params], (err, rows) => {
-      if (err) {
-        reject(err);
-        return;
-      }
-      
-      if (!rows || rows.length === 0) {
-        resolve([]);
-        return;
-      }
-
-      const measurements: ProbeMeasurement[] = rows.map((row) => {
-        const r = row as MeasurementRow;
-        return {
-          id: r.id,
-          targetId: r.target_id,
-          timestamp: new Date(r.timestamp),
-          latency: r.latency,
-          packetLoss: r.packet_loss,
-          jitter: r.jitter,
-          success: r.success === 1,
-          errorMessage: r.error_message || undefined,
-          family: familyFromRow(r.family),
-          probe: r.probe ?? LOCAL_PROBE,
-        };
-      });
-
-      resolve(measurements);
-    });
-  });
+  const rows = await database.all<MeasurementRow>(
+    `SELECT * FROM measurements
+     WHERE target_id = ? AND timestamp >= ? AND timestamp <= ? ${only.clause}
+     ORDER BY timestamp ASC`,
+    [targetId, startTime.getTime(), endTime.getTime(), ...only.params]
+  );
+  return rows.map(r => ({
+    targetId: r.target_id,
+    timestamp: new Date(r.timestamp),
+    latency: r.latency,
+    packetLoss: r.packet_loss,
+    jitter: r.jitter,
+    success: r.success === 1,
+    errorMessage: r.error_message || undefined,
+    family: familyFromRow(r.family),
+    probe: r.probe ?? LOCAL_PROBE,
+  }));
 }
 
 /** A probe as the search for incidents reads it, with the family it was taken over. */
@@ -1237,9 +519,16 @@ export async function getProbeReadings(targetId: string, startTime: Date, endTim
   const database = await getDatabase();
   const only = readingFilter(scope);
 
-  const rows = await allSql<Pick<MeasurementRow, 'timestamp' | 'latency' | 'packet_loss' | 'success' | 'error_message' | 'family'>>(
-    database,
-    `SELECT timestamp, latency, packet_loss, success, error_message, family FROM measurements
+  const rows = await database.all<Pick<MeasurementRow, 'timestamp' | 'latency' | 'packet_loss' | 'success' | 'error_message' | 'family'>>(
+    // What went wrong is looked up only for the few it did for. The rest is
+    // answered from the index, without a visit to the table for every reading.
+    `SELECT timestamp, latency, packet_loss, success, family,
+       CASE WHEN success = 0 THEN (
+         SELECT error_message FROM measurements e
+         WHERE e.target_id = m.target_id AND e.probe = m.probe AND e.timestamp = m.timestamp
+           AND e.family IS NOT DISTINCT FROM m.family AND e.success = 0 LIMIT 1
+       ) END AS error_message
+     FROM measurements m
      WHERE target_id = ? AND timestamp >= ? AND timestamp <= ? ${only.clause}
      ORDER BY timestamp ASC`,
     [targetId, startTime.getTime(), endTime.getTime(), ...only.params]
@@ -1266,9 +555,7 @@ export async function getNeverAnswered(targetIds: string[], probe?: ProbeId): Pr
   const database = await getDatabase();
   // From one probe when asked: a server can answer one place and not another.
   const from = probe ? 'AND m.probe = ?' : '';
-  const rows = await allSql<{ id: string }>(
-    database,
-    `SELECT t.id FROM targets t
+  const rows = await database.all<{ id: string }>(`SELECT t.id FROM targets t
      WHERE t.id IN (${targetIds.map(() => '?').join(', ')})
        AND EXISTS (SELECT 1 FROM measurements m WHERE m.target_id = t.id ${from})
        AND NOT EXISTS (SELECT 1 FROM measurements m WHERE m.target_id = t.id AND m.success = 1 ${from})`,
@@ -1298,16 +585,12 @@ export async function getLossMoments(
   const window = [...targetIds, startTime.getTime(), endTime.getTime(), ...only.params];
 
   const [counts, lost] = await Promise.all([
-    allSql<{ target_id: string; probes: number }>(
-      database,
-      `SELECT target_id, COUNT(*) AS probes FROM measurements
+    database.all<{ target_id: string; probes: number }>(`SELECT target_id, COUNT(*) AS probes FROM measurements
        WHERE target_id IN (${ids}) AND timestamp >= ? AND timestamp <= ? ${only.clause}
        GROUP BY target_id`,
       window
     ),
-    allSql<{ target_id: string; timestamp: number }>(
-      database,
-      `SELECT target_id, timestamp FROM measurements
+    database.all<{ target_id: string; timestamp: number }>(`SELECT target_id, timestamp FROM measurements
        WHERE target_id IN (${ids}) AND timestamp >= ? AND timestamp <= ? ${only.clause} AND (success = 0 OR packet_loss > 0)
        ORDER BY timestamp ASC`,
       window
@@ -1342,51 +625,43 @@ export async function getTargetStatistics(
   const only = readingFilter(scope);
   const window = [targetId, startTime.getTime(), endTime.getTime(), ...only.params];
 
-  const aggregates = await new Promise<StatisticsRow | null>((resolve, reject) => {
-    database.get(`
-      SELECT
-        COUNT(*) as total,
-        AVG(latency) as avg_latency,
-        MIN(COALESCE(latency_min, latency)) as min_latency,
-        MAX(COALESCE(latency_max, latency)) as max_latency,
-        AVG(jitter) as avg_jitter,
-        MIN(jitter) as min_jitter,
-        MAX(jitter) as max_jitter,
-        AVG(COALESCE(packet_loss, 0)) as avg_loss,
-        MIN(COALESCE(packet_loss, 0)) as min_loss,
-        MAX(COALESCE(packet_loss, 0)) as max_loss,
-        SUM(CASE WHEN success = 0 THEN 1 ELSE 0 END) as failures,
-        MAX(timestamp) as last_probe
-      FROM measurements
-      WHERE target_id = ? AND timestamp >= ? AND timestamp <= ? ${only.clause}
-    `, window, (err, row) => {
-      if (err) reject(err);
-      else resolve((row as StatisticsRow) ?? null);
-    });
-  });
-
-  if (!aggregates || aggregates.total === 0) return null;
-
-  // SQLite has no median aggregate, so the window's probes are read for the
-  // spreads, and for how many fell into each band of loss.
-  const probes = await allSql<Pick<MeasurementRow, 'latency' | 'jitter' | 'packet_loss' | 'success'>>(
-    database,
-    `SELECT latency, jitter, packet_loss, success FROM measurements
+  const start = startTime.getTime();
+  const end = endTime.getTime();
+  const ofReadings = database.get<StatisticsRow>(
+    `SELECT
+       COUNT(*) as total,
+       COUNT(latency) as answered,
+       AVG(latency) as avg_latency,
+       MIN(COALESCE(latency_min, latency)) as min_latency,
+       MAX(COALESCE(latency_max, latency)) as max_latency,
+       AVG(jitter) as avg_jitter,
+       MIN(jitter) as min_jitter,
+       MAX(jitter) as max_jitter,
+       AVG(COALESCE(packet_loss, 0)) as avg_loss,
+       MIN(COALESCE(packet_loss, 0)) as min_loss,
+       MAX(COALESCE(packet_loss, 0)) as max_loss,
+       COUNT(*) FILTER (WHERE success = 0) as failures,
+       COUNT(*) FILTER (WHERE success = 1 AND packet_loss > 0) as lossy,
+       MAX(timestamp) as last_probe,
+       -- Worked out where the readings are: a long period has too many of them to send over and sort here.
+       percentile_cont(ARRAY[0.1, 0.5, 0.9]) WITHIN GROUP (ORDER BY latency) as latency_spread,
+       percentile_cont(ARRAY[0.1, 0.5, 0.9]) WITHIN GROUP (ORDER BY jitter) as jitter_spread,
+       ARRAY[${WITHIN_BANDS}] as within
+     FROM measurements
      WHERE target_id = ? AND timestamp >= ? AND timestamp <= ? ${only.clause}`,
     window
   );
-  const latencies = probes.flatMap(probe => (probe.latency === null ? [] : [probe.latency]));
-  const jitters = probes.flatMap(probe => (probe.jitter === null ? [] : [probe.jitter]));
-  const lossBands = PACKET_LOSS_BANDS.map(() => 0);
-  let lossyProbes = 0;
-  for (const probe of probes) {
-    // A probe that got nothing back lost everything it sent.
-    const loss = probe.success === 1 ? probe.packet_loss ?? 0 : 100;
-    lossBands[lossBandIndex(loss)]++;
-    if (probe.success === 1 && loss > 0) lossyProbes++;
-  }
+  const [found, further] = await Promise.all([ofReadings, reachesSummaries(database, [targetId], start, end)]);
+  const aggregates = further
+    ? joinStatistics(found, ...(await Promise.all([summaryStatistics(database, targetId, start, end, scope), spreads(database, targetId, start, end, scope, only)])))
+    : found;
+
+  if (!aggregates || aggregates.total === 0) return null;
 
   const total = aggregates.total;
+  const [latencyP10, medianLatency, latencyP90] = aggregates.latency_spread ?? [null, null, null];
+  const [jitterP10, medianJitter, jitterP90] = aggregates.jitter_spread ?? [null, null, null];
+  const lossBands = [...aggregates.within, total].map((within, band, all) => within - (all[band - 1] ?? 0));
 
   return {
     targetId,
@@ -1394,23 +669,23 @@ export async function getTargetStatistics(
     avgLatency: aggregates.avg_latency,
     minLatency: aggregates.min_latency,
     maxLatency: aggregates.max_latency,
-    medianLatency: median(latencies),
-    latencyP10: percentile(latencies, 10),
-    latencyP90: percentile(latencies, 90),
+    medianLatency,
+    latencyP10,
+    latencyP90,
     packetLoss: aggregates.avg_loss ?? 0,
     minPacketLoss: aggregates.min_loss ?? 0,
     maxPacketLoss: aggregates.max_loss ?? 0,
     uptime: ((total - aggregates.failures) / total) * 100,
-    lossyProbes,
+    lossyProbes: aggregates.lossy,
     failedProbes: aggregates.failures,
     lossBands,
     lastProbe: aggregates.last_probe !== null ? new Date(aggregates.last_probe) : null,
     jitter: aggregates.avg_jitter,
     minJitter: aggregates.min_jitter,
     maxJitter: aggregates.max_jitter,
-    medianJitter: median(jitters),
-    jitterP10: percentile(jitters, 10),
-    jitterP90: percentile(jitters, 90),
+    medianJitter,
+    jitterP10,
+    jitterP90,
   };
 }
 
@@ -1484,30 +759,26 @@ export async function getLatestMeasurementForAllTargets(): Promise<Record<string
   const database = await getDatabase();
 
   // The newest reading of each family of each probe of each target is one
-  // lookup through idx_measurements_target_probe_family_timestamp. Grouping
-  // the whole table for it took longer the more history there was, on every
-  // refresh of the dashboard. CROSS JOIN keeps the probes as the outer loop:
-  // left to itself SQLite walked the measurements instead.
+  // lookup through idx_measurements_newest, however much history there is.
   const newestOf = (family: string) => `
-    SELECT m.target_id, m.probe, m.family, m.timestamp, m.packet_loss, m.latency, m.success, m.error_message, m.details,
-           t.host, t.ip_version
+    SELECT tp.target_id, tp.probe, m.*, t.host, t.ip_version
     FROM target_probes tp
-    CROSS JOIN targets t ON t.id = tp.target_id
-    CROSS JOIN measurements m ON m.target_id = tp.target_id AND m.probe = tp.probe AND m.family ${family}
-      AND m.timestamp = (SELECT MAX(timestamp) FROM measurements WHERE target_id = tp.target_id AND probe = tp.probe AND family ${family})
+    JOIN targets t ON t.id = tp.target_id
+    CROSS JOIN LATERAL (
+      SELECT family, timestamp, packet_loss, latency, success, error_message, details FROM measurements
+      WHERE target_id = tp.target_id AND probe = tp.probe AND family ${family}
+      ORDER BY family, timestamp DESC LIMIT 1
+    ) m
     WHERE tp.removed_at IS NULL`;
 
-  const [rows, probes] = await Promise.all([
-    allSql<LatestRow>(
-      database,
-      `SELECT * FROM (
-        ${newestOf('IS NULL')} UNION ALL ${newestOf('= 4')} UNION ALL ${newestOf('= 6')}
-      )
-      ORDER BY timestamp DESC`
+  const [rows, probes, recentLoss] = await Promise.all([
+    database.all<LatestRow>(
+      `${newestOf('IS NULL')} UNION ALL ${newestOf('= 4')} UNION ALL ${newestOf('= 6')}
+       ORDER BY timestamp DESC`
     ),
     loadProbes(database),
+    getRecentLossReadings(database),
   ]);
-  const recentLoss = await getRecentLossReadings(database);
 
   // Newest first, so the first row seen for a probe of a target (or for one
   // family of it) is the one to keep.
@@ -1550,25 +821,21 @@ export async function getLatestMeasurementForAllTargets(): Promise<Record<string
 
 /**
  * The last few readings of each family of each probe of each target, for the
- * rule that makes a monitor degraded. One lookup for each through the same
- * index as the newest reading: the timestamp of the oldest one wanted is found
- * first, and everything from there on is read.
+ * rule that makes a monitor degraded. One lookup for each, through the same
+ * index as the newest reading.
  */
-async function getRecentLossReadings(database: sqlite3.Database): Promise<Map<string, LossReading[]>> {
-  // Seek by family before time. With the covering (probe, time, family)
-  // index, a missing family made SQLite scan the probe's entire history
-  // from timestamp zero on every refresh, even for single-stack monitors.
+async function getRecentLossReadings(database: Database): Promise<Map<string, LossReading[]>> {
   const recentOf = (family: string) => `
-    SELECT m.target_id, m.probe, m.family, m.timestamp, m.packet_loss, m.success
+    SELECT tp.target_id, tp.probe, m.*
     FROM target_probes tp
-    CROSS JOIN measurements m INDEXED BY idx_measurements_target_probe_family_timestamp
-      ON m.target_id = tp.target_id AND m.probe = tp.probe AND m.family ${family}
-      AND m.timestamp >= COALESCE((SELECT timestamp FROM measurements WHERE target_id = tp.target_id AND probe = tp.probe AND family ${family}
-                                   ORDER BY timestamp DESC LIMIT 1 OFFSET ${LOSS_READINGS_IN_A_ROW - 1}), 0)
+    CROSS JOIN LATERAL (
+      SELECT family, timestamp, packet_loss, success FROM measurements
+      WHERE target_id = tp.target_id AND probe = tp.probe AND family ${family}
+      ORDER BY family, timestamp DESC LIMIT ${LOSS_READINGS_IN_A_ROW}
+    ) m
     WHERE tp.removed_at IS NULL`;
 
-  const rows = await allSql<Pick<LatestRow, 'target_id' | 'probe' | 'family' | 'timestamp' | 'packet_loss' | 'success'>>(
-    database,
+  const rows = await database.all<Pick<LatestRow, 'target_id' | 'probe' | 'family' | 'timestamp' | 'packet_loss' | 'success'>>(
     `${recentOf('IS NULL')} UNION ALL ${recentOf('= 4')} UNION ALL ${recentOf('= 6')}`
   );
 
@@ -1616,29 +883,8 @@ export function combineProbes(byProbe: Map<ProbeId, ProbeReading>, order: ProbeI
 export async function getGroupOrders(): Promise<GroupOrder[]> {
   const database = await getDatabase();
 
-  return new Promise((resolve, reject) => {
-    database.all('SELECT * FROM group_orders ORDER BY sort_order ASC', [], (err, rows) => {
-      if (err) {
-        reject(err);
-        return;
-      }
-
-      if (!rows || rows.length === 0) {
-        resolve([]);
-        return;
-      }
-
-      const orders: GroupOrder[] = rows.map((row) => {
-        const r = row as GroupOrderRow;
-        return {
-          groupName: r.group_name,
-          sortOrder: r.sort_order,
-        };
-      });
-
-      resolve(orders);
-    });
-  });
+  const rows = await database.all<GroupOrderRow>('SELECT * FROM group_orders ORDER BY sort_order ASC');
+  return rows.map(row => ({ groupName: row.group_name, sortOrder: row.sort_order }));
 }
 
 /**
@@ -1647,21 +893,14 @@ export async function getGroupOrders(): Promise<GroupOrder[]> {
 export async function saveGroupOrders(orders: GroupOrder[]): Promise<void> {
   const database = await getDatabase();
 
-  // Use INSERT OR REPLACE for upsert
-  const promises = orders.map((order) =>
-    new Promise<void>((resolve, reject) => {
-      database.run(
-        `INSERT OR REPLACE INTO group_orders (group_name, sort_order) VALUES (?, ?)`,
-        [normalizeGroupPath(order.groupName), order.sortOrder],
-        function (err) {
-          if (err) reject(err);
-          else resolve();
-        }
-      );
-    })
-  );
+  for (const order of orders) await saveGroupOrder(database, order);
+}
 
-  await Promise.all(promises);
+async function saveGroupOrder(database: Database, order: GroupOrder): Promise<void> {
+  await database.run(
+    'INSERT INTO group_orders (group_name, sort_order) VALUES (?, ?) ON CONFLICT (group_name) DO UPDATE SET sort_order = excluded.sort_order',
+    [normalizeGroupPath(order.groupName), order.sortOrder]
+  );
 }
 
 /**
@@ -1670,7 +909,7 @@ export async function saveGroupOrders(orders: GroupOrder[]): Promise<void> {
  */
 async function keepGroup(database: Database, group: string | null | undefined): Promise<void> {
   for (const path of groupWithAncestors(normalizeGroupPath(group))) {
-    await runSql(database, 'INSERT OR IGNORE INTO target_groups (group_name) VALUES (?)', [path]);
+    await database.run('INSERT INTO target_groups (group_name) VALUES (?) ON CONFLICT DO NOTHING', [path]);
   }
 }
 
@@ -1683,7 +922,7 @@ async function keepGroup(database: Database, group: string | null | undefined): 
  */
 export async function getGroups(): Promise<string[]> {
   const database = await getDatabase();
-  const rows = await allSql<{ group_name: string }>(database, 'SELECT group_name FROM target_groups ORDER BY group_name');
+  const rows = await database.all<{ group_name: string }>('SELECT group_name FROM target_groups ORDER BY group_name');
   return rows.map(row => row.group_name);
 }
 
@@ -1710,31 +949,26 @@ async function rebaseGroups(
   destination: string
 ): Promise<{ targetsMoved: number; found: boolean }> {
   // Matched here rather than with LIKE: a group name may hold `%` or `_`.
-  const inUse = (await allSql<{ group_name: string }>(database, 'SELECT DISTINCT group_name FROM targets'))
+  const inUse = (await database.all<{ group_name: string }>('SELECT DISTINCT group_name FROM targets'))
     .map(row => row.group_name)
     .filter(group => group && isWithinGroup(group, source));
 
   let targetsMoved = 0;
   for (const group of inUse) {
-    targetsMoved += await new Promise<number>((resolve, reject) => {
-      database.run(
-        'UPDATE targets SET group_name = ?, updated_at = ? WHERE group_name = ?',
-        [rebaseGroupPath(group, source, destination), Date.now(), group],
-        function (err) {
-          if (err) reject(err);
-          else resolve(this.changes);
-        }
-      );
-    });
+    targetsMoved += await database.run('UPDATE targets SET group_name = ?, updated_at = ? WHERE group_name = ?', [
+      rebaseGroupPath(group, source, destination),
+      Date.now(),
+      group,
+    ]);
   }
 
-  const kept = (await allSql<{ group_name: string }>(database, 'SELECT group_name FROM target_groups'))
+  const kept = (await database.all<{ group_name: string }>('SELECT group_name FROM target_groups'))
     .map(row => row.group_name)
     .filter(group => isWithinGroup(group, source));
   // All taken out before any is put back: one group's new path may be
   // another's old one.
   for (const group of kept) {
-    await runSql(database, 'DELETE FROM target_groups WHERE group_name = ?', [group]);
+    await database.run('DELETE FROM target_groups WHERE group_name = ?', [group]);
   }
   for (const group of kept) {
     await keepGroup(database, rebaseGroupPath(group, source, destination));
@@ -1754,9 +988,7 @@ export async function setGroupProbes(group: string, probes: ProbeId[]): Promise<
   if (!source || probes.length === 0) return 0;
 
   const [rows, listed] = await Promise.all([
-    allSql<{ id: string; probe_agent_id: string | null; group_name: string | null }>(
-      database,
-      'SELECT id, probe_agent_id, group_name FROM targets'
+    database.all<{ id: string; probe_agent_id: string | null; group_name: string | null }>('SELECT id, probe_agent_id, group_name FROM targets'
     ),
     loadProbes(database),
   ]);
@@ -1793,9 +1025,7 @@ export async function changeGroupProbes(
   const remove = new Set(change.remove.filter(probe => !change.add.includes(probe)));
 
   const [rows, listed] = await Promise.all([
-    allSql<{ id: string; name: string; probe_agent_id: string | null; group_name: string | null }>(
-      database,
-      'SELECT id, name, probe_agent_id, group_name FROM targets'
+    database.all<{ id: string; name: string; probe_agent_id: string | null; group_name: string | null }>('SELECT id, name, probe_agent_id, group_name FROM targets'
     ),
     loadProbes(database),
   ]);
@@ -1825,7 +1055,7 @@ export async function addProbeToMonitors(probe: ProbeId, scope: { group?: string
   const database = await getDatabase();
   const within = scope.group ? normalizeGroupPath(scope.group) : '';
   const [rows, listed] = await Promise.all([
-    allSql<{ id: string; probe_agent_id: string | null; group_name: string | null }>(database, 'SELECT id, probe_agent_id, group_name FROM targets'),
+    database.all<{ id: string; probe_agent_id: string | null; group_name: string | null }>('SELECT id, probe_agent_id, group_name FROM targets'),
     loadProbes(database),
   ]);
   let added = 0;
@@ -1855,15 +1085,9 @@ export async function moveGroup(from: string, to: string): Promise<number> {
     throw new Error('A group cannot be moved inside itself');
   }
 
-  await runSql(database, 'BEGIN IMMEDIATE');
-  try {
-    const moved = await moveGroupRows(database, source, destination);
-    await runSql(database, 'COMMIT');
-    return moved;
-  } catch (error) {
-    await runSql(database, 'ROLLBACK').catch(() => {});
-    throw error;
-  }
+  return database.transaction(async tx => {
+    return moveGroupRows(tx, source, destination);
+  });
 }
 
 /** The rewriting of moveGroup, inside the caller's transaction. */
@@ -1874,12 +1098,12 @@ async function moveGroupRows(database: Database, source: string, destination: st
   // only carried over if it is still among the same neighbours: a position
   // among one set of siblings means nothing among another.
   const sameParent = parentGroup(source) === parentGroup(destination);
-  const orders = (await allSql<GroupOrderRow>(database, 'SELECT * FROM group_orders'))
+  const orders = (await database.all<GroupOrderRow>('SELECT * FROM group_orders'))
     .filter(order => isWithinGroup(order.group_name, source));
   for (const order of orders) {
-    await runSql(database, 'DELETE FROM group_orders WHERE group_name = ?', [order.group_name]);
+    await database.run('DELETE FROM group_orders WHERE group_name = ?', [order.group_name]);
     if (order.group_name === source && !sameParent) continue;
-    await runSql(database, 'INSERT OR IGNORE INTO group_orders (group_name, sort_order) VALUES (?, ?)', [
+    await database.run('INSERT INTO group_orders (group_name, sort_order) VALUES (?, ?) ON CONFLICT DO NOTHING', [
       rebaseGroupPath(order.group_name, source, destination),
       order.sort_order,
     ]);
@@ -1889,9 +1113,9 @@ async function moveGroupRows(database: Database, source: string, destination: st
 
 /** Whether a group of this path is there: kept, or holding a monitor, or with one inside it. */
 async function groupExists(database: Database, group: string): Promise<boolean> {
-  const kept = await allSql<{ group_name: string }>(database, 'SELECT group_name FROM target_groups');
+  const kept = await database.all<{ group_name: string }>('SELECT group_name FROM target_groups');
   if (kept.some(row => isWithinGroup(row.group_name, group))) return true;
-  const used = await allSql<{ group_name: string }>(database, 'SELECT DISTINCT group_name FROM targets');
+  const used = await database.all<{ group_name: string }>('SELECT DISTINCT group_name FROM targets');
   return used.some(row => !!row.group_name && isWithinGroup(row.group_name, group));
 }
 
@@ -1917,28 +1141,21 @@ export async function arrangeTree(arrangement: TreeArrangement): Promise<'ok' | 
     throw new Error('A group cannot be moved inside itself');
   }
 
-  await runSql(database, 'BEGIN IMMEDIATE');
-  try {
+  return database.transaction(async tx => {
     if (move && move.from !== move.to) {
-      if (await groupExists(database, move.to)) {
-        await runSql(database, 'ROLLBACK');
+      if (await groupExists(tx, move.to)) {
         return 'name-clash';
       }
-      await moveGroupRows(database, move.from, move.to);
+      await moveGroupRows(tx, move.from, move.to);
     }
-    if (arrangement.movedMonitor) await keepGroup(database, arrangement.movedMonitor.group);
+    if (arrangement.movedMonitor) await keepGroup(tx, arrangement.movedMonitor.group);
 
-    for (const order of arrangement.groupOrders) {
-      await runSql(database, 'INSERT OR REPLACE INTO group_orders (group_name, sort_order) VALUES (?, ?)', [
-        normalizeGroupPath(order.groupName),
-        order.sortOrder,
-      ]);
-    }
+    for (const order of arrangement.groupOrders) await saveGroupOrder(tx, order);
     for (const order of arrangement.monitorOrders) {
       if (order.group === undefined) {
-        await runSql(database, 'UPDATE targets SET sort_order = ? WHERE id = ?', [order.sortOrder, order.id]);
+        await tx.run('UPDATE targets SET sort_order = ? WHERE id = ?', [order.sortOrder, order.id]);
       } else {
-        await runSql(database, 'UPDATE targets SET sort_order = ?, group_name = ?, updated_at = ? WHERE id = ?', [
+        await tx.run('UPDATE targets SET sort_order = ?, group_name = ?, updated_at = ? WHERE id = ?', [
           order.sortOrder,
           normalizeGroupPath(order.group),
           Date.now(),
@@ -1946,13 +1163,8 @@ export async function arrangeTree(arrangement: TreeArrangement): Promise<'ok' | 
         ]);
       }
     }
-
-    await runSql(database, 'COMMIT');
     return 'ok';
-  } catch (error) {
-    await runSql(database, 'ROLLBACK').catch(() => {});
-    throw error;
-  }
+  });
 }
 
 /**
@@ -1968,26 +1180,20 @@ export async function deleteGroup(group: string): Promise<boolean> {
   const source = normalizeGroupPath(group);
   if (!source) return false;
 
-  await runSql(database, 'BEGIN IMMEDIATE');
-  try {
+  return database.transaction(async tx => {
     // Moving everything up one level leaves the group's own entry sitting on
     // its parent's path, which is how the group itself comes to be gone.
-    const { found } = await rebaseGroups(database, source, parentGroup(source));
+    const { found } = await rebaseGroups(tx, source, parentGroup(source));
 
     // Positions are not carried: they were among the groups inside this one,
     // and mean nothing among the neighbours those groups have now.
-    const orders = (await allSql<GroupOrderRow>(database, 'SELECT * FROM group_orders'))
+    const orders = (await tx.all<GroupOrderRow>('SELECT * FROM group_orders'))
       .filter(order => isWithinGroup(order.group_name, source));
     for (const order of orders) {
-      await runSql(database, 'DELETE FROM group_orders WHERE group_name = ?', [order.group_name]);
+      await tx.run('DELETE FROM group_orders WHERE group_name = ?', [order.group_name]);
     }
-
-    await runSql(database, 'COMMIT');
     return found;
-  } catch (error) {
-    await runSql(database, 'ROLLBACK').catch(() => {});
-    throw error;
-  }
+  });
 }
 
 /**
@@ -2002,7 +1208,7 @@ export async function deleteEmptyGroups(groups: string[]): Promise<string[]> {
   const chosen = [...new Set(groups.map(normalizeGroupPath).filter(Boolean))];
   if (chosen.length === 0) return [];
 
-  const inUse = (await allSql<{ group_name: string }>(database, 'SELECT DISTINCT group_name FROM targets'))
+  const inUse = (await database.all<{ group_name: string }>('SELECT DISTINCT group_name FROM targets'))
     .map(row => row.group_name)
     .filter(Boolean);
   const empty = chosen.filter(group => !inUse.some(used => isWithinGroup(used, group)));
@@ -2010,18 +1216,13 @@ export async function deleteEmptyGroups(groups: string[]): Promise<string[]> {
 
   const within = (rows: { group_name: string }[]) =>
     rows.map(row => row.group_name).filter(name => empty.some(group => isWithinGroup(name, group)));
-  const kept = within(await allSql<{ group_name: string }>(database, 'SELECT group_name FROM target_groups'));
-  const ordered = within(await allSql<{ group_name: string }>(database, 'SELECT group_name FROM group_orders'));
+  const kept = within(await database.all<{ group_name: string }>('SELECT group_name FROM target_groups'));
+  const ordered = within(await database.all<{ group_name: string }>('SELECT group_name FROM group_orders'));
 
-  await runSql(database, 'BEGIN IMMEDIATE');
-  try {
-    for (const group of kept) await runSql(database, 'DELETE FROM target_groups WHERE group_name = ?', [group]);
-    for (const group of ordered) await runSql(database, 'DELETE FROM group_orders WHERE group_name = ?', [group]);
-    await runSql(database, 'COMMIT');
-  } catch (error) {
-    await runSql(database, 'ROLLBACK').catch(() => {});
-    throw error;
-  }
+  await database.transaction(async tx => {
+    for (const group of kept) await tx.run('DELETE FROM target_groups WHERE group_name = ?', [group]);
+    for (const group of ordered) await tx.run('DELETE FROM group_orders WHERE group_name = ?', [group]);
+  });
   return [...new Set([...empty, ...kept])];
 }
 
@@ -2041,10 +1242,10 @@ export async function pruneEmptyGroups(groups: string[]): Promise<string[]> {
   const candidates = new Set(groups.flatMap(group => groupWithAncestors(normalizeGroupPath(group))));
   if (candidates.size === 0) return [];
 
-  const inUse = (await allSql<{ group_name: string }>(database, 'SELECT DISTINCT group_name FROM targets'))
+  const inUse = (await database.all<{ group_name: string }>('SELECT DISTINCT group_name FROM targets'))
     .map(row => row.group_name)
     .filter(Boolean);
-  const kept = (await allSql<{ group_name: string }>(database, 'SELECT group_name FROM target_groups'))
+  const kept = (await database.all<{ group_name: string }>('SELECT group_name FROM target_groups'))
     .map(row => row.group_name);
 
   const prune = new Set([...candidates].filter(group => !inUse.some(used => isWithinGroup(used, group))));
@@ -2062,17 +1263,12 @@ export async function pruneEmptyGroups(groups: string[]): Promise<string[]> {
   }
   if (prune.size === 0) return [];
 
-  await runSql(database, 'BEGIN IMMEDIATE');
-  try {
+  await database.transaction(async tx => {
     for (const group of prune) {
-      await runSql(database, 'DELETE FROM target_groups WHERE group_name = ?', [group]);
-      await runSql(database, 'DELETE FROM group_orders WHERE group_name = ?', [group]);
+      await tx.run('DELETE FROM target_groups WHERE group_name = ?', [group]);
+      await tx.run('DELETE FROM group_orders WHERE group_name = ?', [group]);
     }
-    await runSql(database, 'COMMIT');
-  } catch (error) {
-    await runSql(database, 'ROLLBACK').catch(() => {});
-    throw error;
-  }
+  });
   return [...prune];
 }
 
@@ -2086,27 +1282,21 @@ export async function updateTargetSortOrders(updates: { id: string; sortOrder: n
     if (update.group !== undefined) await keepGroup(database, update.group);
   }
 
-  const promises = updates.map((update) =>
-    new Promise<void>((resolve, reject) => {
-      const fields = ['sort_order = ?'];
-      const values: (string | number)[] = [update.sortOrder];
-      if (update.group !== undefined) {
-        fields.push('group_name = ?');
-        values.push(normalizeGroupPath(update.group));
-      }
-      values.push(update.id);
-      database.run(
-        `UPDATE targets SET ${fields.join(', ')} WHERE id = ?`,
-        values,
-        function (err) {
-          if (err) reject(err);
-          else resolve();
-        }
-      );
-    })
-  );
+  for (const update of updates) {
+    const fields = ['sort_order = ?'];
+    const values: (string | number)[] = [update.sortOrder];
+    if (update.group !== undefined) {
+      fields.push('group_name = ?');
+      values.push(normalizeGroupPath(update.group));
+    }
+    await database.run(`UPDATE targets SET ${fields.join(', ')} WHERE id = ?`, [...values, update.id]);
+  }
+}
 
-  await Promise.all(promises);
+/** The width to draw a period in: the one wanted, or an hour where part of it is only kept by the hour. */
+export async function finestBucket(targetIds: readonly string[], startTime: Date, endTime: Date, wantedMs: number): Promise<number> {
+  if (wantedMs >= SUMMARY_MS) return wantedMs;
+  return (await reachesSummaries(await getDatabase(), targetIds, startTime.getTime(), endTime.getTime())) ? SUMMARY_MS : wantedMs;
 }
 
 /**
@@ -2123,6 +1313,10 @@ export async function updateTargetSortOrders(updates: { id: string; sortOrder: n
  *
  * Pass a `family` to read one side of a target probed over both, and a
  * `probe` to read one of the probes that measure it.
+ *
+ * Where the period reaches back to what is only kept by the hour, that is part
+ * of it. Take `bucketMs` from `finestBucket`, or those hours are drawn as
+ * points with gaps between them.
  */
 export async function getBucketedMeasurements(
   targetId: string,
@@ -2135,80 +1329,55 @@ export async function getBucketedMeasurements(
   const width = Math.max(1000, Math.floor(bucketMs));
   const only = readingFilter(scope);
 
-  return new Promise((resolve, reject) => {
-    database.all(
-      `
-      SELECT
-        (timestamp / ?) * ? AS bucket_start,
-        COUNT(*)            AS samples,
-        AVG(latency)        AS avg_latency,
-        MIN(COALESCE(latency_min, latency)) AS min_latency,
-        MAX(COALESCE(latency_max, latency)) AS max_latency,
-        -- Averaging each percentile across the probes in a bucket is an
-        -- approximation, but a faithful one for drawing: the alternative is
-        -- shipping every raw sample to recompute quantiles in the browser.
-        AVG(latency_p10) AS p10_latency,
-        AVG(latency_p25) AS p25_latency,
-        AVG(latency_p50) AS p50_latency,
-        AVG(latency_p75) AS p75_latency,
-        AVG(latency_p90) AS p90_latency,
-        AVG(COALESCE(packet_loss, 0)) AS avg_loss,
-        MAX(COALESCE(packet_loss, 0)) AS max_loss,
-        AVG(jitter)         AS avg_jitter,
-        SUM(success)        AS successes
-      FROM measurements
-      WHERE target_id = ? AND timestamp >= ? AND timestamp <= ? ${only.clause}
-      GROUP BY bucket_start
-      ORDER BY bucket_start ASC
-      `,
-      [width, width, targetId, startTime.getTime(), endTime.getTime(), ...only.params],
-      (err, rows) => {
-        if (err) {
-          reject(err);
-          return;
-        }
+  const start = startTime.getTime();
+  const end = endTime.getTime();
+  const ofReadings = database.all<BucketRow>(
+    `SELECT
+       (timestamp / ?) * ? AS bucket_start,
+       COUNT(*)            AS samples,
+       COUNT(latency)      AS answered,
+       AVG(latency)        AS avg_latency,
+       MIN(COALESCE(latency_min, latency)) AS min_latency,
+       MAX(COALESCE(latency_max, latency)) AS max_latency,
+       -- Averaging each percentile across the probes in a bucket is an
+       -- approximation, but a faithful one for drawing: the alternative is
+       -- shipping every raw sample to recompute quantiles in the browser.
+       AVG(latency_p10) AS p10_latency,
+       AVG(latency_p25) AS p25_latency,
+       AVG(latency_p50) AS p50_latency,
+       AVG(latency_p75) AS p75_latency,
+       AVG(latency_p90) AS p90_latency,
+       AVG(COALESCE(packet_loss, 0)) AS avg_loss,
+       MAX(COALESCE(packet_loss, 0)) AS max_loss,
+       AVG(jitter)         AS avg_jitter,
+       SUM(success)        AS successes
+     FROM measurements
+     WHERE target_id = ? AND timestamp >= ? AND timestamp <= ? ${only.clause}
+     GROUP BY bucket_start
+     ORDER BY bucket_start ASC`,
+    [width, width, targetId, start, end, ...only.params]
+  );
+  const [found, further] = await Promise.all([ofReadings, reachesSummaries(database, [targetId], start, end)]);
+  const rows = further ? joinBuckets(found, await summaryBuckets(database, targetId, start, end, width, scope)) : found;
 
-        resolve(
-          (rows ?? []).map(row => {
-            const r = row as {
-              bucket_start: number;
-              samples: number;
-              avg_latency: number | null;
-              min_latency: number | null;
-              max_latency: number | null;
-              p10_latency: number | null;
-              p25_latency: number | null;
-              p50_latency: number | null;
-              p75_latency: number | null;
-              p90_latency: number | null;
-              avg_loss: number | null;
-              max_loss: number | null;
-              avg_jitter: number | null;
-              successes: number;
-            };
-            return {
-              // Centre of the bucket: a point drawn at the left edge implies the
-              // reading happened at a moment no measurement was taken.
-              timestamp: new Date(r.bucket_start + width / 2),
-              sampleCount: r.samples,
-              latency: r.avg_latency,
-              minLatency: r.min_latency,
-              maxLatency: r.max_latency,
-              p10Latency: r.p10_latency,
-              p25Latency: r.p25_latency,
-              p50Latency: r.p50_latency,
-              p75Latency: r.p75_latency,
-              p90Latency: r.p90_latency,
-              packetLoss: r.avg_loss ?? 0,
-              maxPacketLoss: r.max_loss ?? 0,
-              jitter: r.avg_jitter,
-              isOnline: r.successes > 0,
-            };
-          })
-        );
-      }
-    );
-  });
+  return rows.map(r => ({
+    // Centre of the bucket: a point drawn at the left edge implies the
+    // reading happened at a moment no measurement was taken.
+    timestamp: new Date(r.bucket_start + width / 2),
+    sampleCount: r.samples,
+    latency: r.avg_latency,
+    minLatency: r.min_latency,
+    maxLatency: r.max_latency,
+    p10Latency: r.p10_latency,
+    p25Latency: r.p25_latency,
+    p50Latency: r.p50_latency,
+    p75Latency: r.p75_latency,
+    p90Latency: r.p90_latency,
+    packetLoss: r.avg_loss ?? 0,
+    maxPacketLoss: r.max_loss ?? 0,
+    jitter: r.avg_jitter,
+    isOnline: r.successes > 0,
+  }));
 }
 
 /**
@@ -2227,9 +1396,7 @@ export async function getResolverRounds(
   // two are not one resolver's line. Nor are two probes': each asks its own.
   const only = readingFilter(scope);
 
-  const rows = await allSql<{ timestamp: number; details: string }>(
-    database,
-    // The text is looked for before any of it is parsed: on a target that has
+  const rows = await database.all<{ timestamp: number; details: string }>(// The text is looked for before any of it is parsed: on a target that has
     // only lately been given resolvers most rows have none to read.
     `SELECT timestamp, details FROM measurements
      WHERE target_id = ? AND timestamp >= ? AND timestamp <= ? ${only.clause} AND details LIKE '%"resolvers"%'
@@ -2250,10 +1417,8 @@ export async function getResolverRounds(
  */
 export async function getBlacklistReadings(targetId: string, since: number): Promise<Array<{ timestamp: number; details: ProbeDetails }>> {
   const database = await getDatabase();
-  const rows = await allSql<{ timestamp: number; details: string }>(
-    database,
-    `SELECT timestamp, details FROM measurements
-     WHERE target_id = ? AND timestamp >= ? AND details LIKE '%"results"%'
+  const rows = await database.all<{ timestamp: number; details: string }>(`SELECT timestamp, details FROM measurements
+     WHERE target_id = ? AND timestamp >= ? ${readingFilter().clause} AND details LIKE '%"results"%'
      ORDER BY timestamp ASC`,
     [targetId, since]
   );
@@ -2264,27 +1429,33 @@ export async function getBlacklistReadings(targetId: string, since: number): Pro
 }
 
 /**
- * Delete measurements older than the retention window.
+ * Delete measurements older than the retention window, keeping a summary of
+ * each hour of them for as long as `summaryDays` says: null for good, or
+ * undefined for no summaries. Ones made before that was turned off are left.
  *
  * Returns the number of rows removed so the caller can log it; a retention job
  * that silently does nothing is indistinguishable from one that is not running.
  */
-export async function cleanOldMeasurements(daysToKeep: number = 90): Promise<number> {
+export async function cleanOldMeasurements(daysToKeep: number = 90, summaryDays: number | null | undefined = retention().summaries): Promise<number> {
   const database = await getDatabase();
-  const cutoffTime = Date.now() - daysToKeep * 24 * 60 * 60 * 1000;
+  const daysAgo = (days: number) => Math.floor(Date.now() - days * 24 * 60 * 60 * 1000);
+  const cutoffTime = daysAgo(daysToKeep);
 
-  const removed = await new Promise<number>((resolve, reject) => {
-    database.run('DELETE FROM measurements WHERE timestamp < ?', [cutoffTime], function (err) {
-      if (err) reject(err);
-      else resolve(this.changes);
-    });
-  });
+  let removed = 0;
+  if (summaryDays === undefined) {
+    removed = await database.run('DELETE FROM measurements WHERE timestamp < ?', [cutoffTime]);
+  } else {
+    if (summaryDays !== null) {
+      removed = await database.run('DELETE FROM measurements WHERE timestamp < ?', [Math.min(cutoffTime, daysAgo(summaryDays))]);
+      await database.run('DELETE FROM hourly_readings WHERE hour < ?', [daysAgo(summaryDays)]);
+    }
+    removed += await summariseBefore(database, cutoffTime);
+  }
 
   // A probe taken off a monitor is listed only while readings of it remain.
-  await runSql(
-    database,
-    `DELETE FROM target_probes WHERE removed_at IS NOT NULL
-       AND NOT EXISTS (SELECT 1 FROM measurements m WHERE m.target_id = target_probes.target_id AND m.probe = target_probes.probe)`
+  await database.run(`DELETE FROM target_probes WHERE removed_at IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM measurements m WHERE m.target_id = target_probes.target_id AND m.probe = target_probes.probe)
+       AND NOT EXISTS (SELECT 1 FROM hourly_readings h WHERE h.target_id = target_probes.target_id AND h.probe = target_probes.probe)`
   );
   return removed;
 }
@@ -2292,7 +1463,7 @@ export async function cleanOldMeasurements(daysToKeep: number = 90): Promise<num
 /**
  * Recent measurements for every target, newest last, capped per target.
  *
- * Feeds the sparkline traces in the sidebar. One window-function query rather
+ * Feeds the sparkline traces in the sidebar. One query rather
  * than one query per target, so adding targets does not multiply round trips.
  *
  * Rows sharing a target and a timestamp are one round of a target probed over
@@ -2310,61 +1481,35 @@ export async function getRecentSeriesForAllTargets(
   const limit = Math.min(120, Math.max(2, Math.floor(pointsPerTarget)));
   const from = probe ? '?' : "COALESCE(tp.probe, 'local')";
 
-  return new Promise((resolve, reject) => {
-    database.all(
-      `
-      SELECT target_id, timestamp, latency, packet_loss, success
-      FROM (
-        SELECT m.target_id, m.timestamp,
-               AVG(m.latency) AS latency,
-               -- A failed probe with no recorded loss lost everything.
-               MAX(COALESCE(m.packet_loss, CASE WHEN m.success = 1 THEN 0 ELSE 100 END)) AS packet_loss,
-               MIN(m.success) AS success,
-               ROW_NUMBER() OVER (PARTITION BY m.target_id ORDER BY m.timestamp DESC) AS rn
-        FROM targets t
-        LEFT JOIN target_probes tp ON tp.target_id = t.id AND tp.position = 0 AND tp.removed_at IS NULL
-        -- Only the newest rows of each target are looked at, found through the
-        -- (target_id, timestamp) index. A target probed over both families
-        -- has two rows per reading, so twice the limit is read and the
-        -- ROW_NUMBER below keeps the newest readings among them. Looking at
-        -- every row there is took longer the more history was kept.
-        CROSS JOIN measurements m ON m.target_id = t.id AND m.probe = ${from}
-          AND m.timestamp >= COALESCE(
-            (SELECT timestamp FROM measurements WHERE target_id = t.id AND probe = ${from} ORDER BY timestamp DESC LIMIT 1 OFFSET ?),
-            0
-          )
-        GROUP BY m.target_id, m.timestamp
-      )
-      WHERE rn <= ?
-      ORDER BY target_id ASC, timestamp ASC
-      `,
-      probe ? [probe, probe, limit * 2 - 1, limit] : [limit * 2 - 1, limit],
-      (err, rows) => {
-        if (err) {
-          reject(err);
-          return;
-        }
+  const rows = await database.all<{
+    target_id: string;
+    timestamp: number;
+    latency: number | null;
+    packet_loss: number;
+  }>(
+    `SELECT t.id AS target_id, r.*
+     FROM targets t
+     LEFT JOIN target_probes tp ON tp.target_id = t.id AND tp.position = 0 AND tp.removed_at IS NULL
+     -- Only the newest rows of each target are looked at. A target probed over
+     -- both families has two rows per reading, so twice the limit is read, and
+     -- the newest readings among them kept.
+     CROSS JOIN LATERAL (
+       SELECT timestamp, AVG(latency) AS latency,
+              -- A failed probe with no recorded loss lost everything.
+              MAX(COALESCE(packet_loss, CASE WHEN success = 1 THEN 0 ELSE 100 END)) AS packet_loss
+       FROM (
+         SELECT timestamp, latency, packet_loss, success FROM measurements
+         WHERE target_id = t.id AND probe = ${from}
+         ORDER BY timestamp DESC LIMIT ?
+       ) newest
+       GROUP BY timestamp
+       ORDER BY timestamp DESC LIMIT ?
+     ) r
+     ORDER BY t.id ASC, r.timestamp ASC`,
+    [...(probe ? [probe] : []), limit * 2, limit]
+  );
 
-        const series: Record<string, SparklinePoint[]> = {};
-
-        for (const row of (rows ?? [])) {
-          const r = row as {
-            target_id: string;
-            timestamp: number;
-            latency: number | null;
-            packet_loss: number | null;
-            success: number;
-          };
-
-          (series[r.target_id] ??= []).push({
-            timestamp: r.timestamp,
-            latency: r.latency,
-            packetLoss: r.packet_loss ?? (r.success === 1 ? 0 : 100),
-          });
-        }
-
-        resolve(series);
-      }
-    );
-  });
+  const series: Record<string, SparklinePoint[]> = {};
+  for (const r of rows) (series[r.target_id] ??= []).push({ timestamp: r.timestamp, latency: r.latency, packetLoss: r.packet_loss });
+  return series;
 }

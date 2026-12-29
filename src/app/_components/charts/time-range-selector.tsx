@@ -1,10 +1,12 @@
 'use client'
 
+import { useMemo, useSyncExternalStore } from 'react'
 import { motion } from 'motion/react'
 import { Select } from '@/components/arc/select/select'
 import SegmentedControl from '@/components/arc/segmented-control/segmented-control'
 import type { TimeRange } from '@/types/probe'
 import { TIME_RANGE_CONFIG } from '@/types/probe'
+import { rangesFor, shownHistoryDays } from '@/lib/charts/history'
 
 interface TimeRangeSelectorProps {
   value: TimeRange
@@ -15,22 +17,29 @@ interface TimeRangeSelectorProps {
   shortest?: TimeRange
 }
 
-const RANGES = Object.keys(TIME_RANGE_CONFIG) as TimeRange[]
+/** Never changes while a page is open. Before it is known, the ranges there always are. */
+const subscribe = () => () => {}
+const USUAL_DAYS = 90
 
 /**
  * Which period the charts show.
  *
- * Every range is one press away and all of them are on screen at once: with
- * nine there is still room for that, and a menu would hide the choice behind
- * a press of its own. What makes nine fit is that each is written the short
- * way (`6h`, `30d`). Where the pane is too narrow for all nine, the control
- * scrolls sideways and keeps the chosen one in view.
+ * Every range is one press away and all of them are on screen at once: there
+ * is room for that, and a menu would hide the choice behind a press of its
+ * own. What makes them fit is that each is written the short way (`6h`,
+ * `30d`). Where the pane is too narrow for all of them, the control scrolls
+ * sideways and keeps the chosen one in view. Those past 90 days are there only
+ * where history is kept for that long.
  */
 export function TimeRangeSelector({ value, onChange, busy = false, shortest }: TimeRangeSelectorProps) {
-  const ranges = RANGES.slice(shortest ? RANGES.indexOf(shortest) : 0)
+  const days = useSyncExternalStore(subscribe, shownHistoryDays, () => USUAL_DAYS)
+  const ranges = useMemo(() => {
+    const offered = rangesFor(days)
+    return offered.slice(shortest ? offered.indexOf(shortest) : 0)
+  }, [days, shortest])
   return (
     <div className="relative flex min-w-0 max-w-full">
-      {/* On a phone the nine do not fit and a scrolling row hides some of them, so it is a list there. */}
+      {/* On a phone they do not fit and a scrolling row hides some of them, so it is a list there. */}
       <div className="w-full @md/main:hidden">
         <Select
           label="Time range"

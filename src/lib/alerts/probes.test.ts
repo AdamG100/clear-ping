@@ -7,7 +7,8 @@ import type { ProbeResult } from '@/types/probe'
 const dbFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'clearping-alert-probes-')), 'test.db')
 process.env.CLEARPING_DB_PATH = dbFile
 
-const { initDatabase, closeDatabase, createTarget, getDatabase } = await import('../db/database')
+const { initDatabase, closeDatabase, getDatabase } = await import('../db/open')
+const { createTarget } = await import('../db/database')
 const { createAlert, evaluateAlerts, getAlerts, parseAlertInput, updateAlert, withProbesNow } = await import('./store')
 const { getAlertEvents } = await import('./history')
 

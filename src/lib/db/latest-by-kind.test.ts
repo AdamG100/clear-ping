@@ -7,7 +7,8 @@ import type { ProbeType } from '@/types/probe'
 const dbFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'clearping-latest-kinds-')), 'test.db')
 process.env.CLEARPING_DB_PATH = dbFile
 
-const { initDatabase, closeDatabase, createTarget, storeMeasurement, getLatestMeasurementForAllTargets } = await import('./database')
+const { initDatabase, closeDatabase } = await import('./open')
+const { createTarget, storeMeasurement, getLatestMeasurementForAllTargets } = await import('./database')
 
 const KINDS: Array<{ id: string; probeType: ProbeType; host: string }> = [
   { id: 'cron', probeType: 'heartbeat', host: 'cron-example' },
@@ -31,7 +32,6 @@ describe('the latest reading of a monitor that is not timed', () => {
   it('is attached for a cron job, an SSL certificate and a domain, whatever the latency', async () => {
     for (const [index, kind] of KINDS.entries()) {
       await storeMeasurement({
-        id: `m-${kind.id}`,
         targetId: kind.id,
         timestamp: new Date(Date.parse('2026-08-19T12:00:00.000Z') + index * 1000),
         latency: null,

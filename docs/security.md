@@ -401,7 +401,8 @@ applies to everyone.
   is typed in.
 
 How long readings and saved routes are kept is set where ClearPing runs, with
-`CLEARPING_RETENTION_DAYS` (90 days unless set); the page shows it.
+`CLEARPING_RETENTION_DAYS` (90 days unless set) and `CLEARPING_SUMMARY_DAYS`;
+the page shows it.
 
 ## Passwords
 

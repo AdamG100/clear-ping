@@ -17,7 +17,8 @@ import { createProbeAgentServer, type ProbeAgentWork } from '../../../probe-agen
 const dbFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'clearping-agents-')), 'test.db')
 process.env.CLEARPING_DB_PATH = dbFile
 
-const { initDatabase, closeDatabase, createTarget, getDatabase, getHeaderSecrets, getTargetById, updateTarget } = await import('../db/database')
+const { initDatabase, closeDatabase, getDatabase } = await import('../db/open')
+const { createTarget, getHeaderSecrets, getTargetById, updateTarget } = await import('../db/database')
 const agents = await import('./store')
 const { checkProbeAgent, connectProbeAgent, ProbeAgentUnavailableError, runProbes } = await import('./client')
 const { listActivity } = await import('../security/settings-store')
@@ -207,9 +208,7 @@ describe('taking readings through a probe agent', () => {
     await connectProbeAgent(probeAgent.id)
     // What one from before API monitors told the dashboard.
     const database = await getDatabase()
-    await new Promise<void>((resolve, reject) =>
-      database.run('UPDATE probe_agents SET protocol = 1 WHERE id = ?', [probeAgent.id], error => (error ? reject(error) : resolve()))
-    )
+    await database.run('UPDATE probe_agents SET protocol = 1 WHERE id = ?', [probeAgent.id])
 
     vi.mocked(work.probe).mockClear()
     const api = { id: 'old-api', host: 'api.example.com', probeType: 'http' as const, ipVersion: 'auto' as const, probeAgentId: probeAgent.id }
@@ -230,9 +229,7 @@ describe('taking readings through a probe agent', () => {
     await agents.updateProbeAgent(probeAgent.id, { port: running.port })
     await connectProbeAgent(probeAgent.id)
     const database = await getDatabase()
-    await new Promise<void>((resolve, reject) =>
-      database.run('UPDATE probe_agents SET protocol = 2 WHERE id = ?', [probeAgent.id], error => (error ? reject(error) : resolve()))
-    )
+    await database.run('UPDATE probe_agents SET protocol = 2 WHERE id = ?', [probeAgent.id])
 
     vi.mocked(work.probe).mockClear()
     const [reading] = await runProbes({ id: 'old-ssl', host: 'example.com', probeType: 'ssl', ipVersion: 'auto', probeConfig: { port: 443 }, probeAgentId: probeAgent.id })
@@ -335,9 +332,7 @@ describe('taking readings through a probe agent', () => {
     expect(await agents.currentOutageStart(probeAgent.id)).toBeNull()
     // Silent for longer than that: offline.
     const database = await getDatabase()
-    await new Promise<void>((resolve, reject) =>
-      database.run('UPDATE probe_agents SET last_seen_at = ? WHERE id = ?', [Date.now() - 10 * 60_000, probeAgent.id], error => (error ? reject(error) : resolve()))
-    )
+    await database.run('UPDATE probe_agents SET last_seen_at = ? WHERE id = ?', [Date.now() - 10 * 60_000, probeAgent.id])
     expect(await checkProbeAgent((await agents.getProbeAgentConnection(probeAgent.id))!)).toBe('offline')
     expect(await agents.currentOutageStart(probeAgent.id)).not.toBeNull()
 

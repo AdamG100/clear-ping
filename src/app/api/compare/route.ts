@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAllTargets, getBucketedMeasurements, getResolverRounds, getTargetStatistics } from '@/lib/db/database';
+import { finestBucket, getAllTargets, getBucketedMeasurements, getResolverRounds, getTargetStatistics } from '@/lib/db/database';
 import { resolverSeries } from '@/lib/charts/dns-resolver-series';
 import { isDualStack } from '@/lib/probes/host';
 import { initializeServer } from '@/lib/init';
@@ -82,14 +82,16 @@ async function handleGET(request: NextRequest) {
     const resolverLines: Promise<ComparisonSeries[]>[] = [];
 
     const wanted: Array<{ targetId: string; probe: ProbeId; family: AddressFamily | null }> = [];
-    for (const { targetId, probe } of lines.slice(0, MAX_COMPARED_TARGETS)) {
+    const compared = lines.slice(0, MAX_COMPARED_TARGETS);
+    const bucketMs = await finestBucket(compared.map(line => line.targetId), startTime, endTime, window.bucketMs);
+    for (const { targetId, probe } of compared) {
       const target = known.get(targetId)!;
 
       const resolvers = target.probeType === 'dns' ? target.probeConfig?.resolvers ?? [] : [];
       if (byResolver && resolvers.length > 0) {
         resolverLines.push(
           getResolverRounds(targetId, startTime, endTime, { family: ofFamily ?? undefined, probe }).then(rounds =>
-            resolverSeries(targetId, rounds, window.bucketMs, resolvers).map(line => ({
+            resolverSeries(targetId, rounds, bucketMs, resolvers).map(line => ({
               targetId,
               probe,
               family: ofFamily,
@@ -111,7 +113,7 @@ async function handleGET(request: NextRequest) {
         wanted.map(async ({ targetId, probe, family }) => {
           const scope = { probe, family: family ?? undefined };
           const [buckets, statistics] = await Promise.all([
-            getBucketedMeasurements(targetId, startTime, endTime, window.bucketMs, scope),
+            getBucketedMeasurements(targetId, startTime, endTime, bucketMs, scope),
             getTargetStatistics(targetId, startTime, endTime, scope),
           ]);
           return { targetId, probe, family, buckets, statistics };
@@ -122,7 +124,7 @@ async function handleGET(request: NextRequest) {
 
     return NextResponse.json({
       series,
-      bucketMs: window.bucketMs,
+      bucketMs,
       start: window.start,
       end: window.end,
     });

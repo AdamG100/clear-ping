@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
-import Database from 'better-sqlite3'
-import { SqliteDialect } from 'kysely'
+import { PostgresDialect } from 'kysely'
+import type { Pool } from 'pg'
 import { betterAuth, type BetterAuthOptions } from 'better-auth'
 import { APIError, createAuthMiddleware } from 'better-auth/api'
 import { getMigrations } from 'better-auth/db/migration'
@@ -9,13 +9,13 @@ import { passkey } from '@better-auth/passkey'
 import { createAccessControl } from 'better-auth/plugins/access'
 import { adminAc, defaultStatements, userAc } from 'better-auth/plugins/admin/access'
 import { apiKey } from '@better-auth/api-key'
-import { databasePath, getDatabase } from '../db/database'
+import type { Database } from '../db/connection'
+import { getDatabaseAndPool } from '../db/open'
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from './credentials'
-import { discover, getSsoConfig, groupsOf, inAllowedGroup, ssoRole, ssoUsable, usernameFrom, type Claims, type SsoConfig } from './oidc'
+import { discover, getSsoConfig, groupsOf, inAllowedGroup, SSO_DEFAULTS, ssoRole, ssoUsable, usernameFrom, type Claims, type SsoConfig } from './oidc'
 import { ROLE_LABEL, type Role } from './roles'
 import { hashPassword, KEY_PREFIX, newToken, verifyPassword } from './secrets'
-import { keptDetail, securitySwitches } from './settings-store'
-import type { Actor, Via } from './store'
+import { recordSecurityActivity, securitySwitches } from './settings-store'
 
 /**
  * Sign-in, run by Better Auth (https://better-auth.com).
@@ -81,56 +81,25 @@ const SESSION_DAYS = 30
 /** How long a password reset code from the server log works for. */
 export const RESET_CODE_MINUTES = 15
 
-// â”€â”€â”€ The database â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── The database ──────────────────────────────────────────────────────────────
 
-/**
- * The connection sign-in uses: the same file as the rest of ClearPing, opened
- * with better-sqlite3, which Better Auth's SQLite support is built on. WAL and
- * a busy timeout let the two connections share it.
- */
-function openDatabase(): Database.Database {
-  const db = new Database(databasePath())
-  db.pragma('journal_mode = WAL')
-  db.pragma('busy_timeout = 5000')
-  db.pragma('foreign_keys = ON')
-  return db
+/** ClearPing's database, and the connections to it that Better Auth asks its own queries on. */
+interface AuthDb {
+  database: Database
+  pool: Pool
 }
 
 /** The secret that signs cookies, made once and kept if not given. */
-function authSecret(db: Database.Database): string {
+async function authSecret(database: Database): Promise<string> {
   const given = process.env.BETTER_AUTH_SECRET?.trim() || process.env.AUTH_SECRET?.trim()
   if (given) return given
-  const row = db.prepare("SELECT value FROM settings WHERE key = 'auth.secret'").get() as { value: string } | undefined
+  const kept = () => database.get<{ value: string }>("SELECT value FROM settings WHERE key = 'auth.secret'")
+  const row = await kept()
   if (row?.value) return row.value
   const made = randomBytes(32).toString('base64url')
-  db.prepare("INSERT INTO settings (key, value) VALUES ('auth.secret', ?) ON CONFLICT(key) DO NOTHING").run(made)
-  return (db.prepare("SELECT value FROM settings WHERE key = 'auth.secret'").get() as { value: string }).value
+  await database.run("INSERT INTO settings (key, value) VALUES ('auth.secret', ?) ON CONFLICT (key) DO NOTHING", [made])
+  return (await kept())!.value
 }
-
-/**
- * Note something in the activity record, on sign-in's own connection. What
- * Better Auth does it does inside a transaction on this connection, and a
- * write from ClearPing's other connection meanwhile would wait for it to end,
- * while it waits for the write: the entry goes into the transaction instead.
- * Never throws, as recordActivity does not.
- */
-function recordOnAuthDb(db: Database.Database, actor: Actor, via: Via, action: string, detail?: string): void {
-  try {
-    db.prepare('INSERT INTO activity (at, actor_kind, actor_id, actor_name, via, action, detail) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
-      Date.now(),
-      actor.kind,
-      actor.kind === 'anonymous' ? null : actor.id,
-      actor.name,
-      via,
-      action,
-      keptDetail(action, detail)
-    )
-  } catch (error) {
-    console.error('[Activity] Could not record:', action, error)
-  }
-}
-
-// â”€â”€â”€ Single sign-on â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 /**
  * What the provider said about whoever is signing in, for the moment between
@@ -162,7 +131,7 @@ function idTokenClaims(idToken: string | null | undefined): Record<string, unkno
   }
 }
 
-function ssoProvider(db: Database.Database, config: SsoConfig) {
+function ssoProvider(config: SsoConfig) {
   return {
     providerId: SSO_PROVIDER_ID,
     name: config.label,
@@ -202,7 +171,7 @@ function ssoProvider(db: Database.Database, config: SsoConfig) {
       const claims = { ...fromUserinfo, ...fromToken, groups: fromToken.groups ?? fromUserinfo.groups, sub } as Claims
 
       if (!inAllowedGroup(claims, config.allowedGroup)) {
-        recordOnAuthDb(db, { kind: 'anonymous', name: usernameFrom(claims) }, 'dashboard', 'signin.failed', `${config.label}: not in ${config.allowedGroup}`)
+        await recordSecurityActivity({ kind: 'anonymous', name: usernameFrom(claims) }, 'dashboard', 'signin.failed', `${config.label}: not in ${config.allowedGroup}`)
         return null
       }
       keepProfile(claims)
@@ -224,23 +193,46 @@ function ssoProvider(db: Database.Database, config: SsoConfig) {
   }
 }
 
-// â”€â”€â”€ The instance â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── The instance ──────────────────────────────────────────────────────────────
 
 /**
  * Every account's username is unique, ignoring case. A first sign-in through
  * the provider takes the provider's username, or that with a number if it is
  * taken here: an existing account is never taken over by a name that matches.
  */
-function freeUsername(db: Database.Database, wanted: string): string {
+async function freeUsername(database: Database, wanted: string): Promise<string> {
   const base = (wanted.replace(/[^A-Za-z0-9._@-]/g, '').slice(0, 56) || 'user').toLowerCase()
-  const taken = db.prepare('SELECT 1 FROM user WHERE username = ?')
   let name = base
-  for (let n = 2; taken.get(name); n++) name = `${base}-${n}`
+  for (let n = 2; await database.get('SELECT 1 FROM "user" WHERE username = ?', [name]); n++) name = `${base}-${n}`
   return name
 }
 
-function adminCount(db: Database.Database): number {
-  return (db.prepare("SELECT COUNT(*) AS count FROM user WHERE role = 'admin'").get() as { count: number }).count
+interface Account {
+  id: string
+  username: string
+  role: Role
+}
+
+const accountById = (database: Database, id: string) =>
+  database.get<Account & { createdAt: Date }>('SELECT id, username, role, "createdAt" FROM "user" WHERE id = ?', [id])
+
+/**
+ * How many admins there are, from inside a transaction. Every one of them is
+ * held until it ends, so that two changes at once (each admin removing the
+ * other, say) are one after the other, and the second finds one admin left.
+ */
+export async function holdAdmins(tx: Database): Promise<number> {
+  return (await tx.all(`SELECT id FROM "user" WHERE role = 'admin' ORDER BY id FOR UPDATE`)).length
+}
+
+/** Set an account's role, unless that would leave no admin. Returns whether it was set. */
+export function changeRole(database: Database, userId: string, role: Role): Promise<boolean> {
+  return database.transaction(async tx => {
+    const admins = await holdAdmins(tx)
+    const user = await accountById(tx, userId)
+    if (!user || (user.role === 'admin' && role !== 'admin' && admins <= 1)) return false
+    return (await tx.run('UPDATE "user" SET role = ?, "updatedAt" = ? WHERE id = ?', [role, new Date(), userId])) > 0
+  })
 }
 
 /**
@@ -254,16 +246,15 @@ function defaultSite(sso: SsoConfig): string {
   return sso.redirectUri ? new URL(sso.redirectUri).hostname : 'localhost'
 }
 
-function buildOptions(db: Database.Database, secret: string, sso: SsoConfig, site: string) {
+function buildOptions({ database, pool }: AuthDb, secret: string, sso: SsoConfig, site: string) {
   const usable = ssoUsable(sso)
 
   return {
     appName: 'ClearPing',
-    // Without transactions. SQLite through better-sqlite3 is one connection,
-    // and inside a transaction Better Auth's username plugin still looks a
-    // name up outside it: the lookup waits for the transaction, which waits for
-    // the lookup, and a first sign-in through the provider never finishes.
-    database: { dialect: new SqliteDialect({ database: db }), type: 'sqlite' as const, transaction: false },
+    // Without transactions. Better Auth would keep one open while the hooks
+    // below read and change the same rows on connections of their own, and each
+    // would wait for the other.
+    database: { dialect: new PostgresDialect({ pool }), type: 'postgres' as const, transaction: false },
     secret,
     basePath: '/api/auth',
     // The address the provider knows this site by, where there is one;
@@ -308,12 +299,10 @@ function buildOptions(db: Database.Database, secret: string, sso: SsoConfig, sit
       // Whoever had the old password is signed out with it.
       revokeSessionsOnPasswordReset: true,
       onPasswordReset: async ({ user }: { user: { id: string } }) => {
-        const row = db.prepare('SELECT id, username, role FROM user WHERE id = ?').get(user.id) as
-          | { id: string; username: string; role: Role }
-          | undefined
+        const row = await accountById(database, user.id)
         // Both are Better Auth reset codes: the primary account's from the log,
         // and any other's from a password link an admin made (store.ts).
-        if (row) recordOnAuthDb(db, { kind: 'user', id: row.id, name: row.username, role: row.role }, 'dashboard', 'account.password.reset', 'With a one-time code: from the server log, or a password link')
+        if (row) await recordSecurityActivity({ kind: 'user', id: row.id, name: row.username, role: row.role }, 'dashboard', 'account.password.reset', 'With a one-time code: from the server log, or a password link')
       },
     },
     session: {
@@ -365,7 +354,7 @@ function buildOptions(db: Database.Database, secret: string, sso: SsoConfig, sit
         startingCharactersConfig: { shouldStore: true, charactersLength: KEY_PREFIX.length + 6 },
         rateLimit: { enabled: false },
       }),
-      ...(usable ? [genericOAuth({ config: [ssoProvider(db, sso)] })] : []),
+      ...(usable ? [genericOAuth({ config: [ssoProvider(sso)] })] : []),
       // Codes from an authenticator app, asked for after the password. Signing
       // in through the provider or with a passkey is not asked for one: the
       // provider has its own, and a passkey is already two factors in one.
@@ -399,12 +388,12 @@ function buildOptions(db: Database.Database, secret: string, sso: SsoConfig, sit
             const sub = String((user as Record<string, unknown>).sub ?? '')
             const claims = sub ? profileFor(sub) : null
             const role: Role = (claims && ssoRole(claims, sso)) || sso.newAccountRole
-            const username = freeUsername(db, String(user.username ?? user.name ?? 'user'))
+            const username = await freeUsername(database, String(user.username ?? user.name ?? 'user'))
             return { data: { ...user, username, displayUsername: username, role } }
           },
           after: async (user, context) => {
             if (context?.path !== '/callback/:id') return
-            recordOnAuthDb(db, 
+            await recordSecurityActivity(
               { kind: 'user', id: user.id, name: String(user.username), role: (user.role as Role) ?? 'viewer' },
               'dashboard',
               'account.create',
@@ -417,8 +406,10 @@ function buildOptions(db: Database.Database, secret: string, sso: SsoConfig, sit
           before: async (changes, context) => {
             const id = (context?.body as { userId?: string } | undefined)?.userId ?? (changes as { id?: string }).id
             if (changes.role === undefined || changes.role === 'admin' || !id) return
-            const current = db.prepare('SELECT role FROM user WHERE id = ?').get(id) as { role: string } | undefined
-            if (current?.role === 'admin' && adminCount(db) <= 1) return false
+            const current = await accountById(database, id)
+            if (current?.role !== 'admin') return
+            const others = await database.get(`SELECT 1 FROM "user" WHERE role = 'admin' AND id <> ?`, [id])
+            if (!others) return false
           },
         },
       },
@@ -427,11 +418,10 @@ function buildOptions(db: Database.Database, secret: string, sso: SsoConfig, sit
           // An existing account linked to the provider: by choice, signed in, from Settings.
           after: async (account, context) => {
             if (account.providerId !== SSO_PROVIDER_ID || context?.path !== '/callback/:id') return
-            const user = db.prepare('SELECT id, username, role, createdAt FROM user WHERE id = ?').get(account.userId) as
-              | { id: string; username: string; role: Role; createdAt: number }
-              | undefined
-            if (!user || Date.now() - Number(user.createdAt) < 5_000) return
-            recordOnAuthDb(db, { kind: 'user', id: user.id, name: user.username, role: user.role }, 'dashboard', 'account.sso.link', sso.label)
+            const user = await accountById(database, account.userId)
+            // One made a moment ago is a first sign-in, which is noted as that.
+            if (!user || Date.now() - user.createdAt.getTime() < 5_000) return
+            await recordSecurityActivity({ kind: 'user', id: user.id, name: user.username, role: user.role }, 'dashboard', 'account.sso.link', sso.label)
           },
         },
       },
@@ -445,37 +435,33 @@ function buildOptions(db: Database.Database, secret: string, sso: SsoConfig, sit
            */
           before: async (session, context) => {
             if (context?.path !== '/callback/:id') return
-            const account = db
-              .prepare('SELECT accountId, idToken FROM account WHERE userId = ? AND providerId = ? ORDER BY updatedAt DESC LIMIT 1')
-              .get(session.userId, SSO_PROVIDER_ID) as { accountId: string; idToken: string | null } | undefined
+            const account = await database.get<{ accountId: string; idToken: string | null }>(
+              'SELECT "accountId", "idToken" FROM account WHERE "userId" = ? AND "providerId" = ? ORDER BY "updatedAt" DESC LIMIT 1',
+              [session.userId, SSO_PROVIDER_ID]
+            )
             const sid = idTokenClaims(account?.idToken).sid
             const claims = account ? profileFor(account.accountId) : null
             const groupRole = claims ? ssoRole(claims, sso) : null
             if (groupRole) {
-              const user = db.prepare('SELECT id, username, role FROM user WHERE id = ?').get(session.userId) as
-                | { id: string; username: string; role: Role }
-                | undefined
+              const user = await accountById(database, session.userId)
               if (user && user.role !== groupRole) {
                 const actor = { kind: 'user' as const, id: user.id, name: user.username, role: user.role }
-                if (user.role === 'admin' && adminCount(db) <= 1) {
-                  recordOnAuthDb(db, actor, 'dashboard', 'account.role', `Kept as ${ROLE_LABEL[user.role]}: the only admin is never made anything else`)
+                if (await changeRole(database, user.id, groupRole)) {
+                  await recordSecurityActivity(actor, 'dashboard', 'account.role', `${ROLE_LABEL[user.role]} to ${ROLE_LABEL[groupRole]}, by their groups at ${sso.label}`)
                 } else {
-                  db.prepare('UPDATE user SET role = ? WHERE id = ?').run(groupRole, user.id)
-                  recordOnAuthDb(db, actor, 'dashboard', 'account.role', `${ROLE_LABEL[user.role]} to ${ROLE_LABEL[groupRole]}, by their groups at ${sso.label}`)
+                  await recordSecurityActivity(actor, 'dashboard', 'account.role', `Kept as ${ROLE_LABEL[user.role]}: the only admin is never made anything else`)
                 }
               }
             }
             return { data: { ...session, viaSso: true, ssoSid: typeof sid === 'string' && sid ? sid : null } }
           },
           after: async (session, context) => {
-            db.prepare('UPDATE user SET lastLoginAt = ? WHERE id = ?').run(Date.now(), session.userId)
+            await database.run('UPDATE "user" SET "lastLoginAt" = ? WHERE id = ?', [new Date(), session.userId])
             if (context?.path !== '/callback/:id') return
-            const user = db.prepare('SELECT id, username, role FROM user WHERE id = ?').get(session.userId) as
-              | { id: string; username: string; role: Role }
-              | undefined
+            const user = await accountById(database, session.userId)
             if (user) {
               const from = String(session.ipAddress ?? 'unknown')
-              recordOnAuthDb(db, { kind: 'user', id: user.id, name: user.username, role: user.role }, 'dashboard', 'signin', `With ${sso.label}, from ${from}`)
+              await recordSecurityActivity({ kind: 'user', id: user.id, name: user.username, role: user.role }, 'dashboard', 'signin', `With ${sso.label}, from ${from}`)
             }
           },
         },
@@ -488,51 +474,31 @@ type Auth = ReturnType<typeof betterAuth<ReturnType<typeof buildOptions>>>
 
 interface Instance {
   key: string
+  /** The connections it was made with. After the database is opened again, they are others. */
+  pool: Pool
   auth: Auth
 }
 
-interface Holder {
-  /** One connection for as long as the process runs. */
-  db: Database.Database | null
-  /** The instances made, by the site name they are for ('' for the general one). */
-  instances: Map<string, Instance>
-  /** Instances being made, which every request in the meantime waits for. */
-  building: Map<string, { key: string; done: Promise<Instance> }>
-  /** Bringing the tables up to date, done once for each set of settings however many instances are made. */
-  prepared: Map<string, Promise<void>>
-}
+/** The instances made, by the site name they are for ('' for the general one). */
+type Instances = Map<string, Instance>
 
-const INSTANCE_KEY = Symbol.for('clearping.auth.v2')
-function holder(): Holder {
-  const store = globalThis as typeof globalThis & { [INSTANCE_KEY]?: Holder }
-  return (store[INSTANCE_KEY] ??= { db: null, instances: new Map(), building: new Map(), prepared: new Map() })
+const INSTANCES_KEY = Symbol.for('clearping.auth.v3')
+function instances(): Instances {
+  const store = globalThis as typeof globalThis & { [INSTANCES_KEY]?: Instances }
+  return (store[INSTANCES_KEY] ??= new Map())
 }
 
 /** How many site names get an instance of their own before the oldest are let go. */
 const MAX_SITE_INSTANCES = 8
 
 /**
- * Make an instance: Better Auth's tables first (it checks them as soon as it
- * starts), then the accounts moved across. A site name comes from the request,
- * so a new one must cost next to nothing: that work is done once.
+ * Make Better Auth's tables, or add what a newer version of it needs. Part of
+ * opening the database (db/open.ts), so they are there before anything asks
+ * for them. What tables there are does not depend on any setting.
  */
-async function build(db: Database.Database, secret: string, sso: SsoConfig, key: string, site: string): Promise<Instance> {
-  const options = buildOptions(db, secret, sso, site)
-  const state = holder()
-  const settings = JSON.stringify([secret, sso, databasePath()])
-  let prepared = state.prepared.get(settings)
-  if (!prepared) {
-    prepared = (async () => {
-      const { runMigrations } = await getMigrations(options)
-      await runMigrations()
-      const { moveLegacyAccounts } = await import('./auth-migration')
-      await moveLegacyAccounts(db)
-    })()
-    state.prepared.set(settings, prepared)
-    prepared.catch(() => state.prepared.delete(settings))
-  }
-  await prepared
-  return { key, auth: betterAuth(options) }
+export async function makeAuthTables(db: AuthDb): Promise<void> {
+  const { runMigrations } = await getMigrations(buildOptions(db, 'not used to make tables', SSO_DEFAULTS, 'localhost'))
+  await runMigrations()
 }
 
 /**
@@ -546,36 +512,23 @@ async function build(db: Database.Database, secret: string, sso: SsoConfig, key:
  * so a session made by any of them is a session to all.
  */
 export async function getAuth(site?: string): Promise<Auth> {
-  // ClearPing's own tables first: the settings, and the accounts to move across.
-  await getDatabase()
+  const db = await getDatabaseAndPool()
   const sso = await getSsoConfig()
-  const state = holder()
-  state.db ??= openDatabase()
-  const db = state.db
-  const secret = authSecret(db)
+  const secret = await authSecret(db.database)
   const slot = site ?? ''
-  const key = JSON.stringify([secret, sso, databasePath(), slot])
+  const key = JSON.stringify([secret, sso, slot])
 
-  const current = state.instances.get(slot)
-  if (current?.key === key) return current.auth
-  let building = state.building.get(slot)
-  if (building?.key !== key) {
-    // A site name comes from the request, so there is a limit to how many are kept.
-    if (slot && !state.instances.has(slot) && state.instances.size > MAX_SITE_INSTANCES) {
-      for (const name of state.instances.keys()) if (name) { state.instances.delete(name); break }
-    }
-    const done = build(db, secret, sso, key, site ?? defaultSite(sso)).then(instance => {
-      state.instances.set(slot, instance)
-      if (ssoUsable(sso)) scheduleProviderCheck(slot, instance)
-      return instance
-    })
-    building = { key, done }
-    state.building.set(slot, building)
-    done.finally(() => {
-      if (state.building.get(slot)?.done === done) state.building.delete(slot)
-    }).catch(() => {})
+  const made = instances()
+  const current = made.get(slot)
+  if (current?.key === key && current.pool === db.pool) return current.auth
+  // A site name comes from the request, so there is a limit to how many are kept.
+  if (slot && !current && made.size > MAX_SITE_INSTANCES) {
+    for (const name of made.keys()) if (name) { made.delete(name); break }
   }
-  return (await building.done).auth
+  const instance = { key, pool: db.pool, auth: betterAuth(buildOptions(db, secret, sso, site ?? defaultSite(sso))) }
+  made.set(slot, instance)
+  if (ssoUsable(sso)) scheduleProviderCheck(slot, instance)
+  return instance.auth
 }
 
 /** Drop an instance whose provider was not reached, so the next request makes one that tries again. */
@@ -585,29 +538,12 @@ function scheduleProviderCheck(slot: string, instance: Instance) {
       const context = await instance.auth.$context
       if (context.socialProviders.some(provider => provider.id === SSO_PROVIDER_ID)) return
       setTimeout(() => {
-        const state = holder()
-        if (state.instances.get(slot) === instance) state.instances.set(slot, { ...instance, key: '' })
+        if (instances().get(slot) === instance) instances().set(slot, { ...instance, key: '' })
       }, 60_000)
     } catch {
       // A failed check leaves the instance as it is.
     }
   })()
-}
-
-/** The database connection sign-in uses, for reading its tables. */
-export async function authDatabase(): Promise<Database.Database> {
-  await getAuth()
-  return holder().db!
-}
-
-/** Close sign-in's connection: for the tests, and for a clean shutdown. */
-export function closeAuth(): void {
-  const state = holder()
-  state.db?.close()
-  state.db = null
-  state.instances.clear()
-  state.building.clear()
-  state.prepared.clear()
 }
 
 /** Whether sign-in through the provider is set up and its configuration was read. */

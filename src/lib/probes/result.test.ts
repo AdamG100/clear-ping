@@ -65,13 +65,13 @@ describe('worstOf', () => {
 
 describe('measurementFrom', () => {
   it('keeps a zero as a reading rather than treating it as missing', () => {
-    const stored = measurementFrom('id-1', result({ packetLoss: 0, jitter: 0, family: 6 }))
+    const stored = measurementFrom(result({ packetLoss: 0, jitter: 0, family: 6 }))
 
-    expect(stored).toMatchObject({ id: 'id-1', targetId: 't', packetLoss: 0, jitter: 0, family: 6 })
+    expect(stored).toMatchObject({ targetId: 't', packetLoss: 0, jitter: 0, family: 6 })
   })
 
   it('stores percentiles a probe did not report as absent', () => {
-    const stored = measurementFrom('id-2', result({}))
+    const stored = measurementFrom(result({}))
     expect(stored.p50Latency).toBeNull()
     expect(stored.minLatency).toBeNull()
   })

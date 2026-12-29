@@ -1,5 +1,5 @@
 import { newToken, tokenHash } from '../security/secrets';
-import { getDatabase } from '../db/database';
+import { getDatabase } from '../db/open';
 
 /**
  * What is kept for each cron job monitor: the token its URL carries, and when
@@ -34,21 +34,19 @@ function recordOf(row: Row): HeartbeatRecord {
   return { targetId: row.target_id, token: row.token, lastPingAt: row.last_ping_at, lastStartAt: row.last_start_at, lastMissAt: row.last_miss_at };
 }
 
-async function run(sql: string, params: unknown[]): Promise<void> {
-  const database = await getDatabase();
-  await new Promise<void>((resolve, reject) => database.run(sql, params, error => (error ? reject(error) : resolve())));
+async function run(sql: string, params: unknown[] = []): Promise<number> {
+  return (await getDatabase()).run(sql, params);
 }
 
 async function all<T>(sql: string, params: unknown[] = []): Promise<T[]> {
-  const database = await getDatabase();
-  return new Promise<T[]>((resolve, reject) => database.all(sql, params, (error, rows) => (error ? reject(error) : resolve((rows ?? []) as T[]))));
+  return (await getDatabase()).all<T>(sql, params);
 }
 
 /** Give a cron job monitor its token, if it has none yet. */
 export async function ensureHeartbeat(targetId: string): Promise<void> {
   const token = newToken(HEARTBEAT_TOKEN_PREFIX);
   await run(
-    'INSERT OR IGNORE INTO heartbeats (target_id, token, token_hash, created_at) VALUES (?, ?, ?, ?)',
+    'INSERT INTO heartbeats (target_id, token, token_hash, created_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING',
     [targetId, token, tokenHash(token), Date.now()]
   );
 }

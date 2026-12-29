@@ -1,9 +1,10 @@
 /**
  * Make the demo database the guides' screenshots are taken from.
  *
- *   npx tsx scripts/demo-data/build.ts <path of the database to make>
+ *   npx tsx scripts/demo-data/build.ts <folder to make it in>
  *
- * Any file already there is replaced. It goes through the dashboard's own
+ * A demo database already there is replaced; a folder with anything else in it
+ * is refused. It goes through the dashboard's own
  * database code, so it stays in step with the migrations, and everything in it
  * is made up (see monitors.ts). The readings end at the moment this runs, so
  * the database is made just before it is looked at.
@@ -16,18 +17,29 @@ import { readingsFor } from './readings'
 
 const target = process.argv[2]
 if (!target) {
-  console.error('Usage: tsx scripts/demo-data/build.ts <path of the database to make>')
+  console.error('Usage: tsx scripts/demo-data/build.ts <folder to make it in>')
   process.exit(1)
 }
 
-const databaseFile = path.resolve(target)
-for (const file of [databaseFile, `${databaseFile}-wal`, `${databaseFile}-shm`]) fs.rmSync(file, { force: true })
-fs.mkdirSync(path.dirname(databaseFile), { recursive: true })
-process.env.CLEARPING_DB_PATH = databaseFile
+const folder = path.resolve(target)
+// Made by this and nothing else, or it is not for this to delete.
+const MARKER = path.join(folder, 'demo-database')
+if (fs.existsSync(folder) && fs.readdirSync(folder).length > 0 && !fs.existsSync(MARKER)) {
+  console.error(`${folder} has something in it that is not a demo database. Name an empty or a new folder.`)
+  process.exit(1)
+}
+fs.rmSync(folder, { recursive: true, force: true })
+fs.mkdirSync(folder, { recursive: true })
+fs.writeFileSync(MARKER, '')
+// Always the built-in one, whatever server this machine's own settings name.
+process.env.CLEARPING_BUILTIN_POSTGRES = 'true'
+process.env.CLEARPING_DB_PATH = path.join(folder, 'clearping.db')
 
 async function main() {
   // After the path is set: the database code reads it when it opens.
-  const { closeDatabase, createTarget, initDatabase, saveGroupOrders, storeMeasurements } = await import('../../src/lib/db/database')
+  const { closeDatabase, initDatabase } = await import('../../src/lib/db/open')
+  const { stopBuiltInPostgres } = await import('../../src/lib/db/postgres-server')
+  const { createTarget, saveGroupOrders, storeMeasurements } = await import('../../src/lib/db/database')
   const { createProbeAgent, pinProbeAgentCertificate, setProbeAgentState } = await import('../../src/lib/probe-agents/store')
   const { createAlert } = await import('../../src/lib/alerts/store')
   const { noteHeartbeat } = await import('../../src/lib/heartbeat/store')
@@ -37,8 +49,7 @@ async function main() {
 
   const now = Date.now()
   const database = await initDatabase()
-  const run = (sql: string, params: unknown[] = []) =>
-    new Promise<void>((resolve, reject) => database.run(sql, params, error => (error ? reject(error) : resolve())))
+  const run = (sql: string, params: unknown[] = []) => database.run(sql, params)
 
   // Probe agents: two answering, one that went quiet a few hours ago.
   const agentIds: Record<string, string> = { local: 'local' }
@@ -85,15 +96,13 @@ async function main() {
       const until = agent && !agent.online ? now - agent.lastSeenMinutesAgo * 60_000 : Infinity
       const readings = readingsFor(monitor, probe, now)
         .filter(reading => reading.timestamp.getTime() <= until)
-        .map(reading => ({ ...reading, id: `${reading.id}`, targetId: id, probe: agentIds[probe] }))
+        .map(reading => ({ ...reading, targetId: id, probe: agentIds[probe] }))
       for (let from = 0; from < readings.length; from += 400) await storeMeasurements(readings.slice(from, from + 400))
     }
 
     if (monitor.probeType === 'heartbeat') {
-      const [rows] = await new Promise<{ ts: number }[][]>((resolve, reject) =>
-        database.all(`SELECT MAX(timestamp) AS ts FROM measurements WHERE target_id = ? AND success = 1`, [id], (error, found) => (error ? reject(error) : resolve([found as { ts: number }[]])))
-      )
-      await noteHeartbeat(id, { pingAt: rows[0]?.ts ?? now })
+      const last = await database.get<{ ts: number | null }>('SELECT MAX(timestamp) AS ts FROM measurements WHERE target_id = ? AND success = 1', [id])
+      await noteHeartbeat(id, { pingAt: last?.ts ?? now })
     }
   }
 
@@ -117,7 +126,8 @@ async function main() {
       const since = now - (monitor.downMinutes ?? 30) * 60_000 + 6 * 60_000
       await run(`UPDATE alert_targets SET state = 'firing', streak = 20, last_fired_at = ? WHERE alert_id = ? AND target_id = ?`, [since, created.id, targetIds[key]])
       await run(
-        `INSERT OR REPLACE INTO alert_probe_states (alert_id, target_id, probe, in_breach, streak, memory) VALUES (?, ?, 'local', 1, 20, ?)`,
+        `INSERT INTO alert_probe_states (alert_id, target_id, probe, in_breach, streak, memory) VALUES (?, ?, 'local', 1, 20, ?)
+         ON CONFLICT (alert_id, target_id, probe) DO UPDATE SET in_breach = 1, streak = 20, memory = excluded.memory`,
         [created.id, targetIds[key], JSON.stringify({ since, at: now, held: [], recent: [] })]
       )
     }
@@ -132,12 +142,13 @@ async function main() {
   // When each last signed in, so the accounts page is not all "never".
   const lastSeen: Record<string, number> = { sam: 26 * 3_600_000, jo: 5 * 86_400_000, kim: 9 * 86_400_000 }
   for (const [username, ago] of Object.entries(lastSeen)) {
-    await run('UPDATE "user" SET lastLoginAt = ? WHERE username = ?', [now - ago, username])
+    await run('UPDATE "user" SET "lastLoginAt" = ? WHERE username = ?', [new Date(now - ago).toISOString(), username])
   }
   await setSecuritySettings({ loginRequired: true })
 
   await closeDatabase()
-  console.log(`Demo database written to ${databaseFile}: ${DEMO_MONITORS.length} monitors, ${DEMO_PROBE_AGENTS.length} probe agents, ${DEMO_ALERTS.length} alerts, ${DEMO_ACCOUNTS.length} accounts`)
+  await stopBuiltInPostgres()
+  console.log(`Demo database written to ${folder}: ${DEMO_MONITORS.length} monitors, ${DEMO_PROBE_AGENTS.length} probe agents, ${DEMO_ALERTS.length} alerts, ${DEMO_ACCOUNTS.length} accounts`)
 }
 
 main().catch(error => {

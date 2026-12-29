@@ -2,7 +2,7 @@
 
 A self-hosted network monitor in the spirit of Smokeping. It measures your
 hosts, websites, DNS and game servers on a schedule, from your own network and
-from probe agents anywhere else, keeps the history in a single SQLite file, and
+from probe agents anywhere else, keeps the history in PostgreSQL, and
 draws latency as a spread rather than a single line, so a path that is merely
 slow looks different from one that is unstable.
 
@@ -56,8 +56,8 @@ slow looks different from one that is unstable.
   from everyone, and from AI assistants.
 - **Phone to wall display.** The layout follows the screen, and it installs to
   a home screen as an app on Android and iOS.
-- **Nothing else to run.** One container, one SQLite file, no external
-  database. Images for x64 and 64-bit ARM (Raspberry Pi 4 and 5).
+- **Nothing else to run.** One container with the database in it, or a
+  PostgreSQL server of your own if you would rather. Images for x64 and 64-bit ARM (Raspberry Pi 4 and 5).
 
 ## Screenshots
 

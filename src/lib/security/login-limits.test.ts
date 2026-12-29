@@ -9,9 +9,9 @@ import { NextRequest } from 'next/server'
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clearping-login-limits-'))
 process.env.CLEARPING_DB_PATH = path.join(dir, 'test.db')
 
-const { initDatabase, closeDatabase } = await import('../db/database')
+const { initDatabase, closeDatabase } = await import('../db/open')
 const store = await import('./store')
-const { closeAuth, getAuth, placeholderEmail, ssoPlaceholderEmail } = await import('./auth')
+const { getAuth, placeholderEmail, ssoPlaceholderEmail } = await import('./auth')
 const { loginLockedFor, noteLoginFailure, noteLoginSuccess } = await import('./http')
 const { ssoSessionOver } = await import('./oidc')
 const login = await import('@/app/api/auth/login/route')
@@ -45,7 +45,6 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-  closeAuth()
   await closeDatabase()
   fs.rmSync(dir, { recursive: true, force: true })
 })

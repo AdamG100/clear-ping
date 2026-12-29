@@ -8,13 +8,10 @@ const dbFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'clearping-famili
 process.env.CLEARPING_DB_PATH = dbFile
 
 // Imported after the env var is set: the module resolves its path on first use.
+const { initDatabase, closeDatabase } = await import('./open')
 const {
-  initDatabase,
-  closeDatabase,
-  getDatabase,
   createTarget,
   updateTarget,
-  setResolvedAddress,
   storeMeasurement,
   getMeasurements,
   getTargetStatistics,
@@ -29,7 +26,6 @@ const base = Date.parse('2026-08-19T12:00:00.000Z')
 const windowStart = new Date(base - 60_000)
 const windowEnd = new Date(base + 60 * 60_000)
 
-let counter = 0
 
 async function measure(
   targetId: string,
@@ -38,7 +34,6 @@ async function measure(
   fields: { latency: number | null; packetLoss: number; success: boolean; errorMessage?: string }
 ) {
   await storeMeasurement({
-    id: `m-${counter++}`,
     targetId,
     timestamp: new Date(base + minute * 60_000),
     latency: fields.latency,
@@ -180,50 +175,5 @@ describe('getRecentSeriesForAllTargets with a dual-stack target', () => {
   it('carries the worse loss of the pair', async () => {
     const series = (await getRecentSeriesForAllTargets(24))[DUAL]
     expect(series.map(point => point.packetLoss)).toEqual([0, 0, 100])
-  })
-})
-
-describe('readings stored before the family was recorded', () => {
-  const families = async (targetId: string) =>
-    (await getMeasurements(targetId, windowStart, windowEnd)).map(m => m.family)
-
-  it('are filed under the family their target is probed over, on the next start', async () => {
-    await createTarget({ id: 'legacy-v6-address', name: 'a', host: '2001:db8::1', probeType: 'ping', interval: 60, status: 'active' })
-    await createTarget({ id: 'legacy-pinned', name: 'b', host: 'example.org', probeType: 'ping', interval: 60, status: 'active', ipVersion: 'ipv6' })
-    await createTarget({ id: 'legacy-resolved', name: 'c', host: 'example.net', probeType: 'ping', interval: 60, status: 'active' })
-    await createTarget({ id: 'legacy-unknown', name: 'd', host: 'example.edu', probeType: 'ping', interval: 60, status: 'active' })
-    await setResolvedAddress('legacy-resolved', '203.0.113.7')
-
-    for (const id of ['legacy-v6-address', 'legacy-pinned', 'legacy-resolved', 'legacy-unknown']) {
-      await measure(id, 0, undefined, { latency: 9, packetLoss: 0, success: true })
-    }
-    expect(await families('legacy-pinned')).toEqual([undefined])
-
-    // The filing happens as the database is opened, once: a database made
-    // before the family column has never been marked as filed.
-    const database = await getDatabase()
-    await new Promise<void>((resolve, reject) => {
-      database.run("DELETE FROM settings WHERE key = 'upgrade.families-backfilled'", err => (err ? reject(err) : resolve()))
-    })
-    await closeDatabase()
-    await initDatabase()
-
-    expect(await families('legacy-v6-address')).toEqual([6])
-    expect(await families('legacy-pinned')).toEqual([6])
-    expect(await families('legacy-resolved')).toEqual([4])
-    // A name that was never resolved gives nothing to go on, so it is left alone.
-    expect(await families('legacy-unknown')).toEqual([undefined])
-  })
-
-  it('leaves readings that already have a family where they are', async () => {
-    const database = await getDatabase()
-    const count = await new Promise<number>((resolve, reject) => {
-      database.get(
-        'SELECT COUNT(*) AS n FROM measurements WHERE target_id = ? AND family = 6',
-        [DUAL],
-        (err, row) => (err ? reject(err) : resolve((row as { n: number }).n))
-      )
-    })
-    expect(count).toBe(3)
   })
 })

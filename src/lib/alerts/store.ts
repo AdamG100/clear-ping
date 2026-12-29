@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { getDatabase } from '../db/database';
+import { getDatabase } from '../db/open';
 import { describeCondition, parseNotifyUrls } from './delivery';
 import { legacyFieldsOf, parseActions, urlsForTransition, escalations, syncActions } from './actions';
 import { parseQuietHours } from './quiet';
@@ -151,20 +151,11 @@ function stateFromRow(row: AlertTargetRow): AlertTargetState {
 }
 
 async function run(sql: string, params: unknown[] = []): Promise<number> {
-  const db = await getDatabase();
-  return new Promise((resolve, reject) => {
-    db.run(sql, params, function (err) {
-      if (err) reject(err);
-      else resolve(this.changes);
-    });
-  });
+  return (await getDatabase()).run(sql, params);
 }
 
 async function all<T>(sql: string, params: unknown[] = []): Promise<T[]> {
-  const db = await getDatabase();
-  return new Promise((resolve, reject) => {
-    db.all(sql, params, (err, rows) => (err ? reject(err) : resolve((rows ?? []) as T[])));
-  });
+  return (await getDatabase()).all<T>(sql, params);
 }
 
 // ─── Reading and writing alerts ─────────────────────────────────────────────
@@ -524,14 +515,14 @@ async function writeScope(alertId: string, change: { monitors?: string[]; scope?
       await run('DELETE FROM alert_probe_states WHERE alert_id = ? AND target_id = ?', [alertId, targetId]);
     }
     for (const targetId of monitors) {
-      await run('INSERT OR IGNORE INTO alert_targets (alert_id, target_id) VALUES (?, ?)', [alertId, targetId]);
-      await run('INSERT OR IGNORE INTO alert_scope (alert_id, kind, ref) VALUES (?, ?, ?)', [alertId, 'monitor', targetId]);
+      await run('INSERT INTO alert_targets (alert_id, target_id) VALUES (?, ?) ON CONFLICT DO NOTHING', [alertId, targetId]);
+      await run('INSERT INTO alert_scope (alert_id, kind, ref) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', [alertId, 'monitor', targetId]);
     }
   }
   if (change.scope) {
     await run('DELETE FROM alert_scope WHERE alert_id = ? AND kind != ?', [alertId, 'monitor']);
     for (const entry of entries.filter(each => each.kind !== 'monitor')) {
-      await run('INSERT OR IGNORE INTO alert_scope (alert_id, kind, ref) VALUES (?, ?, ?)', [alertId, entry.kind, entry.ref]);
+      await run('INSERT INTO alert_scope (alert_id, kind, ref) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', [alertId, entry.kind, entry.ref]);
     }
   }
 }
@@ -754,7 +745,7 @@ async function evaluateNow(
     if (!covered.includes(probe)) continue;
 
     const tick = ticks.find(each => each.alert_id === alert.id);
-    if (!tick) await run('INSERT OR IGNORE INTO alert_targets (alert_id, target_id) VALUES (?, ?)', [alert.id, target.id]);
+    if (!tick) await run('INSERT INTO alert_targets (alert_id, target_id) VALUES (?, ?) ON CONFLICT DO NOTHING', [alert.id, target.id]);
     const was: AlertTargetState['state'] = tick?.state ?? 'ok';
 
     // This probe's reading, against the conditions.

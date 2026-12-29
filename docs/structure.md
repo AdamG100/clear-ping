@@ -54,7 +54,7 @@ src/
 | `alerts/` | Alerts and how targets stand against them (`store.ts`), their URLs and conditions in words (`delivery.ts`), what a notification says (`message.ts`), holding it a moment to go out with the rest (`outbox.ts`), who it is posted as (`sender.ts`), sending it (`apprise.ts`). |
 | `game-ping/` | Game Server Ping: the games and their regions, with the source of each (`catalogue.ts` for the shapes, `games.ts` for the list), Valve's relays read live (`valve.ts`), testing one region from one probe (`run.ts`), and what a run has found, for the page (`results.ts`, pure). |
 | `bgp/` | BGP monitoring: following RIS Live (`ris-live.ts`) and asking RIPEstat (`ripestat.ts`), judging a prefix (`assess.ts`), learning what is normal for it (`learn.ts`), the monitor that runs it all (`monitor.ts`), keeping it (`store.ts`), how your networks reach a prefix, from this server and each probe agent (`home.ts`), when a route is flapping (`flapping.ts`), exchanges' peering LANs from PeeringDB (`exchanges.ts`), their members' addresses on them from IXPDB (`ixpdb.ts`), and the pure helpers the pages share (`prefix.ts`, `path.ts`, `collectors.ts`, `countries.ts`, and `scope.ts` for narrowing a prefix's page to a place or an upstream). |
-| `db/` | The database: opening and querying it, migrations, maintenance. |
+| `db/` | The database: opening it (`open.ts`), asking it (`connection.ts`, and `database.ts` for the queries), its tables and changes to them (`schema.ts`), running the built-in PostgreSQL (`postgres-server.ts`) or finding somebody's own (`postgres-settings.ts`), maintenance, and what an upgrade is doing (`upgrade-progress.ts`). `sqlite/` is the way over from the SQLite database of version 1, and is only ever read from. |
 | `targets/` | Targets and groups as data: checking a new one, sharing, actions taken on several, group paths and health, the Monitors page's layout (`sidebar-layout.ts`), moving a monitor or group about it (`tree-move.ts`) and where a dragged row would land (`tree-drop.ts`), both pure, and how a monitor stands (`monitor-state.ts`). |
 | `charts/` | Readings turned into what is drawn: series, ticks, colours, the probe heatmap (`probe-heatmap.ts`). |
 | `reports/` | Readings turned into words: outages, evidence for an ISP, where a target's loss is, and the day of readings the overview is worked out from (`day-readings.ts`). |
@@ -137,8 +137,11 @@ Ask in this order, and stop at the first yes:
 
 - **Beside what they test**, as `<name>.test.ts`: `probes/config.ts` is tested
   by `probes/config.test.ts`. A test of several modules sits with the one it is
-  mostly about, named for what it checks (`db/migration.test.ts`,
+  mostly about, named for what it checks (`db/sqlite/import-faults.test.ts`,
   `alerts/integration.test.ts`).
+- **The database** in tests is a real PostgreSQL: one for the run
+  (`db/test-server.ts`), and an empty database on it for each file
+  (`db/test-database.ts`), which `initDatabase()` opens.
 - **Fixtures** shared between tests go in `src/lib/__fixtures__/`.
 - Vitest finds tests under `src/`, `probe-agent/` and `scripts/`. A test
   anywhere else is never run.

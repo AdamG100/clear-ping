@@ -3,7 +3,6 @@
 import { useCallback, useId, useMemo, useState, useRef, memo } from 'react'
 import { getPacketLossVar, isMeaningfulLoss } from '@/lib/charts/packet-loss-colors'
 import type { DataPoint } from '@/types/probe'
-import { formatInZone } from '@/lib/time-zone'
 import {
   BrushBox,
   BrushLabel,
@@ -16,6 +15,7 @@ import {
   useChartBrush,
   useChartWidth,
   useOutsidePress,
+  formatWindowEdge,
 } from './chart-brush'
 import { LossFigure } from './loss-figure'
 
@@ -529,12 +529,7 @@ export const CompareTrace = memo(function CompareTrace({
           style={readingsBox}
         >
           <p className="font-mono text-[11px] text-muted-foreground">
-            {formatInZone(hoverTime, 'en-US', {
-              month: 'short',
-              day: 'numeric',
-              hour: '2-digit',
-              minute: '2-digit',
-            })}
+            {formatWindowEdge(hoverTime)}
           </p>
           <dl className="mt-1.5 space-y-0.5 text-xs">
             {shown.list.map(({ line, at }) => {

@@ -126,12 +126,16 @@ export function useOutsidePress(ref: RefObject<Element | null>, active: boolean,
   }, [ref, active, onPress])
 }
 
+/** So old that the day and month alone could be mistaken for this year's. */
+const NEEDS_YEAR_MS = 300 * 24 * HOUR_MS
+
 /**
  * Label a point on the time axis at a precision that suits the span on screen.
  * Chosen from the span rather than the selected range, because zooming can put
  * ten minutes on an axis whose range tab still says a week.
  */
 export function formatTick(value: number, spanMs: number) {
+  if (spanMs > NEEDS_YEAR_MS) return formatInZone(value, 'en-US', { year: 'numeric', month: 'short', day: 'numeric' })
   if (spanMs > 48 * HOUR_MS) {
     return formatInZone(value, 'en-US', { month: 'short', day: 'numeric' })
   }
@@ -228,9 +232,10 @@ export function TimeAxis({ y, ...span }: TimeSpan & { y: number }) {
   )
 }
 
-/** One end of a zoomed period, with the date: a zoom is often into yesterday. */
+/** A moment on a chart, with the date: a zoom is often into yesterday. And the year, for one long ago. */
 export function formatWindowEdge(time: number) {
   return formatInZone(time, 'en-US', {
+    year: Date.now() - time > NEEDS_YEAR_MS ? 'numeric' : undefined,
     month: 'short',
     day: 'numeric',
     hour: '2-digit',

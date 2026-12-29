@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { retention } from '@/lib/db/retention';
 import { initializeServer } from '@/lib/init';
 import { describePrivacyChange, getPrivacySettings, parsePrivacySettings, savePrivacySettings, type PrivacySettings } from '@/lib/privacy/settings';
 import { actorFor, identify } from '@/lib/security/access';
@@ -21,12 +22,14 @@ async function hiddenFor(request: NextRequest, settings: PrivacySettings): Promi
 }
 
 async function answer(request: NextRequest, settings: PrivacySettings) {
-  const retention = Number(process.env.CLEARPING_RETENTION_DAYS ?? 90);
+  const kept = retention();
   return NextResponse.json({
     settings,
     hideAddresses: await hiddenFor(request, settings),
     // Set where ClearPing runs, not here: shown so the page can say how long readings are kept.
-    readingsKeptDays: Number.isFinite(retention) && retention > 0 ? retention : null,
+    readingsKeptDays: kept.readings,
+    // How far back hourly summaries go after that: null for good, and left out when there are none.
+    summariesKeptDays: kept.summaries,
   });
 }
 

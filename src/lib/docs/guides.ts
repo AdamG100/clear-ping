@@ -55,6 +55,7 @@ export const SECTIONS: GuideSection[] = [
     title: 'Running ClearPing',
     guides: [
       { slug: 'running', about: 'Docker, installing it as an app, maintenance, versions and upgrading' },
+      { slug: 'database', about: 'PostgreSQL, using your own server, moving from SQLite, how long readings are kept, and backups' },
       { slug: 'configuration', about: 'Every setting you can pass it' },
       { slug: 'reverse-proxy', about: 'HTTPS with Caddy, nginx, Traefik, Cloudflare Tunnel or Tailscale' },
       { slug: 'security', about: 'Sign-in, roles, single sign-on, keys and the activity record' },

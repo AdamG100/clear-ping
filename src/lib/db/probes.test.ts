@@ -7,10 +7,8 @@ const dbFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'clearping-probes
 process.env.CLEARPING_DB_PATH = dbFile
 
 // Imported after the env var is set: the module resolves its path on first use.
+const { initDatabase, closeDatabase, getDatabase } = await import('./open')
 const {
-  initDatabase,
-  closeDatabase,
-  getDatabase,
   createTarget,
   getTargetById,
   setTargetProbes,
@@ -31,11 +29,9 @@ const base = Date.now() - 30 * 60_000
 const windowStart = new Date(base - 60_000)
 const windowEnd = new Date(base + 60 * 60_000)
 
-let counter = 0
 
 async function measure(probe: string, minute: number, latency: number | null) {
   await storeMeasurement({
-    id: `m-${counter++}`,
     targetId: MONITOR,
     timestamp: new Date(base + minute * 60_000),
     latency,
@@ -51,12 +47,7 @@ beforeAll(async () => {
   await initDatabase()
   // The probe agent that a monitor's primary probe can be (it is a foreign key).
   const database = await getDatabase()
-  await new Promise<void>((resolve, reject) => {
-    database.run(
-      "INSERT INTO probe_agents (id, name, address, port, token, created_at, updated_at) VALUES ('home', 'Home', '192.0.2.50', 8443, 'token', 0, 0)",
-      err => (err ? reject(err) : resolve())
-    )
-  })
+  await database.run("INSERT INTO probe_agents (id, name, address, port, token, created_at, updated_at) VALUES ('home', 'Home', '192.0.2.50', 8443, 'token', 0, 0)")
   await createTarget({
     id: MONITOR,
     name: 'Example',
@@ -124,7 +115,7 @@ describe('a monitor measured from several probes', () => {
     await createTarget({ id: 'quiet', name: 'Quiet', host: '192.0.2.9', probeType: 'ping', interval: 60, status: 'active' })
     for (const [probe, latency] of [['local', null], ['home', 5]] as const) {
       await storeMeasurement({
-        id: `q-${probe}`, targetId: 'quiet', timestamp: new Date(base), latency, packetLoss: latency === null ? 100 : 0,
+        targetId: 'quiet', timestamp: new Date(base), latency, packetLoss: latency === null ? 100 : 0,
         jitter: null, success: latency !== null, probe,
       })
     }

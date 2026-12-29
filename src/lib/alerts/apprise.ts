@@ -66,7 +66,7 @@ function runApprise(args: string[], urls: string[]): Promise<Run> {
     let output = '';
     let timedOut = false;
 
-    const child = spawn(process.env.CLEARPING_APPRISE_BIN || 'apprise', args, {
+    const child = spawn(/* turbopackIgnore: true */ process.env.CLEARPING_APPRISE_BIN || 'apprise', args, {
       // The URLs go in the environment rather than on the command line. They
       // are as good as passwords, and a command line can be read by anything
       // else on the machine for as long as the program runs.

@@ -5,6 +5,8 @@ import { NotificationsProvider } from "@/components/notifications";
 import { headers } from "next/headers";
 import { connection } from "next/server";
 import { THEME_COLOR } from "@/lib/app-theme";
+import { historyAttribute } from "@/lib/charts/history";
+import { historyDays } from "@/lib/db/retention";
 import { configuredTimeZone } from "@/lib/time-zone";
 import { InstallPrompt } from "./_components/shell/install-prompt";
 import { ServiceWorker } from "./_components/shell/service-worker";
@@ -94,6 +96,7 @@ export default async function RootLayout({
       lang="en"
       className={`${inter.variable} ${geist.variable} ${plexMono.variable}`}
       data-time-zone={timeZone}
+      data-history-days={historyAttribute(historyDays())}
       suppressHydrationWarning
     >
       <head>

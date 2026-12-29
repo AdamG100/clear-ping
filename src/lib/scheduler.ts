@@ -17,7 +17,6 @@ import { agentIdOf, probesOf } from './targets/probes';
 import { getPairTimes, pairKey, recordPairRound } from './targets/store';
 import { LOCAL_PROBE, type ProbeId } from '@/types/probe-agent';
 import type { IpVersion, ProbeConfig, ProbeResult, ProbeType } from '@/types/probe';
-import { randomUUID } from 'crypto';
 import { cleanOldAlertEvents } from './alerts/history';
 import { asksForTrace, evaluateAlerts, getAlerts, shouldTraceOnAlert } from './alerts/store';
 import { FOLLOW_UP_INTERVAL_MS, runFollowUps } from './alerts/follow-up';
@@ -26,7 +25,7 @@ import { graceOf, missedMessage, missIsDue, periodOf } from './heartbeat/timing'
 import { isNotRecorded } from './probes/unrecorded';
 import { heartbeatStates, noteMissedRun } from './heartbeat/store';
 import { failedProbe } from './probes/result';
-import { cleanOldTraceroutes, ensureTracerouteSchema, lastAlertTraceAt, traceAndStore, trimAlertTraces } from './traceroute/store';
+import { cleanOldTraceroutes, lastAlertTraceAt, traceAndStore, trimAlertTraces } from './traceroute/store';
 
 /**
  * Targets probed at once, per kind. Bounded so a long target list cannot
@@ -54,6 +53,9 @@ const AGENT_CHECK_INTERVAL_MS = 60_000;
  * enough for each target to be probed close to its own moment.
  */
 const CHECK_INTERVAL_MS = 1000;
+
+/** What PostgreSQL calls a row that belongs to something which is not there. */
+const FOREIGN_KEY_BROKEN = '23503';
 
 /**
  * Where in its interval a target is probed, in milliseconds from the start
@@ -203,8 +205,6 @@ class ProbeScheduler {
 
     console.log('[Scheduler] Starting probe scheduler...');
     this.isRunning = true;
-
-    await ensureTracerouteSchema();
 
     // Load all active targets
     await this.loadTargets();
@@ -472,7 +472,7 @@ class ProbeScheduler {
     const round = worstOf(results);
 
     try {
-      await storeMeasurements(results.map(result => ({ ...measurementFrom(randomUUID(), result), probe: target.probe })));
+      await storeMeasurements(results.map(result => ({ ...measurementFrom(result), probe: target.probe })));
     } finally {
       // The probe's own record: when it last measured this, and what each
       // family resolved to from there (a name can resolve differently in
@@ -608,7 +608,7 @@ class ProbeScheduler {
       // A result stored just as its target was deleted fails the foreign key;
       // that is the delete winning the race, not an error.
       const removed = this.scheduledTargets.get(key) !== target;
-      if (!(removed && (error as { code?: string })?.code === 'SQLITE_CONSTRAINT')) {
+      if (!(removed && (error as { code?: string })?.code === FOREIGN_KEY_BROKEN)) {
         console.error(`[Scheduler] Error probing target ${target.name}:`, error);
       }
     } finally {

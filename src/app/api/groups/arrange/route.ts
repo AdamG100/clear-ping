@@ -12,7 +12,7 @@ const MAX_ENTRIES = 5000;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const validPath = (path: string) => path.length <= MAX_GROUP_PATH_LENGTH;
-const validOrder = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0;
+const validOrder = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < 2 ** 31;
 
 /**
  * PUT /api/groups/arrange - Save one drop on the Monitors page, all or nothing
