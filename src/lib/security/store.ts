@@ -22,16 +22,12 @@ import { getJsonSetting, recordSecurityActivity, setJsonSetting } from './settin
 export {
   dismissSetupAdvice,
   getFactorPolicy,
-  getJsonSetting,
   getSecuritySettings,
   isSetupAdviceDismissed,
   listActivity,
   setCorsOrigins,
   setFactorPolicy,
-  setJsonSetting,
   setSecuritySettings,
-  type ActivityEntry,
-  type SecuritySettings,
 } from './settings-store'
 
 export const recordActivity = recordSecurityActivity

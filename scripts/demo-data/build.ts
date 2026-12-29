@@ -27,7 +27,7 @@ process.env.CLEARPING_DB_PATH = databaseFile
 
 async function main() {
   // After the path is set: the database code reads it when it opens.
-  const { closeDatabase, createTarget, getDatabase, initDatabase, saveGroupOrders, storeMeasurements } = await import('../../src/lib/db/database')
+  const { closeDatabase, createTarget, initDatabase, saveGroupOrders, storeMeasurements } = await import('../../src/lib/db/database')
   const { createProbeAgent, pinProbeAgentCertificate, setProbeAgentState } = await import('../../src/lib/probe-agents/store')
   const { createAlert } = await import('../../src/lib/alerts/store')
   const { noteHeartbeat } = await import('../../src/lib/heartbeat/store')

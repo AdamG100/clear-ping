@@ -490,7 +490,6 @@ function validateRequest(input: Record<string, unknown>): { ok: true; config: Pr
       if (value !== undefined && value !== null && typeof value !== 'string') return { ok: false, error: `The value of ${name} must be text` }
       if (typeof value === 'string') {
         if (value.length > MAX_HEADER_VALUE) return { ok: false, error: `The value of ${name} can be ${MAX_HEADER_VALUE} characters at most` }
-        // eslint-disable-next-line no-control-regex
         if (/[\u0000-\u0008\u000a-\u001f\u007f]/.test(value)) return { ok: false, error: `The value of ${name} cannot hold a line break` }
       }
       headers.push(typeof value === 'string' && value !== '' ? { name, value } : { name })

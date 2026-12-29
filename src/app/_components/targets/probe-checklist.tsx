@@ -4,7 +4,6 @@ import { useState } from 'react'
 import { Badge } from '@/components/arc/badge/badge'
 import { Checkbox } from '@/components/arc/checkbox/checkbox'
 import { SearchField } from '@/components/arc/search-field/search-field'
-import { Masked } from '../privacy/masked'
 import { PROBE_AGENT_STATE } from '../settings/probe-agent-labels'
 import { LOCAL_PROBE, DEFAULT_LOCAL_PROBE_NAME } from '@/types/probe-agent'
 import type { ProbeAgentSummary, ProbeId, ProbeSummary } from '@/types/probe-agent'
@@ -106,9 +105,4 @@ export function ProbeChecklist({
       {query && shown.length === 0 && <p className="text-xs text-muted-foreground">No probe matches &ldquo;{search.trim()}&rdquo;.</p>}
     </div>
   )
-}
-
-/** Where a probe's address is shown, masked when addresses are hidden. */
-export function ProbeAddress({ probe }: { probe: ProbeSummary }) {
-  return probe.local ? <>Where this dashboard runs</> : <Masked value={probe.hostname ?? probe.address ?? ''} />
 }

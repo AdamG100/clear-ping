@@ -1,7 +1,7 @@
 import { getJsonSetting, setJsonSetting } from '../security/settings-store'
 import { DEFAULT_PRIVACY, holdPrivacy, KEEP_ACTIVITY_CHOICES, privacyNow, type PrivacySettings } from './current'
 
-export { DEFAULT_PRIVACY, KEEP_ACTIVITY_CHOICES, privacyNow, signInDetail, type HideAddresses, type PrivacySettings } from './current'
+export { DEFAULT_PRIVACY, KEEP_ACTIVITY_CHOICES, privacyNow, type PrivacySettings } from './current'
 
 /**
  * Settings → Privacy: what ClearPing shows, hands on, keeps and asks for.

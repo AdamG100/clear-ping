@@ -9,8 +9,6 @@ import { resolveHost } from './resolve';
 
 const execFileAsync = promisify(execFile);
 
-export { isValidPingHost } from './ping-parse';
-
 /**
  * ICMP ping probe.
  *

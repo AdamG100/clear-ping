@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ProbeConfig } from '@/types/probe'
-import { splitSecrets, withoutSecrets, withSecrets } from './secrets'
+import { splitSecrets, withSecrets } from './secrets'
 
 const config: ProbeConfig = {
   scheme: 'https',
@@ -35,14 +35,14 @@ describe('splitSecrets', () => {
   })
 })
 
-describe('withoutSecrets', () => {
+describe('what splitSecrets leaves', () => {
   it('is what may be shown', () => {
-    expect(JSON.stringify(withoutSecrets(config))).not.toContain('Bearer')
+    expect(JSON.stringify(splitSecrets(config).config)).not.toContain('Bearer')
   })
 })
 
 describe('withSecrets', () => {
-  const shown = withoutSecrets(config)
+  const shown = splitSecrets(config).config
 
   it('puts the stored values back, whatever the case of the name', () => {
     const put = withSecrets(shown, new Map([['authorization', 'Bearer abc123'], ['x-trace', '1']]))

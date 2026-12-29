@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bestScore, fuzzyScore, rankBy } from './fuzzy'
+import { bestScore, fuzzyScore } from './fuzzy'
 
 describe('fuzzy matching', () => {
   it('matches every word, anywhere', () => {
@@ -29,11 +29,5 @@ describe('fuzzy matching', () => {
   it('takes the best of several texts', () => {
     expect(bestScore('8.8', ['Google', '8.8.8.8'])).not.toBeNull()
     expect(bestScore('zzz', ['Google', undefined])).toBeNull()
-  })
-
-  it('ranks items, keeping the order of equal ones', () => {
-    const items = [{ n: 'Settings' }, { n: 'Alerts' }, { n: 'Alert rules' }, { n: 'Routing' }]
-    expect(rankBy(items, 'alert', item => [item.n]).map(item => item.n)).toEqual(['Alerts', 'Alert rules'])
-    expect(rankBy(items, '', item => [item.n])).toBe(items)
   })
 })

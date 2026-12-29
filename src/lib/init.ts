@@ -71,7 +71,3 @@ export function initializeServer(): Promise<void> {
 
   return store[INIT_KEY];
 }
-
-export function isInitialized(): boolean {
-  return (globalThis as InitGlobal)[INIT_KEY] !== undefined;
-}

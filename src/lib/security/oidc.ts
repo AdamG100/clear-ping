@@ -303,13 +303,6 @@ async function verifySigned(token: string, what: string, options: VerifyOptions)
 
 // ─── Signing out ────────────────────────────────────────────────────────────
 
-/**
- * Where the provider tells ClearPing someone has signed out there (OpenID
- * Connect Back-Channel Logout). In Authentik it is the provider's Logout URI,
- * with the logout method set to back-channel.
- */
-export const SSO_LOGOUT_PATH = '/api/auth/sso/logout'
-
 const LOGOUT_EVENT = 'http://schemas.openid.net/event/backchannel-logout'
 /** A logout token older than this is not taken: it is news, or it is a replay. */
 const LOGOUT_TOKEN_MAX_AGE_S = 10 * 60

@@ -17,9 +17,6 @@ import { withMonitorKeys, withTargetKeys } from '@/lib/targets/monitor-names'
 /** The revisions of the protocol this speaks, newest first. */
 export const MCP_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'] as const
 
-/** What a client is taken to speak when it does not say, as the specification has it. */
-export const MCP_DEFAULT_VERSION = '2025-03-26'
-
 export const JSON_RPC = {
   parseError: -32700,
   invalidRequest: -32600,

@@ -35,9 +35,6 @@ export const SHORTCUTS: Shortcut[] = [
   { action: 'next-monitor', keys: [']'], description: 'Next monitor', scope: 'On a monitor' },
 ]
 
-/** What opens the quick switcher: said in the list, handled apart because it works while typing. */
-export const SWITCHER_KEYS = { windows: 'Ctrl K', mac: '⌘ K' } as const
-
 /** How long after `g` the key that finishes it is waited for. */
 export const SEQUENCE_MS = 1500
 

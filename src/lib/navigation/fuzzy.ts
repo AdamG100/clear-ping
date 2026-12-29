@@ -64,13 +64,3 @@ export function bestScore(query: string, texts: (string | undefined)[]): number 
   }
   return best
 }
-
-/** The items that match, best first; equal matches keep the order they came in. */
-export function rankBy<T>(items: T[], query: string, textsOf: (item: T) => (string | undefined)[]): T[] {
-  if (query.trim() === '') return items
-  return items
-    .map((item, index) => ({ item, index, score: bestScore(query, textsOf(item)) }))
-    .filter((entry): entry is { item: T; index: number; score: number } => entry.score !== null)
-    .sort((a, b) => b.score - a.score || a.index - b.index)
-    .map(entry => entry.item)
-}

@@ -445,12 +445,6 @@ export interface DataPoint {
   sampleCount: number;
 }
 
-export interface MonitoringData {
-  targetId: string;
-  timeRange: TimeRange;
-  data: DataPoint[];
-}
-
 export interface ProbeResult {
   targetId: string;
   timestamp: Date;
@@ -477,14 +471,6 @@ export interface ProbeResult {
   family?: AddressFamily;
   /** The probe the reading was taken from; the local probe when absent. */
   probe?: ProbeId;
-}
-
-export interface SmokeGraphData {
-  timestamp: Date;
-  latency: number | null;
-  min?: number;
-  max?: number;
-  avg?: number;
 }
 
 export interface TargetStatistics {

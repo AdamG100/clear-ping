@@ -56,17 +56,3 @@ export function chosenProbe(target: Pick<Target, 'probes' | 'probeAgentId'>, req
 export function sameProbes(a: ProbeId[], b: ProbeId[]): boolean {
   return a.length === b.length && a.every((probe, index) => probe === b[index]);
 }
-
-/**
- * Check the probes an API caller named: a list of at least one, each a string,
- * none twice. Whether each exists is for the caller to check against the probe
- * agents there are.
- */
-export function parseProbeIds(value: unknown): { ok: true; probes: ProbeId[] } | { ok: false; error: string } {
-  if (!Array.isArray(value) || value.length === 0) return { ok: false, error: 'probes must be a list of at least one probe' };
-  if (!value.every(entry => typeof entry === 'string' && entry.trim() !== '')) {
-    return { ok: false, error: 'probes must be probe ids: "local", or a probe agent’s id' };
-  }
-  const probes = [...new Set(value.map(entry => (entry as string).trim()))];
-  return { ok: true, probes };
-}

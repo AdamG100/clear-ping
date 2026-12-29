@@ -18,7 +18,7 @@ import type { RuleState } from '@/lib/alerts/presets'
 import { FormSection } from './form-section'
 import { MonitorPicker } from './monitor-picker'
 import { NO_OPTIONS, optionsOf, ProbesAgree, ruleFields, WhereElse, type RuleOptions } from './rule-options'
-import { NO_QUIET, QuietHoursField, quietDraftOf, quietOfDraft, quietProblem, SeverityField } from './settings-extras'
+import { QuietHoursField, quietDraftOf, quietOfDraft, quietProblem, SeverityField } from './settings-extras'
 
 /** What the editor hands back to be saved. */
 export interface AlertPayload {

@@ -751,20 +751,6 @@ export async function initDatabase(): Promise<Database> {
 }
 
 /**
- * Save database to disk (no-op for sqlite3 as it auto-saves)
- */
-function saveDatabase() {
-  // sqlite3 automatically saves to disk
-}
-
-/**
- * Save database to disk (exported for external use)
- */
-export function saveDatabaseToDisk(): void {
-  saveDatabase();
-}
-
-/**
  * Close the database handle.
  *
  * Needed for clean shutdown of the standalone prober, and on Windows the file
@@ -829,7 +815,6 @@ export async function createTarget(target: Omit<Target, 'createdAt' | 'updatedAt
       [target.id, probe, position, now]
     );
   }
-  saveDatabase();
   return {
     ...target,
     ...(target.probeConfig === undefined ? {} : { probeConfig: secrets.config }),
@@ -885,7 +870,6 @@ export async function setTargetProbes(targetId: string, probes: ProbeId[]): Prom
     await runSql(database, 'ROLLBACK').catch(() => {});
     throw error;
   }
-  saveDatabase();
   return true;
 }
 
@@ -1017,7 +1001,6 @@ export async function updateTarget(id: string, updates: Partial<Target>): Promis
   if (secrets && changed) await keepSecrets(database, id, secrets);
   if (updates.probeType === 'heartbeat' && changed) await ensureHeartbeatRow(database, id);
   if (probeChange) changed = (await setTargetProbes(id, probeChange)) || changed;
-  saveDatabase();
   return changed;
 }
 
@@ -1108,7 +1091,6 @@ export async function deleteTargets(ids: string[]): Promise<number> {
     }
     deleted += await run('DELETE FROM targets WHERE id = ?', [id]);
   }
-  saveDatabase();
   return deleted;
 }
 
@@ -1175,7 +1157,6 @@ export async function storeMeasurement(measurement: ProbeMeasurement & { packetL
   const database = await getDatabase();
 
   await runSql(database, INSERT_MEASUREMENT, measurementParams(measurement));
-  saveDatabase();
 }
 
 /**
@@ -1185,7 +1166,6 @@ export async function storeMeasurements(measurements: ProbeMeasurement[]): Promi
   const database = await getDatabase();
 
   await Promise.all(measurements.map(item => runSql(database, INSERT_MEASUREMENT, measurementParams(item))));
-  saveDatabase();
 }
 
 /**
@@ -1682,7 +1662,6 @@ export async function saveGroupOrders(orders: GroupOrder[]): Promise<void> {
   );
 
   await Promise.all(promises);
-  saveDatabase();
 }
 
 /**
@@ -1762,15 +1741,6 @@ async function rebaseGroups(
   }
 
   return { targetsMoved, found: inUse.length > 0 || kept.length > 0 };
-}
-
-/**
- * Point every target in a group, and in the groups inside it, at one place:
- * a probe agent, or this server when `probeAgentId` is null. Returns how
- * many targets changed place. One already probed from there is left as it is.
- */
-export async function setGroupProbeAgent(group: string, probeAgentId: string | null): Promise<number> {
-  return setGroupProbes(group, [probeOf(probeAgentId)]);
 }
 
 /**
@@ -1978,7 +1948,6 @@ export async function arrangeTree(arrangement: TreeArrangement): Promise<'ok' | 
     }
 
     await runSql(database, 'COMMIT');
-    saveDatabase();
     return 'ok';
   } catch (error) {
     await runSql(database, 'ROLLBACK').catch(() => {});
@@ -2138,7 +2107,6 @@ export async function updateTargetSortOrders(updates: { id: string; sortOrder: n
   );
 
   await Promise.all(promises);
-  saveDatabase();
 }
 
 /**

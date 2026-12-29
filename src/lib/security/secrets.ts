@@ -40,16 +40,6 @@ export async function verifyPassword(password: string, stored: string): Promise<
   return timingSafeEqual(key, expected)
 }
 
-/**
- * A hash to check against when there is no such user, so that a wrong
- * username takes as long to refuse as a wrong password and says nothing about
- * which names exist.
- */
-let decoy: Promise<string> | null = null
-export function decoyHash(): Promise<string> {
-  return (decoy ??= hashPassword(randomBytes(16).toString('hex')))
-}
-
 /** What a key looks like: `cp_` and 43 characters, so it can be recognised wherever it ends up. */
 export const KEY_PREFIX = 'cp_'
 
