@@ -350,6 +350,42 @@ const MIGRATIONS: Migration[] = [
       for (const [name, on] of Object.entries(MEASUREMENT_INDEXES)) await database.run(`CREATE INDEX ${name} ON ${on}`);
     },
   },
+  {
+    name: 'hourly summaries',
+    // Four bytes for each figure: a history of years is kept in as little as will do.
+    up: async database => {
+      await database.run(`
+        CREATE TABLE hourly_readings (
+          hour BIGINT NOT NULL,
+          target_id TEXT NOT NULL REFERENCES targets(id) ON DELETE CASCADE,
+          probe TEXT NOT NULL,
+          family SMALLINT,
+          readings INTEGER NOT NULL,
+          answered INTEGER NOT NULL,
+          failures INTEGER NOT NULL,
+          lossy INTEGER NOT NULL,
+          within INTEGER[] NOT NULL,
+          latency REAL,
+          latency_min REAL,
+          latency_max REAL,
+          latency_p10 REAL,
+          latency_p25 REAL,
+          latency_p50 REAL,
+          latency_p75 REAL,
+          latency_p90 REAL,
+          latency_spread REAL[],
+          packet_loss REAL,
+          packet_loss_min REAL,
+          packet_loss_max REAL,
+          jitter REAL,
+          jitter_min REAL,
+          jitter_max REAL,
+          jitter_spread REAL[]
+        );
+        CREATE INDEX idx_hourly_readings ON hourly_readings(target_id, hour);
+      `);
+    },
+  },
 ];
 
 export const SCHEMA_VERSION = LAST_SQLITE_VERSION + MIGRATIONS.length;

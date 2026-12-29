@@ -104,6 +104,13 @@ describe('timeTicks', () => {
     expect(ticks.filter(tick => tick.label === 'Nov 1')).toHaveLength(1)
   })
 
+  it('marks years by the month, always with January among them', () => {
+    const years = (count: number, width: number) => timeTicks(Date.UTC(2021, 9, 12), Date.UTC(2021 + count, 9, 12), width, 'UTC').map(tick => tick.label)
+    expect(years(2, 800)).toEqual(['Nov 2021', 'Jan 2022', 'Mar 2022', 'May 2022', 'Jul 2022', 'Sep 2022', 'Nov 2022', 'Jan 2023', 'Mar 2023', 'May 2023', 'Jul 2023', 'Sep 2023'])
+    expect(years(5, 800)).toEqual(['Jan 2022', 'Jul 2022', 'Jan 2023', 'Jul 2023', 'Jan 2024', 'Jul 2024', 'Jan 2025', 'Jul 2025', 'Jan 2026', 'Jul 2026'])
+    expect(years(5, 300)).toEqual(['Jan 2022', 'Jan 2023', 'Jan 2024', 'Jan 2025', 'Jan 2026'])
+  })
+
   it('has nothing to mark in a period with no length', () => {
     expect(timeTicks(start, start, 800)).toEqual([])
     expect(timeTicks(start, start - 1, 800)).toEqual([])

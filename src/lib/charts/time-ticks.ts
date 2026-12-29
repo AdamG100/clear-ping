@@ -24,6 +24,10 @@ const STEPS = [
   DAY, 2 * DAY, 3 * DAY, 7 * DAY, 14 * DAY, 28 * DAY,
 ]
 
+/** For more than fits those: a year is read by its months. Every one divides a year, so January is always a mark. */
+const MONTH_STEPS = [1, 2, 3, 6, 12]
+const MONTH = 30.4 * DAY
+
 /** The width of one character of an axis label, which is set in 10px mono. */
 const CHARACTER_PX = 6
 /** Clear space between one label and the next. */
@@ -47,13 +51,15 @@ function labelLength(step: number): number {
  */
 const labelFormatters = new Map<string, Intl.DateTimeFormat>()
 
-function labelFormatter(kind: 'date' | 'minutes' | 'seconds', zone: string | undefined): Intl.DateTimeFormat {
+function labelFormatter(kind: 'month' | 'date' | 'minutes' | 'seconds', zone: string | undefined): Intl.DateTimeFormat {
   const key = `${kind} ${zone ?? ''}`
   let formatter = labelFormatters.get(key)
   if (!formatter) {
     formatter = new Intl.DateTimeFormat(
       'en-US',
-      kind === 'date'
+      kind === 'month'
+        ? { month: 'short', year: 'numeric', timeZone: zone }
+        : kind === 'date'
         ? { month: 'short', day: 'numeric', timeZone: zone }
         : { hour: '2-digit', minute: '2-digit', second: kind === 'seconds' ? '2-digit' : undefined, hourCycle: 'h23', timeZone: zone }
     )
@@ -110,6 +116,17 @@ function roundTimes(start: number, end: number, step: number, zone: string | und
   return times.filter(time => time >= start && time <= end)
 }
 
+/** The first of every month from `start` to `end` that is a whole number of `step` months into its year. */
+function monthTimes(start: number, end: number, step: number, zone: string | undefined): number[] {
+  const first = wallClock(start, zone)
+  const times: number[] = []
+  for (let month = Math.floor((first.month - 1) / step) * step + 1; ; month += step) {
+    const time = zonedTime(first.year, month, 1, 0, 0, zone)
+    if (time > end) return times
+    if (time >= start) times.push(time)
+  }
+}
+
 /**
  * The marks for a period drawn `plotWidth` pixels wide: as many as fit with
  * their labels clear of each other. On the clock of `zone`: the zone times
@@ -120,7 +137,12 @@ export function timeTicks(start: number, end: number, plotWidth: number, zone = 
   if (!Number.isFinite(span) || span <= 0 || plotWidth <= 0) return []
 
   const fits = (step: number) => (span / step) * (labelLength(step) * CHARACTER_PX + LABEL_GAP_PX) <= plotWidth
-  const step = STEPS.find(fits) ?? STEPS[STEPS.length - 1]
+  const step = STEPS.find(fits)
+  if (step === undefined) {
+    const labelPx = 'Oct 2026'.length * CHARACTER_PX + LABEL_GAP_PX
+    const months = MONTH_STEPS.find(each => (span / (each * MONTH)) * labelPx <= plotWidth) ?? 12
+    return monthTimes(start, end, months, zone).map(time => ({ time, label: labelFormatter('month', zone).format(time) }))
+  }
 
   return roundTimes(start, end, step, zone).map(time => ({ time, label: labelFor(time, step, zone) }))
 }

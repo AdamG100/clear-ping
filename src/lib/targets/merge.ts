@@ -85,6 +85,7 @@ async function mergeInto(database: Database, keep: string, merge: string[]): Pro
   let moved = 0;
   for (const from of merge) {
     moved += await database.run('UPDATE measurements SET target_id = ? WHERE target_id = ?', [keep, from]);
+    await database.run('UPDATE hourly_readings SET target_id = ? WHERE target_id = ?', [keep, from]);
     await database.run('UPDATE traceroutes SET target_id = ? WHERE target_id = ?', [keep, from]);
 
     await database.run(

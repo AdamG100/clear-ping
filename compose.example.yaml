@@ -33,6 +33,8 @@ services:
       # CLEARPING_TRUST_PROXY: 1
       # Days of readings to keep; 0 keeps them for good (docs/database.md).
       # CLEARPING_RETENTION_DAYS: 90
+      # Then an hourly summary of them, up to this many days back.
+      # CLEARPING_SUMMARY_DAYS: 1825
       # PostgreSQL is inside this container. To use a server of your own
       # instead, uncomment these (docs/database.md):
       # CLEARPING_BUILTIN_POSTGRES: "false"

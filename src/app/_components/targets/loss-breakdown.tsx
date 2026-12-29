@@ -7,6 +7,7 @@ import { Tooltip } from "@/components/arc/tooltip/tooltip"
 import { ExpandableCard } from "@/components/arc/expandable-card/expandable-card"
 import type { AddressFamily, TimeWindow } from "@/types/probe"
 import type { ProbeVocabulary } from "@/lib/probes/labels"
+import { LOSS_ANALYSIS_DAYS } from "@/lib/charts/history"
 import { humanDuration } from "@/lib/reports/evidence"
 import type { LossAnalysis, LossPattern, LossSource } from "@/lib/reports/loss"
 import { displayTimeZone, formatInZone } from "@/lib/time-zone"
@@ -323,9 +324,10 @@ export function LossBreakdown({
   if (analysis && analysis.pattern === "none") return null
 
   const pattern = analysis && analysis.pattern !== "none" ? PATTERN[analysis.pattern] : null
-  const longPeriod = (zoom ? zoom.end - zoom.start : hours * 3_600_000) > 86_400_000
+  const periodDays = (zoom ? zoom.end - zoom.start : hours * 3_600_000) / 86_400_000
+  const longPeriod = periodDays > 1
   const summary = analysis && pattern
-    ? [`${count(analysis.affectedProbes)} of ${count(analysis.probes)} readings with loss`, pattern.label, SOURCE[analysis.source]].filter(Boolean).join(" · ")
+    ? [`${count(analysis.affectedProbes)} of ${count(analysis.probes)} readings with loss${periodDays > LOSS_ANALYSIS_DAYS ? ` in the last ${LOSS_ANALYSIS_DAYS} days` : ""}`, pattern.label, SOURCE[analysis.source]].filter(Boolean).join(" · ")
     : failed ? "Could not analyse the loss" : "Analysing…"
 
   return (

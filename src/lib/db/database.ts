@@ -1,9 +1,10 @@
 import { Target, TargetProbe, ProbeMeasurement, TargetStatistics, GroupOrder, LatestMeasurement, FamilyReading, ProbeReading, BucketedMeasurement, SparklinePoint, IpVersion, ProbeType, ProbeConfig, AddressFamily, DnsResolverReading, ProbeDetails } from '@/types/probe';
 import { FAMILY_LABEL, isDualStack } from '../probes/host';
-import { PACKET_LOSS_BANDS } from '../charts/packet-loss-colors';
 import { groupWithAncestors, isWithinGroup, normalizeGroupPath, parentGroup, rebaseGroupPath } from '../targets/group-path';
 import type { Database } from './connection';
 import { getDatabase } from './open';
+import { retention } from './retention';
+import { joinBuckets, joinStatistics, reachesSummaries, spreads, summariseBefore, summaryBuckets, summaryStatistics, SUMMARY_MS, WITHIN_BANDS, type BucketRow, type StatisticsRow } from './summaries';
 import { LOCAL_PROBE, type ProbeId } from '@/types/probe-agent';
 import { agentIdOf, probeIdsOf, probeOf } from '../targets/probes';
 import { splitSecrets, type SplitConfig } from '../targets/secrets';
@@ -157,31 +158,6 @@ function readingFilter(scope: ReadingScope = {}): { clause: string; params: (num
   }
   return { clause: clauses.join(' '), params };
 }
-
-interface StatisticsRow {
-  total: number;
-  avg_latency: number | null;
-  min_latency: number | null;
-  max_latency: number | null;
-  avg_jitter: number | null;
-  min_jitter: number | null;
-  max_jitter: number | null;
-  avg_loss: number | null;
-  min_loss: number | null;
-  max_loss: number | null;
-  failures: number;
-  lossy: number;
-  last_probe: number | null;
-  /** The 10th, 50th and 90th of a hundred, or null with nothing to take them from. */
-  latency_spread: [number, number, number] | null;
-  jitter_spread: [number, number, number] | null;
-  /** How many readings had at most as much loss as each of PACKET_LOSS_BANDS but the last. */
-  within: number[];
-}
-
-/** What a reading lost: one that got nothing back lost everything it sent. */
-const LOST = 'CASE WHEN success = 1 THEN COALESCE(packet_loss, 0) ELSE 100 END';
-const WITHIN_BANDS = PACKET_LOSS_BANDS.slice(0, -1).map(band => `COUNT(*) FILTER (WHERE ${LOST} <= ${band.maxLoss})::int`).join(', ');
 
 /**
  * Create a new target
@@ -649,9 +625,12 @@ export async function getTargetStatistics(
   const only = readingFilter(scope);
   const window = [targetId, startTime.getTime(), endTime.getTime(), ...only.params];
 
-  const aggregates = await database.get<StatisticsRow>(
+  const start = startTime.getTime();
+  const end = endTime.getTime();
+  const ofReadings = database.get<StatisticsRow>(
     `SELECT
        COUNT(*) as total,
+       COUNT(latency) as answered,
        AVG(latency) as avg_latency,
        MIN(COALESCE(latency_min, latency)) as min_latency,
        MAX(COALESCE(latency_max, latency)) as max_latency,
@@ -672,6 +651,10 @@ export async function getTargetStatistics(
      WHERE target_id = ? AND timestamp >= ? AND timestamp <= ? ${only.clause}`,
     window
   );
+  const [found, further] = await Promise.all([ofReadings, reachesSummaries(database, [targetId], start, end)]);
+  const aggregates = further
+    ? joinStatistics(found, ...(await Promise.all([summaryStatistics(database, targetId, start, end, scope), spreads(database, targetId, start, end, scope, only)])))
+    : found;
 
   if (!aggregates || aggregates.total === 0) return null;
 
@@ -1310,6 +1293,12 @@ export async function updateTargetSortOrders(updates: { id: string; sortOrder: n
   }
 }
 
+/** The width to draw a period in: the one wanted, or an hour where part of it is only kept by the hour. */
+export async function finestBucket(targetIds: readonly string[], startTime: Date, endTime: Date, wantedMs: number): Promise<number> {
+  if (wantedMs >= SUMMARY_MS) return wantedMs;
+  return (await reachesSummaries(await getDatabase(), targetIds, startTime.getTime(), endTime.getTime())) ? SUMMARY_MS : wantedMs;
+}
+
 /**
  * Aggregate measurements into fixed time buckets in SQL.
  *
@@ -1324,6 +1313,10 @@ export async function updateTargetSortOrders(updates: { id: string; sortOrder: n
  *
  * Pass a `family` to read one side of a target probed over both, and a
  * `probe` to read one of the probes that measure it.
+ *
+ * Where the period reaches back to what is only kept by the hour, that is part
+ * of it. Take `bucketMs` from `finestBucket`, or those hours are drawn as
+ * points with gaps between them.
  */
 export async function getBucketedMeasurements(
   targetId: string,
@@ -1336,25 +1329,13 @@ export async function getBucketedMeasurements(
   const width = Math.max(1000, Math.floor(bucketMs));
   const only = readingFilter(scope);
 
-  const rows = await database.all<{
-    bucket_start: number;
-    samples: number;
-    avg_latency: number | null;
-    min_latency: number | null;
-    max_latency: number | null;
-    p10_latency: number | null;
-    p25_latency: number | null;
-    p50_latency: number | null;
-    p75_latency: number | null;
-    p90_latency: number | null;
-    avg_loss: number | null;
-    max_loss: number | null;
-    avg_jitter: number | null;
-    successes: number;
-  }>(
+  const start = startTime.getTime();
+  const end = endTime.getTime();
+  const ofReadings = database.all<BucketRow>(
     `SELECT
        (timestamp / ?) * ? AS bucket_start,
        COUNT(*)            AS samples,
+       COUNT(latency)      AS answered,
        AVG(latency)        AS avg_latency,
        MIN(COALESCE(latency_min, latency)) AS min_latency,
        MAX(COALESCE(latency_max, latency)) AS max_latency,
@@ -1374,8 +1355,10 @@ export async function getBucketedMeasurements(
      WHERE target_id = ? AND timestamp >= ? AND timestamp <= ? ${only.clause}
      GROUP BY bucket_start
      ORDER BY bucket_start ASC`,
-    [width, width, targetId, startTime.getTime(), endTime.getTime(), ...only.params]
+    [width, width, targetId, start, end, ...only.params]
   );
+  const [found, further] = await Promise.all([ofReadings, reachesSummaries(database, [targetId], start, end)]);
+  const rows = further ? joinBuckets(found, await summaryBuckets(database, targetId, start, end, width, scope)) : found;
 
   return rows.map(r => ({
     // Centre of the bucket: a point drawn at the left edge implies the
@@ -1446,20 +1429,33 @@ export async function getBlacklistReadings(targetId: string, since: number): Pro
 }
 
 /**
- * Delete measurements older than the retention window.
+ * Delete measurements older than the retention window, keeping a summary of
+ * each hour of them for as long as `summaryDays` says: null for good, or
+ * undefined for no summaries. Ones made before that was turned off are left.
  *
  * Returns the number of rows removed so the caller can log it; a retention job
  * that silently does nothing is indistinguishable from one that is not running.
  */
-export async function cleanOldMeasurements(daysToKeep: number = 90): Promise<number> {
+export async function cleanOldMeasurements(daysToKeep: number = 90, summaryDays: number | null | undefined = retention().summaries): Promise<number> {
   const database = await getDatabase();
-  const cutoffTime = Math.floor(Date.now() - daysToKeep * 24 * 60 * 60 * 1000);
+  const daysAgo = (days: number) => Math.floor(Date.now() - days * 24 * 60 * 60 * 1000);
+  const cutoffTime = daysAgo(daysToKeep);
 
-  const removed = await database.run('DELETE FROM measurements WHERE timestamp < ?', [cutoffTime]);
+  let removed = 0;
+  if (summaryDays === undefined) {
+    removed = await database.run('DELETE FROM measurements WHERE timestamp < ?', [cutoffTime]);
+  } else {
+    if (summaryDays !== null) {
+      removed = await database.run('DELETE FROM measurements WHERE timestamp < ?', [Math.min(cutoffTime, daysAgo(summaryDays))]);
+      await database.run('DELETE FROM hourly_readings WHERE hour < ?', [daysAgo(summaryDays)]);
+    }
+    removed += await summariseBefore(database, cutoffTime);
+  }
 
   // A probe taken off a monitor is listed only while readings of it remain.
   await database.run(`DELETE FROM target_probes WHERE removed_at IS NOT NULL
-       AND NOT EXISTS (SELECT 1 FROM measurements m WHERE m.target_id = target_probes.target_id AND m.probe = target_probes.probe)`
+       AND NOT EXISTS (SELECT 1 FROM measurements m WHERE m.target_id = target_probes.target_id AND m.probe = target_probes.probe)
+       AND NOT EXISTS (SELECT 1 FROM hourly_readings h WHERE h.target_id = target_probes.target_id AND h.probe = target_probes.probe)`
   );
   return removed;
 }

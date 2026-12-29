@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getProbeReadings, getTargetById } from '@/lib/db/database';
+import { LOSS_ANALYSIS_DAYS } from '@/lib/charts/history';
 import { windowFromQuery } from '@/lib/charts/series';
 import { initializeServer } from '@/lib/init';
 import { countsPackets, DEFAULT_PING_PACKETS } from '@/lib/probes/config';
@@ -26,7 +27,8 @@ export async function GET(
 
     const { searchParams } = new URL(request.url);
     const window = windowFromQuery(searchParams);
-    const startTime = new Date(window.start);
+    // Every reading is gone through one by one, so of a long period it is the newest part.
+    const startTime = new Date(Math.max(window.start, window.end - LOSS_ANALYSIS_DAYS * 24 * 60 * 60 * 1000));
     const endTime = new Date(window.end);
     const requestedFamily = Number(searchParams.get('family'));
     const family = requestedFamily === 4 || requestedFamily === 6 ? requestedFamily : undefined;

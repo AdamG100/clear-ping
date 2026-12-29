@@ -1,6 +1,7 @@
 import { cleanOldTraceroutes } from '../traceroute/store';
 import type { Database } from './connection';
 import { cleanOldMeasurements } from './database';
+import { retention } from './retention';
 import { getDatabase } from './open';
 import { getAlert } from '../alerts/store';
 import { sendNotification } from '../alerts/apprise';
@@ -302,8 +303,8 @@ const STEPS: Step[] = [
     id: 'retention',
     label: 'Readings and routes past their retention',
     work: async () => {
-      const days = Number(process.env.CLEARPING_RETENTION_DAYS ?? 90);
-      if (!Number.isFinite(days) || days <= 0) {
+      const { readings: days, summaries } = retention();
+      if (days === null) {
         return { status: 'skipped', detail: 'Retention is off (CLEARPING_RETENTION_DAYS is 0), so everything is kept.', removed: 0 };
       }
       const measurements = await cleanOldMeasurements(days);
@@ -313,7 +314,7 @@ const STEPS: Step[] = [
         ? { status: 'ok', detail: `Nothing is older than ${plural(days, 'day')}.`, removed }
         : {
             status: 'fixed',
-            detail: `Removed ${plural(measurements, 'reading')} and ${plural(routes, 'saved route')} older than ${plural(days, 'day')}.`,
+            detail: `Removed ${plural(measurements, 'reading')} and ${plural(routes, 'saved route')} older than ${plural(days, 'day')}.${summaries === undefined || measurements === 0 ? '' : ' A summary of each hour of the readings is kept.'}`,
             removed,
           };
     },

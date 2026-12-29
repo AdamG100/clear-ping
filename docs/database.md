@@ -127,6 +127,36 @@ one probe:
 
 A monitor measured every 5 minutes takes a fifth of that.
 
+### Keeping years of history in little space
+
+Set `CLEARPING_SUMMARY_DAYS` to keep a summary of every hour after the readings
+themselves are gone. It is off unless you set it.
+
+```yaml
+environment:
+  CLEARPING_RETENTION_DAYS: 90     # every reading, for 90 days
+  CLEARPING_SUMMARY_DAYS: 1825     # then one summary an hour, up to 5 years back
+```
+
+`0` keeps the summaries for good. One monitor's take about 2.5 MB a year, a
+hundredth of what its readings would, and each is written once.
+
+| | Every reading | Hourly summaries |
+|---|---|---|
+| Charts and comparisons | yes | yes, with a point an hour at most |
+| Average, lowest and highest, loss, uptime | exact | exact |
+| Median, and where most readings are | exact | close |
+| Outages, the loss analysis, reports and what an assistant reads | yes | no |
+
+Where more than 90 days are kept, either way, the charts offer 180 days, 1, 2
+and 5 years as well, as far as there is history to show.
+Summaries also keep those quick: years of every reading, for many monitors on one
+chart, take the server a while to go through.
+
+Summaries are made as readings reach their age, so they start from the readings
+you have when you turn this on. Turning it off keeps those already made. To
+delete some, set a smaller number.
+
 ## Wear on the disk
 
 An SD card or a small SSD wears out by being written to, so ClearPing writes as

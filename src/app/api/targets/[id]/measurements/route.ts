@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getBucketedMeasurements, getTargetById, getTargetStatistics } from '@/lib/db/database';
+import { finestBucket, getBucketedMeasurements, getTargetById, getTargetStatistics } from '@/lib/db/database';
 import { probeAgentOutages as outagesOf } from '@/lib/probe-agents/store';
 import { windowFromQuery } from '@/lib/charts/series';
 import { initializeServer } from '@/lib/init';
@@ -20,7 +20,7 @@ export async function GET(
     const window = windowFromQuery(searchParams);
     const startTime = new Date(window.start);
     const endTime = new Date(window.end);
-    const { bucketMs } = window;
+    const bucketMs = await finestBucket([id], startTime, endTime, window.bucketMs);
 
     // Aggregated in SQL rather than returning every raw row: a 30-day window at
     // a 30-second probe interval is ~86,000 rows per target, all of which the
