@@ -4,7 +4,7 @@ name: Auto-merge
 # image, Checks and Security review have passed on the commit at its head. Drafts
 # wait, so a draft is how to hold one back.
 #
-# Dependabot's are merged by dependency-updates.yml, together, once a night.
+# Dependabot's are merged by dependency-updates.yml, together, at night.
 # Anything else stays open for a person, as does a pull request that changes a
 # workflow: GitHub does not let this job's token do that, so the job fails and
 # the merge is done by hand.

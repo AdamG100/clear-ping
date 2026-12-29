@@ -14,7 +14,7 @@ updates:
       actions-updates:
         applies-to: version-updates
         patterns: ["*"]
-  # The Node base image, pinned by digest. Merged in the nightly run, once the
+  # The Node base image, pinned by digest. Merged in a nightly run, once the
   # images built with it pass (workflows/dependency-updates.yml).
   - package-ecosystem: docker
     directory: /docker
@@ -38,7 +38,7 @@ updates:
         patterns: ["*"]
         update-types: [minor, patch]
   # npm packages, looked at every night. New versions are gathered into one
-  # pull request per group, which is merged in the nightly run
+  # pull request per group, which is merged in a nightly run
   # (workflows/dependency-updates.yml). Security fixes come as their own group
   # and are merged as soon as they pass.
   - package-ecosystem: npm
