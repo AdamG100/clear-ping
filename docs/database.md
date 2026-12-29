@@ -64,8 +64,8 @@ environment:
 | `CLEARPING_POSTGRES_DATABASE` | `clearping` | The database to use. It is made if it is not there and the user may make one |
 | `CLEARPING_POSTGRES_USER` | `clearping` | Who to sign in as |
 | `CLEARPING_POSTGRES_PASSWORD` | none, needed | Their password |
-| `CLEARPING_POSTGRES_SSL` | `off` | `require` encrypts the connection. `verify` also checks the server's certificate: use it for a server you reach over the internet |
-| `CLEARPING_POSTGRES_SSL_CA` | unset | A file with the certificate authority to check it against, when it is not a public one |
+| `CLEARPING_POSTGRES_SSL` | `off` | `verify` encrypts the connection and checks the server's certificate. Use it for a server on another machine |
+| `CLEARPING_POSTGRES_SSL_CA` | unset | A file with the certificate authority to check it against, when it is not a public one. For a certificate the server made itself, that certificate |
 
 To make the user and the database yourself:
 

@@ -28,12 +28,10 @@ export function usesBuiltInPostgres(env: Env = process.env): boolean {
   return true;
 }
 
-/** Whether, and how strictly, the connection is encrypted. */
+/** Whether the connection is encrypted. Never without checking who answers: anyone in between could, and be given the password. */
 function sslFrom(env: Env): Connection['ssl'] {
   const given = env.CLEARPING_POSTGRES_SSL?.trim().toLowerCase() || 'off';
   if (OFF.test(given)) return false;
-  // Encrypted, whoever answers.
-  if (given === 'require') return { rejectUnauthorized: false };
   if (given === 'verify') {
     const file = env.CLEARPING_POSTGRES_SSL_CA?.trim();
     if (!file) return { rejectUnauthorized: true };
@@ -43,7 +41,7 @@ function sslFrom(env: Env): Connection['ssl'] {
       throw new Error(`CLEARPING_POSTGRES_SSL_CA names a file that cannot be read: ${(error as Error).message}`, { cause: error });
     }
   }
-  throw new Error(`CLEARPING_POSTGRES_SSL is "${given}". It can be off, require (encrypted) or verify (encrypted, and the server's certificate is checked).`);
+  throw new Error(`CLEARPING_POSTGRES_SSL is "${given}". It can be off, or verify: encrypted, and the server's certificate is checked. For a certificate the server made itself, give it as CLEARPING_POSTGRES_SSL_CA.`);
 }
 
 /** How to reach somebody's own server. Throws, naming every setting that is missing or wrong. */

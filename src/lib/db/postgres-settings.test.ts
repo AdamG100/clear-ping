@@ -34,9 +34,10 @@ describe('reaching a server of your own', () => {
   it('encrypts as asked, and never less than asked', () => {
     const ssl = (value: string) => ownPostgres({ ...OWN, CLEARPING_POSTGRES_SSL: value }).ssl
     expect(ssl('off')).toBe(false)
-    expect(ssl('require')).toEqual({ rejectUnauthorized: false })
     expect(ssl('Verify')).toEqual({ rejectUnauthorized: true })
     expect(() => ssl('verify-full')).toThrow('verify-full')
+    // Encrypted without checking who answers is not offered.
+    expect(() => ssl('require')).toThrow('CLEARPING_POSTGRES_SSL_CA')
     expect(() => ownPostgres({ ...OWN, CLEARPING_POSTGRES_SSL: 'verify', CLEARPING_POSTGRES_SSL_CA: '/no/such/file' })).toThrow('CLEARPING_POSTGRES_SSL_CA')
   })
 })
