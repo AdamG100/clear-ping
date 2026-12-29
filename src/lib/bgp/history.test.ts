@@ -6,13 +6,13 @@ import type { BgpStatus } from '@/types/bgp'
 
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'clearping-history-'))
 process.env.CLEARPING_DB_PATH = path.join(folder, 'history.db')
-const db = await import('../db/database')
+const { initDatabase, closeDatabase } = await import('../db/open')
 const { addBgpPrefix, recordBgpUpdates, deleteBgpPrefix, pruneBgp } = await import('./store')
 const { aggregate, history, recordSnapshot, INTERVAL } = await import('./history')
 
-beforeAll(async () => { await db.initDatabase() })
+beforeAll(async () => { await initDatabase() })
 afterAll(async () => {
-  await db.closeDatabase()
+  await closeDatabase()
   fs.rmSync(folder, { recursive: true, force: true })
 })
 

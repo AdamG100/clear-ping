@@ -26,13 +26,12 @@ vi.mock('../privacy/settings', () => ({ getPrivacySettings: async () => privacy 
 const agents: { id: string; address: string }[] = []
 vi.mock('./store', () => ({ listProbeAgents: async () => agents }))
 
-const { initDatabase, closeDatabase } = await import('../db/database')
-const { ensureTracerouteSchema, storeTraceroute } = await import('../traceroute/store')
+const { initDatabase, closeDatabase } = await import('../db/open')
+const { storeTraceroute } = await import('../traceroute/store')
 const { foundPlaces, forgetFoundPlace } = await import('./location')
 
 beforeAll(async () => {
   await initDatabase()
-  await ensureTracerouteSchema()
 })
 afterAll(async () => {
   await closeDatabase()

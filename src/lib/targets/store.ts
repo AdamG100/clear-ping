@@ -1,7 +1,7 @@
 import { isIP } from 'net';
 import type { AddressFamily } from '@/types/probe';
 import type { ProbeId } from '@/types/probe-agent';
-import { getDatabase } from '../db/database';
+import { getDatabase } from '../db/open';
 
 /**
  * What is kept for each probe of a monitor: when it was last measured from
@@ -13,22 +13,12 @@ import { getDatabase } from '../db/database';
 /** The key a monitor and one of its probes go under. */
 export const pairKey = (targetId: string, probe: ProbeId) => `${targetId}|${probe}`;
 
-function run(sql: string, params: unknown[]): Promise<void> {
-  return getDatabase().then(
-    db =>
-      new Promise<void>((resolve, reject) => {
-        db.run(sql, params, err => (err ? reject(err) : resolve()));
-      })
-  );
+async function run(sql: string, params: unknown[] = []): Promise<number> {
+  return (await getDatabase()).run(sql, params);
 }
 
-function all<T>(sql: string, params: unknown[] = []): Promise<T[]> {
-  return getDatabase().then(
-    db =>
-      new Promise<T[]>((resolve, reject) => {
-        db.all(sql, params, (err, rows) => (err ? reject(err) : resolve((rows ?? []) as T[])));
-      })
-  );
+async function all<T>(sql: string, params: unknown[] = []): Promise<T[]> {
+  return (await getDatabase()).all<T>(sql, params);
 }
 
 /** When each probe of each monitor last measured it, by `pairKey`: what the scheduler resumes from. */
@@ -58,12 +48,12 @@ export async function recordPairRound(
 ): Promise<void> {
   const stamp = () =>
     run(
-      `UPDATE targets SET last_probe_at = MAX(COALESCE(last_probe_at, 0), ?), updated_at = COALESCE(?, updated_at), resolved_address = COALESCE(?, resolved_address) WHERE id = ?`,
+      `UPDATE targets SET last_probe_at = GREATEST(COALESCE(last_probe_at, 0), ?), updated_at = COALESCE(?, updated_at), resolved_address = COALESCE(?, resolved_address) WHERE id = ?`,
       [at, monitor?.updatedAt ?? null, monitor?.address ?? null, targetId]
     );
 
   if (resolved.length === 0) {
-    await run('UPDATE target_probes SET last_probe_at = MAX(last_probe_at, ?) WHERE target_id = ? AND probe = ?', [at, targetId, probe]);
+    await run('UPDATE target_probes SET last_probe_at = GREATEST(last_probe_at, ?) WHERE target_id = ? AND probe = ?', [at, targetId, probe]);
     await stamp();
     return;
   }
@@ -85,7 +75,7 @@ export async function recordPairRound(
   }
 
   await run(
-    `UPDATE target_probes SET last_probe_at = MAX(last_probe_at, ?), resolved = ? WHERE target_id = ? AND probe = ?`,
+    `UPDATE target_probes SET last_probe_at = GREATEST(last_probe_at, ?), resolved = ? WHERE target_id = ? AND probe = ?`,
     [at, Object.keys(stored).length > 0 ? JSON.stringify(stored) : null, targetId, probe]
   );
   await stamp();

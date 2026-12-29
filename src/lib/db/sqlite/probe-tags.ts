@@ -1,6 +1,6 @@
 import type sqlite3 from 'sqlite3';
 import { PROBE_TAGS_KEY } from './migrations';
-import { stepDone, stepProgress, stepStarted } from './upgrade-progress';
+import { stepDone, stepProgress, stepStarted } from '../upgrade-progress';
 
 type Database = sqlite3.Database;
 
@@ -225,37 +225,4 @@ async function ensureProbeTimeIndex(database: Database): Promise<void> {
   stepStarted('probe-index', 'Building the index of readings by probe and time');
   await run(database, 'CREATE INDEX IF NOT EXISTS idx_measurements_target_probe_timestamp ON measurements(target_id, probe, timestamp DESC)');
   stepDone('probe-index');
-}
-
-/** Raised when the planner's statistics need making again after indexes change. */
-const PLANNER_STATS_KEY = 'upgrade.planner-stats';
-// Raised to 3 for the index a monitor's readings are kept together in (migrations.ts).
-const PLANNER_STATS_VERSION = '3';
-
-/**
- * Make sure the indexes readings are looked up by exist, and that SQLite's
- * statistics describe them.
- *
- * An install that has run for a while has statistics (the weekly maintenance
- * runs PRAGMA optimize) that were made before readings had a probe. With those,
- * SQLite chose the index on family for the sidebar's sparklines, which reads a
- * monitor's whole history again for every reading it returns: the dashboard
- * never finished loading. A new database has no statistics and planned it
- * well, which is why starting afresh worked. Cheap at every start after the
- * first: one lookup and one setting.
- */
-export async function settleProbeIndexes(database: Database): Promise<void> {
-  const state = await readState(database);
-  // Still tagging (a start that was stopped part-way): finishProbeUpgrade does this next time.
-  if (state && !state.done) return;
-  await ensureProbeTimeIndex(database);
-
-  const [stats] = await all<{ value: string }>(database, 'SELECT value FROM settings WHERE key = ?', [PLANNER_STATS_KEY]);
-  if (stats?.value === PLANNER_STATS_VERSION) return;
-  const started = Date.now();
-  stepStarted('statistics', "Refreshing the database's query statistics");
-  await run(database, 'ANALYZE');
-  stepDone('statistics');
-  await run(database, 'INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', [PLANNER_STATS_KEY, PLANNER_STATS_VERSION]);
-  console.log(`Database: refreshed the query planner's statistics in ${((Date.now() - started) / 1000).toFixed(1)}s`);
 }

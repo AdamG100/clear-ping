@@ -1,8 +1,8 @@
 import { randomUUID } from 'crypto';
 import { isIP } from 'net';
 import type sqlite3 from 'sqlite3';
-import { groupWithAncestors, normalizeGroupPath } from '../targets/group-path';
-import { noteVersions, stepDone, stepStarted } from './upgrade-progress';
+import { groupWithAncestors, normalizeGroupPath } from '@/lib/targets/group-path';
+import { noteVersions, stepDone, stepProgress, stepStarted } from '../upgrade-progress';
 
 type Database = sqlite3.Database;
 
@@ -935,9 +935,9 @@ export async function runMigrations(database: Database): Promise<void> {
   }
 
   noteVersions(found, SCHEMA_VERSION);
+  if (found < SCHEMA_VERSION) stepStarted('sqlite-changes', 'Bringing the old database up to date first', SCHEMA_VERSION - found);
   for (let version = found + 1; version <= SCHEMA_VERSION; version++) {
     const migration = MIGRATIONS[version - 1];
-    stepStarted(`migration-${version}`, `Change ${version} of ${SCHEMA_VERSION}: ${migration.name}`);
 
     await run(database, 'BEGIN IMMEDIATE');
     try {
@@ -949,12 +949,13 @@ export async function runMigrations(database: Database): Promise<void> {
         await run(database, `PRAGMA user_version = ${version}`);
         console.log(`Database: applied migration ${version} (${migration.name})`);
       }
-      stepDone(`migration-${version}`);
       await run(database, 'COMMIT');
+      stepProgress('sqlite-changes', version - found);
     } catch (error) {
       await run(database, 'ROLLBACK').catch(() => {});
       console.error(`Database: migration ${version} (${migration.name}) failed; the database was left unchanged`);
       throw error;
     }
   }
+  stepDone('sqlite-changes');
 }

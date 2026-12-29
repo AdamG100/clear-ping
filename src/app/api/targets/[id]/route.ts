@@ -52,7 +52,7 @@ export async function PATCH(
 
     // Only known fields are forwarded. Passing the request body straight to the
     // database let a client set anything the update builder recognised, and an
-    // invalid status reached SQLite as a CHECK-constraint failure rather than a
+    // invalid status reached the database as a CHECK-constraint failure rather than a
     // 400.
     const updates: Partial<Target> = {};
 
@@ -96,7 +96,7 @@ export async function PATCH(
     }
 
     if (body.interval !== undefined) {
-      const interval = Number(body.interval);
+      const interval = Math.round(Number(body.interval));
       if (!Number.isFinite(interval) || interval < 10 || interval > 86400) {
         return NextResponse.json(
           { error: 'Interval must be between 10 and 86400 seconds' },

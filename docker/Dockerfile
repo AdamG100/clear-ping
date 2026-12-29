@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1
 
-# ClearPing: the web app, the probe scheduler and Apprise in one container.
+# ClearPing: the web app, the probe scheduler, PostgreSQL and Apprise in one
+# container.
 #
 # Build from the repository root, which is the build context:
 #
@@ -32,7 +33,8 @@
 FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS deps
 WORKDIR /app
 
-# sqlite3 downloads a prebuilt binary and only compiles when there is none for
+# sqlite3 is what the data of an install from before PostgreSQL is read with.
+# It downloads a prebuilt binary and only compiles when there is none for
 # the platform. The toolchain is here for that case and stays in this stage.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends python3 make g++ \
@@ -49,13 +51,6 @@ RUN node -e "require('sqlite3')" \
    && npm rebuild sqlite3 --build-from-source \
    && node -e "require('sqlite3')" )
 
-# The same for better-sqlite3, which sign-in (Better Auth) opens the database
-# with. It carries binaries for linux x64 and arm64 in the package itself.
-RUN node -e "new (require('better-sqlite3'))(':memory:').close()" \
- || ( echo "The prebuilt better-sqlite3 binary does not load on this image; compiling it instead" \
-   && npm rebuild better-sqlite3 --build-from-source \
-   && node -e "new (require('better-sqlite3'))(':memory:').close()" )
-
 # ── Build ────────────────────────────────────────────────────────────────────
 FROM deps AS build
 
@@ -65,7 +60,7 @@ COPY . .
 # beside this Dockerfile keeps them out of the build context, but only BuildKit
 # reads that file, so this checks what actually arrived and refuses to go on.
 RUN found="$(find . -path ./node_modules -prune -o -type f \
-      \( -name '*.db' -o -name '*.db-wal' -o -name '*.db-shm' -o -name '*.db.*' \) -print)" \
+      \( -name '*.db' -o -name '*.db-wal' -o -name '*.db-shm' -o -name '*.db.*' -o -name PG_VERSION \) -print)" \
  && if [ -n "$found" ]; then \
       echo "Refusing to build: database files in the build context:" >&2; \
       echo "$found" >&2; \
@@ -85,9 +80,9 @@ RUN npm run build
 
 # The same check on what the runtime stage is about to copy. The build once
 # traced ./data into the standalone output by itself (see the turbopackIgnore
-# note in src/lib/db/database.ts), so the context being clean is not enough.
+# note in src/lib/db/sqlite/path.ts), so the context being clean is not enough.
 RUN found="$(find .next/standalone .next/static public -path '*/node_modules' -prune -o -type f \
-      \( -name '*.db' -o -name '*.db-wal' -o -name '*.db-shm' -o -name '*.db.*' \) -print)" \
+      \( -name '*.db' -o -name '*.db-wal' -o -name '*.db-shm' -o -name '*.db.*' -o -name PG_VERSION \) -print)" \
  && if [ -n "$found" ]; then \
       echo "Refusing to build: database files in the build output:" >&2; \
       echo "$found" >&2; \
@@ -102,6 +97,19 @@ FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae
 RUN apt-get update \
  && apt-get install -y --no-install-recommends iputils-ping iputils-arping traceroute python3 python3-venv \
  && rm -rf /var/lib/apt/lists/*
+
+# PostgreSQL, which everything is kept in, and which the dashboard starts and
+# stops itself (src/lib/db/postgres-server.ts). Debian's package would make a
+# database of its own on installing, which is turned off first. Its major
+# version stays the same for as long as the base image's Debian does: another
+# one cannot read the files this one makes. libnss-wrapper is for a container
+# run as a user the image does not know, whom PostgreSQL would refuse.
+RUN mkdir -p /etc/postgresql-common \
+ && echo 'create_main_cluster = false' > /etc/postgresql-common/createcluster.conf \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends postgresql-17 libnss-wrapper \
+ && rm -rf /var/lib/apt/lists/* /usr/lib/postgresql/17/lib/bitcode \
+ && /usr/lib/postgresql/17/bin/postgres --version
 
 # Apprise, which alerts are sent with (https://github.com/caronc/apprise), in an
 # environment of its own: Debian does not let pip install into the system's
@@ -121,8 +129,12 @@ RUN python3 -m venv /opt/apprise \
 
 # HOSTNAME is what the server binds to. Docker sets it to the container's id,
 # which would leave the app listening where the published port cannot reach.
+#
+# NEXT_MANUAL_SIG_HANDLE leaves stopping to ClearPing, which stops PostgreSQL
+# in order before it goes (src/lib/shutdown.ts).
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
+    NEXT_MANUAL_SIG_HANDLE=true \
     PORT=3000 \
     HOSTNAME=0.0.0.0 \
     CLEARPING_DB_PATH=/data/clearping.db
@@ -133,6 +145,8 @@ COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build --chown=node:node /app/public ./public
 COPY --from=build --chown=node:node /app/release-notes.json ./release-notes.json
+# PostgreSQL's own programs on the database in the container: backups (docs/database.md).
+COPY --chmod=755 docker/clearping-db /usr/local/bin/clearping-db
 
 # The database lives outside the image, so replacing the container keeps the
 # measurement history. The directory is created empty here, so a fresh volume
@@ -158,7 +172,7 @@ EXPOSE 3000
 
 # Asked with bash rather than node: starting a whole Node every half a minute
 # only to ask this is a spike of its own on a small machine.
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
   CMD bash -c 'exec 3<>/dev/tcp/127.0.0.1/${PORT:-3000} && printf "GET /api/health HTTP/1.0\r\nHost: localhost\r\n\r\n" >&3 && read -r -t 4 status <&3 && [[ $status == *" 200 "* ]]'
 
 CMD ["node", "server.js"]

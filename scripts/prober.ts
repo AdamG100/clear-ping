@@ -1,10 +1,11 @@
 /**
  * Standalone probe runner.
  *
- * Runs the scheduler in its own process, writing to the same SQLite file the
- * Next.js app reads. Probing then continues whether or not the web UI is
- * running, and probe work no longer shares an event loop with request
- * handling.
+ * Runs the scheduler in its own process, writing to the same database the
+ * Next.js app reads, so probe work does not share an event loop with request
+ * handling. With a PostgreSQL server of your own, probing also continues while
+ * the web app is not running. The built-in one is run by the web app: this
+ * waits for it, and never starts or stops it.
  *
  *   npm run probe
  *
@@ -12,32 +13,28 @@
  * schedule probes.
  */
 
-import { closeDatabase, initDatabase } from '../src/lib/db/database';
-import { getScheduler, startScheduler, stopScheduler } from '../src/lib/scheduler';
+import { initDatabase, postgresFolder } from '../src/lib/db/open';
+import { joinDashboardPostgres } from '../src/lib/db/postgres-server';
+import { ownPostgres, usesBuiltInPostgres } from '../src/lib/db/postgres-settings';
+import { getScheduler, startScheduler } from '../src/lib/scheduler';
+import { stopInOrder } from '../src/lib/shutdown';
 
 async function main() {
   console.log('[Prober] Starting standalone probe runner');
-  console.log(`[Prober] Database: ${process.env.CLEARPING_DB_PATH ?? '<cwd>/data/clearping.db'}`);
+  if (usesBuiltInPostgres()) {
+    console.log(`[Prober] Database: the dashboard's, in ${postgresFolder()}`);
+    joinDashboardPostgres();
+  } else {
+    const { host, port, database } = ownPostgres();
+    console.log(`[Prober] Database: ${database} on ${host}:${port}`);
+  }
+  stopInOrder('Prober');
 
   await initDatabase();
   await startScheduler();
 
   const status = getScheduler().getStatus();
   console.log(`[Prober] Scheduling ${status.targetCount} active target(s)`);
-
-  let shuttingDown = false;
-  const shutdown = async (signal: string) => {
-    if (shuttingDown) return;
-    shuttingDown = true;
-
-    console.log(`[Prober] ${signal} received, shutting down`);
-    stopScheduler();
-    await closeDatabase();
-    process.exit(0);
-  };
-
-  process.on('SIGINT', () => void shutdown('SIGINT'));
-  process.on('SIGTERM', () => void shutdown('SIGTERM'));
 
   // Surface failures loudly rather than leaving a half-dead prober running.
   process.on('unhandledRejection', reason => {

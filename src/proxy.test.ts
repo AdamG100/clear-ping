@@ -9,8 +9,7 @@ import { NextRequest } from 'next/server'
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clearping-proxy-'))
 process.env.CLEARPING_DB_PATH = path.join(dir, 'test.db')
 
-const { initDatabase, closeDatabase } = await import('./lib/db/database')
-const { closeAuth } = await import('./lib/security/auth')
+const { initDatabase, closeDatabase } = await import('./lib/db/open')
 const { setSecuritySettings } = await import('./lib/security/settings-store')
 const { proxy } = await import('./proxy')
 
@@ -28,7 +27,6 @@ afterEach(async () => {
 })
 
 afterAll(async () => {
-  closeAuth()
   await closeDatabase()
   fs.rmSync(dir, { recursive: true, force: true })
 })

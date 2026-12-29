@@ -7,8 +7,8 @@ const dbFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'clearping-test-'
 process.env.CLEARPING_DB_PATH = dbFile
 
 // Imported after the env var is set: the module resolves its path on first use.
+const { initDatabase, closeDatabase, getDatabase } = await import('./open')
 const {
-  initDatabase,
   createTarget,
   deleteTarget,
   deleteTargets,
@@ -22,8 +22,6 @@ const {
   cleanOldMeasurements,
   getMeasurements,
   getNeverAnswered,
-  closeDatabase,
-  getDatabase,
 } = await import('./database')
 
 const TARGET = 'target-under-test'
@@ -34,7 +32,6 @@ async function measure(
   fields: { latency: number | null; packetLoss: number; success: boolean; jitter?: number | null }
 ) {
   await storeMeasurement({
-    id: `m-${offsetMinutes}-${Math.random()}`,
     targetId: TARGET,
     timestamp: new Date(base + offsetMinutes * 60_000),
     latency: fields.latency,
@@ -204,7 +201,7 @@ describe('updateTarget / deleteTarget', () => {
     const window = [new Date(base - 60_000), new Date(base + 60_000)] as const
     for (const id of ['bulk-a', 'bulk-b', 'bulk-kept']) {
       await createTarget({ id, name: id, host: '198.51.100.9', probeType: 'ping', interval: 300, status: 'active' })
-      await storeMeasurement({ id: `m-${id}`, targetId: id, timestamp: new Date(base), latency: 5, packetLoss: 0, jitter: 1, success: true })
+      await storeMeasurement({ targetId: id, timestamp: new Date(base), latency: 5, packetLoss: 0, jitter: 1, success: true })
     }
 
     // One that is not there is passed over, not counted, and stops nothing.
@@ -237,7 +234,6 @@ describe('cleanOldMeasurements', () => {
     const day = 24 * 60 * 60 * 1000
     for (const ageDays of [1, 5, 100, 200]) {
       await storeMeasurement({
-        id: `r-${ageDays}`,
         targetId: 'retention',
         timestamp: new Date(Date.now() - ageDays * day),
         latency: 10,
@@ -256,7 +252,6 @@ describe('getNeverAnswered', () => {
   it('names the targets that have readings and not one answer among them', async () => {
     const reading = (targetId: string, minute: number, success: boolean) =>
       storeMeasurement({
-        id: `n-${targetId}-${minute}`,
         targetId,
         timestamp: new Date(base + minute * 60_000),
         latency: success ? 20 : null,
@@ -279,23 +274,39 @@ describe('getNeverAnswered', () => {
 
 describe('reading a long time range', () => {
   async function plan(sql: string, params: unknown[]): Promise<string> {
-    const database = await getDatabase()
-    const rows = await new Promise<Array<{ detail: string }>>((resolve, reject) =>
-      database.all(`EXPLAIN QUERY PLAN ${sql}`, params, (err, found) => (err ? reject(err) : resolve(found as Array<{ detail: string }>)))
-    )
-    return rows.map(row => row.detail).join(' | ')
+    const rows = await (await getDatabase()).all<{ 'QUERY PLAN': string }>(`EXPLAIN ${sql}`, params)
+    return rows.map(row => row['QUERY PLAN']).join(' | ')
   }
 
+  // Which way it goes depends on how much there is: a history long enough that reading all of it is not the quick way.
+  beforeAll(async () => {
+    const database = await getDatabase()
+    await database.run(
+      `INSERT INTO targets (id, name, host, probe_type, interval, status, created_at, updated_at)
+       SELECT 'long-' || n, 'Long', '192.0.2.1', 'ping', 60, 'active', 0, 0 FROM generate_series(1, 20) n`
+    )
+    await database.transaction(async tx => {
+      // On the disk before the table is tidied, or there is nothing settled for that to note.
+      await tx.run('SET LOCAL synchronous_commit = on')
+      await tx.run(
+        `INSERT INTO measurements (target_id, timestamp, latency, packet_loss, success)
+         SELECT 'long-' || (n % 20 + 1), ?::bigint - n * 3000, 5, CASE WHEN n % 500 = 0 THEN 10 ELSE 0 END, 1 FROM generate_series(1, 40000) n`,
+        [base]
+      )
+    })
+    await database.run('VACUUM (ANALYZE) measurements')
+  })
+
   it("reads one monitor's chart, figures and loss from its own readings alone", async () => {
-    const window = [TARGET, 'local', base - 30 * 86_400_000, base]
+    const window = ['long-1', 'local', base - 30 * 86_400_000, base]
     const where = 'WHERE target_id = ? AND probe = ? AND timestamp >= ? AND timestamp <= ?'
     // What the chart and the figures read: no visit to the table, whose pages hold every monitor's readings.
     expect(await plan(`SELECT (timestamp / 60000) * 60000 AS b, AVG(latency_p50), MIN(COALESCE(latency_min, latency)), SUM(success) FROM measurements ${where} GROUP BY b`, window))
-      .toContain('COVERING INDEX idx_measurements_readings')
+      .toContain('Index Only Scan using idx_measurements_readings')
     expect(await plan(`SELECT latency, jitter, packet_loss, success FROM measurements ${where}`, window))
-      .toContain('COVERING INDEX idx_measurements_readings')
-    expect(await plan(`SELECT timestamp, latency, packet_loss, success, error_message, family FROM measurements ${where} ORDER BY timestamp ASC`, window))
-      .toContain('COVERING INDEX idx_measurements_readings')
+      .toContain('Index Only Scan using idx_measurements_readings')
+    expect(await plan(`SELECT timestamp, latency, packet_loss, success, family FROM measurements ${where} ORDER BY timestamp ASC`, window))
+      .toMatch(/Index Only Scan (Backward )?using idx_measurements_readings/)
   })
 
   it('finds the moments the other monitors lost something without reading the rest', async () => {
@@ -303,7 +314,7 @@ describe('reading a long time range', () => {
       `SELECT target_id, timestamp FROM measurements
        WHERE target_id IN (?, ?) AND timestamp >= ? AND timestamp <= ? AND probe = ? AND (success = 0 OR packet_loss > 0)
        ORDER BY timestamp ASC`,
-      ['a', 'b', 0, base, 'local']
+      ['long-1', 'long-2', 0, base, 'local']
     )).toContain('idx_measurements_lossy')
   })
 })

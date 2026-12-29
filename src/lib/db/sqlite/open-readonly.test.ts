@@ -10,29 +10,25 @@ import path from 'node:path'
  */
 
 const dbFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'clearping-readonly-')), 'test.db')
-process.env.CLEARPING_DB_PATH = dbFile
 
-const { initDatabase, closeDatabase } = await import('./database')
-const { upgradeProgress } = await import('./upgrade-progress')
+const { openUpgradedSqlite, closeSqlite } = await import('./open')
 
-afterAll(async () => {
+afterAll(() => {
   fs.chmodSync(dbFile, 0o644)
-  await closeDatabase()
+  fs.rmSync(path.dirname(dbFile), { recursive: true, force: true })
 })
 
 describe('a database that cannot be written', () => {
   it('says which file and how to fix it, changes nothing, and opens once it is fixed', async () => {
-    await initDatabase()
-    await closeDatabase()
+    await closeSqlite(await openUpgradedSqlite(dbFile))
     for (const extra of ['-wal', '-shm']) fs.rmSync(dbFile + extra, { force: true })
     fs.chmodSync(dbFile, 0o444)
 
-    await expect(initDatabase()).rejects.toThrow(/can be read but not changed/)
-    expect(upgradeProgress().phase).toBe('failed')
-    expect(upgradeProgress().error).toContain(dbFile)
+    const refused = openUpgradedSqlite(dbFile)
+    await expect(refused).rejects.toThrow(/can be read but not changed/)
+    await expect(refused).rejects.toThrow(dbFile)
 
     fs.chmodSync(dbFile, 0o644)
-    await initDatabase()
-    expect(upgradeProgress().phase).toBe('ready')
+    await closeSqlite(await openUpgradedSqlite(dbFile))
   })
 })

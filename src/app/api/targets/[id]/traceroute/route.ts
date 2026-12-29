@@ -8,7 +8,6 @@ import {
   countTraceroutes,
   deleteOlderTraceroutes,
   deleteTraceroute,
-  ensureTracerouteSchema,
   getTraceroutes,
   traceAndStore,
   traceFamiliesProblem,
@@ -22,8 +21,6 @@ import {
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     await initializeServer();
-    await ensureTracerouteSchema();
-
     const { id } = await params;
     const query = new URL(request.url).searchParams;
     const limit = Number(query.get('limit') ?? 10);
@@ -95,8 +92,6 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     await initializeServer();
-    await ensureTracerouteSchema();
-
     const { id } = await params;
     const query = new URL(request.url).searchParams;
     const traceId = query.get('trace');

@@ -23,7 +23,7 @@ import { chromium } from 'playwright-core'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const outDir = path.join(root, 'docs', 'screenshots')
-const database = path.join(root, 'data', 'screenshots', 'demo.db')
+const demo = path.join(root, 'data', 'screenshots', 'demo')
 const PORT = 3008
 const PASSWORD = 'demo-password-2026'
 const QUALITY = 80
@@ -53,7 +53,7 @@ function chromePath() {
 const TIME_ZONE = 'Europe/London'
 
 function makeDatabase() {
-  const made = spawnSync(process.execPath, [path.join(root, 'node_modules', 'tsx', 'dist', 'cli.mjs'), 'scripts/demo-data/build.ts', database], { cwd: root, stdio: 'inherit' })
+  const made = spawnSync(process.execPath, [path.join(root, 'node_modules', 'tsx', 'dist', 'cli.mjs'), 'scripts/demo-data/build.ts', demo], { cwd: root, stdio: 'inherit' })
   if (made.status !== 0) throw new Error('The demo database could not be made')
 }
 
@@ -64,7 +64,8 @@ async function startDashboard() {
     stdio: ['ignore', 'pipe', 'inherit'],
     env: {
       ...process.env,
-      CLEARPING_DB_PATH: database,
+      CLEARPING_BUILTIN_POSTGRES: 'true',
+      CLEARPING_DB_PATH: path.join(demo, 'clearping.db'),
       CLEARPING_EXTERNAL_PROBER: '1',
       CLEARPING_UPDATE_CHECK: 'off',
       CLEARPING_VERSION: '1.2.3',

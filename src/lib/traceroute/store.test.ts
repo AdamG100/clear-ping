@@ -7,9 +7,9 @@ import type { Traceroute } from '@/types/probe'
 const dbFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'clearping-traces-')), 'test.db')
 process.env.CLEARPING_DB_PATH = dbFile
 
-const { initDatabase, closeDatabase, createTarget, deleteTarget } = await import('../db/database')
+const { initDatabase, closeDatabase } = await import('../db/open')
+const { createTarget, deleteTarget } = await import('../db/database')
 const {
-  ensureTracerouteSchema,
   storeTraceroute,
   getTraceroutes,
   countTraceroutes,
@@ -46,7 +46,6 @@ const listed = async (targetId: string) => (await getTraceroutes(targetId, 50)).
 
 beforeAll(async () => {
   await initDatabase()
-  await ensureTracerouteSchema()
   for (const id of ['single', 'dual', 'other']) {
     await createTarget({ id, name: id, host: `${id}.example`, probeType: 'ping', interval: 60, status: 'active' })
   }

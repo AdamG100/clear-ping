@@ -1,5 +1,4 @@
 import { randomUUID } from 'crypto';
-import type sqlite3 from 'sqlite3';
 import type {
   ProbeAgent,
   ProbeAgentExposure,
@@ -7,7 +6,7 @@ import type {
   ProbeAgentState,
   ProbeAgentSummary,
 } from '@/types/probe-agent';
-import { getDatabase } from '../db/database';
+import { getDatabase } from '../db/open';
 import { PROBE_AGENT_TOKEN_PREFIX, type ProbeAgentInfo } from './protocol';
 import { newToken } from '../security/secrets';
 import { recordSecurityActivity } from '../security/settings-store';
@@ -20,23 +19,6 @@ import { recordSecurityActivity } from '../security/settings-store';
  * the dashboard needs it to talk to the agent, so it is kept as it is (as the
  * single sign-on secret is), and only ever leaves in that conversation.
  */
-
-type Database = sqlite3.Database;
-
-function run(database: Database, sql: string, params: unknown[] = []): Promise<number> {
-  return new Promise((resolve, reject) => {
-    database.run(sql, params, function (error) {
-      if (error) reject(error);
-      else resolve(this.changes);
-    });
-  });
-}
-
-function all<T>(database: Database, sql: string, params: unknown[] = []): Promise<T[]> {
-  return new Promise((resolve, reject) => {
-    database.all(sql, params, (error, rows) => (error ? reject(error) : resolve((rows ?? []) as T[])));
-  });
-}
 
 interface ProbeAgentRow {
   id: string;
@@ -143,45 +125,41 @@ const WITH_COUNTS = `
   FROM probe_agents`;
 
 export async function listProbeAgents(): Promise<ProbeAgent[]> {
-  const rows = await all<ProbeAgentRow>(await getDatabase(), `${WITH_COUNTS} ORDER BY name COLLATE NOCASE`);
+  const rows = await (await getDatabase()).all<ProbeAgentRow>(`${WITH_COUNTS} ORDER BY lower(name COLLATE "C")`);
   return rows.map(agentOf);
 }
 
 export async function listProbeAgentSummaries(): Promise<ProbeAgentSummary[]> {
-  const rows = await all<ProbeAgentRow>(await getDatabase(), 'SELECT * FROM probe_agents ORDER BY name COLLATE NOCASE');
+  const rows = await (await getDatabase()).all<ProbeAgentRow>('SELECT * FROM probe_agents ORDER BY lower(name COLLATE "C")');
   return rows.map(summaryOf);
 }
 
 export async function getProbeAgent(id: string): Promise<ProbeAgent | null> {
-  const [row] = await all<ProbeAgentRow>(await getDatabase(), `${WITH_COUNTS} WHERE probe_agents.id = ?`, [id]);
+  const [row] = await (await getDatabase()).all<ProbeAgentRow>(`${WITH_COUNTS} WHERE probe_agents.id = ?`, [id]);
   return row ? agentOf(row) : null;
 }
 
 export async function getProbeAgentConnection(id: string): Promise<ProbeAgentConnection | null> {
-  const [row] = await all<ProbeAgentRow>(await getDatabase(), 'SELECT * FROM probe_agents WHERE id = ?', [id]);
+  const [row] = await (await getDatabase()).all<ProbeAgentRow>('SELECT * FROM probe_agents WHERE id = ?', [id]);
   return row ? connectionOf(row) : null;
 }
 
 /** Every probe agent that has been connected to at least once, for the health checks. */
 export async function pairedProbeAgentConnections(): Promise<ProbeAgentConnection[]> {
-  const rows = await all<ProbeAgentRow>(await getDatabase(), 'SELECT * FROM probe_agents WHERE cert_pem IS NOT NULL');
+  const rows = await (await getDatabase()).all<ProbeAgentRow>('SELECT * FROM probe_agents WHERE cert_pem IS NOT NULL');
   return rows.map(connectionOf);
 }
 
 /** By id, or by name ignoring case: how an assistant names one. */
 export async function findProbeAgent(idOrName: string): Promise<ProbeAgentSummary | null> {
-  const [row] = await all<ProbeAgentRow>(
-    await getDatabase(),
-    'SELECT * FROM probe_agents WHERE id = ? OR name = ? COLLATE NOCASE LIMIT 1',
+  const [row] = await (await getDatabase()).all<ProbeAgentRow>('SELECT * FROM probe_agents WHERE id = ? OR lower(name COLLATE "C") = lower(?::text COLLATE "C") LIMIT 1',
     [idOrName, idOrName]
   );
   return row ? summaryOf(row) : null;
 }
 
 export async function probeAgentNameTaken(name: string, exceptId?: string): Promise<boolean> {
-  const rows = await all(
-    await getDatabase(),
-    'SELECT 1 FROM probe_agents WHERE name = ? COLLATE NOCASE AND id != ?',
+  const rows = await (await getDatabase()).all('SELECT 1 FROM probe_agents WHERE lower(name COLLATE "C") = lower(?::text COLLATE "C") AND id != ?',
     [name, exceptId ?? '']
   );
   return rows.length > 0;
@@ -199,9 +177,7 @@ export async function createProbeAgent(input: NewProbeAgent): Promise<{ probeAge
   const id = randomUUID();
   const token = newToken(PROBE_AGENT_TOKEN_PREFIX);
   const now = Date.now();
-  await run(
-    await getDatabase(),
-    `INSERT INTO probe_agents (id, name, address, port, token, exposure, created_at, updated_at)
+  await (await getDatabase()).run(`INSERT INTO probe_agents (id, name, address, port, token, exposure, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     [id, input.name, input.address, input.port, token, input.exposure, now, now]
   );
@@ -222,7 +198,7 @@ export async function updateProbeAgent(id: string, changes: Partial<NewProbeAgen
     values.push(value);
   }
   if (fields.length > 0) {
-    await run(await getDatabase(), `UPDATE probe_agents SET ${fields.join(', ')}, updated_at = ? WHERE id = ?`, [
+    await (await getDatabase()).run(`UPDATE probe_agents SET ${fields.join(', ')}, updated_at = ? WHERE id = ?`, [
       ...values,
       Date.now(),
       id,
@@ -234,7 +210,7 @@ export async function updateProbeAgent(id: string, changes: Partial<NewProbeAgen
 /** A new token in place of the old one, which stops working the moment the agent is given this. */
 export async function renewProbeAgentToken(id: string): Promise<string | null> {
   const token = newToken(PROBE_AGENT_TOKEN_PREFIX);
-  const changed = await run(await getDatabase(), 'UPDATE probe_agents SET token = ?, updated_at = ? WHERE id = ?', [
+  const changed = await (await getDatabase()).run('UPDATE probe_agents SET token = ?, updated_at = ? WHERE id = ?', [
     token,
     Date.now(),
     id,
@@ -244,32 +220,26 @@ export async function renewProbeAgentToken(id: string): Promise<string | null> {
 
 /** The names of the targets probed from it: a probe agent cannot be removed while there are any. */
 export async function targetsUsingProbeAgent(id: string): Promise<string[]> {
-  const rows = await all<{ name: string }>(
-    await getDatabase(),
-    'SELECT t.name FROM target_probes p JOIN targets t ON t.id = p.target_id WHERE p.probe = ? AND p.removed_at IS NULL ORDER BY t.name COLLATE NOCASE',
+  const rows = await (await getDatabase()).all<{ name: string }>('SELECT t.name FROM target_probes p JOIN targets t ON t.id = p.target_id WHERE p.probe = ? AND p.removed_at IS NULL ORDER BY lower(t.name COLLATE "C")',
     [id]
   );
   return rows.map(row => row.name);
 }
 
 export async function deleteProbeAgent(id: string): Promise<boolean> {
-  return (await run(await getDatabase(), 'DELETE FROM probe_agents WHERE id = ?', [id])) > 0;
+  return (await (await getDatabase()).run('DELETE FROM probe_agents WHERE id = ?', [id])) > 0;
 }
 
 /** Trust this certificate for the agent from now on. */
 export async function pinProbeAgentCertificate(id: string, certPem: string, fingerprint: string): Promise<void> {
-  await run(
-    await getDatabase(),
-    'UPDATE probe_agents SET cert_pem = ?, cert_fingerprint = ?, offered_fingerprint = NULL, updated_at = ? WHERE id = ?',
+  await (await getDatabase()).run('UPDATE probe_agents SET cert_pem = ?, cert_fingerprint = ?, offered_fingerprint = NULL, updated_at = ? WHERE id = ?',
     [certPem, fingerprint, Date.now(), id]
   );
 }
 
 /** Forget the pinned certificate, so the next connection pairs afresh. */
 export async function unpinProbeAgentCertificate(id: string): Promise<void> {
-  await run(
-    await getDatabase(),
-    'UPDATE probe_agents SET cert_pem = NULL, cert_fingerprint = NULL, updated_at = ? WHERE id = ?',
+  await (await getDatabase()).run('UPDATE probe_agents SET cert_pem = NULL, cert_fingerprint = NULL, updated_at = ? WHERE id = ?',
     [Date.now(), id]
   );
 }
@@ -314,11 +284,9 @@ export async function setProbeAgentState(
     sets.push('version = ?', 'hostname = ?', 'platform = ?', 'tools = ?', 'protocol = ?');
     values.push(info.version, info.hostname, `${info.platform} ${info.arch}`, JSON.stringify(info.tools), info.protocol);
   }
-  await run(database, `UPDATE probe_agents SET ${sets.join(', ')} WHERE id = ?`, [...values, id]);
+  await database.run(`UPDATE probe_agents SET ${sets.join(', ')} WHERE id = ?`, [...values, id]);
 
-  const [before] = await all<{ name: string; state: ProbeAgentState; last_seen_at: number | null }>(
-    database,
-    'SELECT name, state, last_seen_at FROM probe_agents WHERE id = ?',
+  const [before] = await database.all<{ name: string; state: ProbeAgentState; last_seen_at: number | null }>('SELECT name, state, last_seen_at FROM probe_agents WHERE id = ?',
     [id]
   );
   if (!before) return state;
@@ -330,15 +298,15 @@ export async function setProbeAgentState(
     const { offlineAfterMinutes } = await import('./heartbeat');
     if (now - before.last_seen_at < (await offlineAfterMinutes()) * 60_000) return before.state;
   }
-  const changed = await run(database, 'UPDATE probe_agents SET state = ? WHERE id = ? AND state = ?', [
+  const changed = await database.run('UPDATE probe_agents SET state = ? WHERE id = ? AND state = ?', [
     state,
     id,
     before.state,
   ]);
-  if (changed === 0 || before.state === state) return changed === 0 ? ((await all<{ state: ProbeAgentState }>(database, 'SELECT state FROM probe_agents WHERE id = ?', [id]))[0]?.state ?? state) : state;
+  if (changed === 0 || before.state === state) return changed === 0 ? ((await database.all<{ state: ProbeAgentState }>('SELECT state FROM probe_agents WHERE id = ?', [id]))[0]?.state ?? state) : state;
 
   if (before.state === 'online' && isProbeAgentDown(state)) {
-    await run(database, 'INSERT INTO probe_agent_outages (id, probe_agent_id, started_at, reason) VALUES (?, ?, ?, ?)', [
+    await database.run('INSERT INTO probe_agent_outages (id, probe_agent_id, started_at, reason) VALUES (?, ?, ?, ?)', [
       randomUUID(),
       id,
       now,
@@ -347,9 +315,7 @@ export async function setProbeAgentState(
     await recordSecurityActivity(CLEARPING, 'dashboard', 'probe-agent.offline', `${before.name}: ${details.error ?? state}`);
     void tellAlerts(before.name, { kind: 'offline', reason: details.error ?? state });
   } else if (state === 'online') {
-    const closed = await run(
-      database,
-      'UPDATE probe_agent_outages SET ended_at = ? WHERE probe_agent_id = ? AND ended_at IS NULL',
+    const closed = await database.run('UPDATE probe_agent_outages SET ended_at = ? WHERE probe_agent_id = ? AND ended_at IS NULL',
       [now, id]
     );
     if (closed > 0) {
@@ -362,9 +328,7 @@ export async function setProbeAgentState(
 
 /** The outages of a probe agent that overlap a stretch of time, oldest first. */
 export async function probeAgentOutages(id: string, start: number, end: number): Promise<ProbeAgentOutage[]> {
-  const rows = await all<{ started_at: number; ended_at: number | null }>(
-    await getDatabase(),
-    `SELECT started_at, ended_at FROM probe_agent_outages
+  const rows = await (await getDatabase()).all<{ started_at: number; ended_at: number | null }>(`SELECT started_at, ended_at FROM probe_agent_outages
      WHERE probe_agent_id = ? AND started_at <= ? AND (ended_at IS NULL OR ended_at >= ?)
      ORDER BY started_at`,
     [id, end, start]
@@ -374,15 +338,13 @@ export async function probeAgentOutages(id: string, start: number, end: number):
 
 /** When the outage a probe agent is in now began, or null. */
 export async function currentOutageStart(id: string): Promise<number | null> {
-  const [row] = await all<{ started_at: number }>(
-    await getDatabase(),
-    'SELECT started_at FROM probe_agent_outages WHERE probe_agent_id = ? AND ended_at IS NULL ORDER BY started_at DESC LIMIT 1',
+  const [row] = await (await getDatabase()).all<{ started_at: number }>('SELECT started_at FROM probe_agent_outages WHERE probe_agent_id = ? AND ended_at IS NULL ORDER BY started_at DESC LIMIT 1',
     [id]
   );
   return row?.started_at ?? null;
 }
 
 export async function cleanOldProbeAgentOutages(daysToKeep: number): Promise<number> {
-  const cutoff = Date.now() - daysToKeep * 24 * 60 * 60 * 1000;
-  return run(await getDatabase(), 'DELETE FROM probe_agent_outages WHERE ended_at IS NOT NULL AND ended_at < ?', [cutoff]);
+  const cutoff = Math.floor(Date.now() - daysToKeep * 24 * 60 * 60 * 1000);
+  return (await getDatabase()).run('DELETE FROM probe_agent_outages WHERE ended_at IS NOT NULL AND ended_at < ?', [cutoff]);
 }

@@ -31,8 +31,15 @@ services:
       # CLEARPING_ALLOWED_HOSTS: ping.example.com
       # How many proxies in front add to X-Forwarded-For.
       # CLEARPING_TRUST_PROXY: 1
+      # Days of readings to keep; 0 keeps them for good (docs/database.md).
+      # CLEARPING_RETENTION_DAYS: 90
+      # PostgreSQL is inside this container. To use a server of your own
+      # instead, uncomment these (docs/database.md):
+      # CLEARPING_BUILTIN_POSTGRES: "false"
+      # CLEARPING_POSTGRES_HOST: db.example.net
+      # CLEARPING_POSTGRES_PASSWORD: change-me
     volumes:
-      # The database. The container runs as uid 1000, so on Linux create the
+      # The database (PostgreSQL's files). The container runs as uid 1000, so on Linux create the
       # folder first and hand it over (the commands at the top), or ClearPing
       # cannot write to it. Startup logs the command if the folder is still root's.
       - ./data:/data

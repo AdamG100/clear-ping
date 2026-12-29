@@ -31,7 +31,8 @@ vi.mock('./apprise', () => ({
 const dbFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'clearping-alerts-')), 'test.db')
 process.env.CLEARPING_DB_PATH = dbFile
 
-const { initDatabase, createTarget, deleteTarget, closeDatabase } = await import('../db/database')
+const { initDatabase, closeDatabase } = await import('../db/open')
+const { createTarget, deleteTarget } = await import('../db/database')
 const {
   createAlert,
   updateAlert,

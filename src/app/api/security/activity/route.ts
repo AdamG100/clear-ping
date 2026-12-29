@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
   if (user instanceof NextResponse) return user;
 
   const { searchParams } = new URL(request.url);
-  const limit = Math.min(500, Math.max(1, Number(searchParams.get('limit')) || 100));
-  const before = Number(searchParams.get('before')) || undefined;
+  const limit = Math.min(500, Math.max(1, Math.floor(Number(searchParams.get('limit'))) || 100));
+  const before = Math.ceil(Number(searchParams.get('before'))) || undefined;
   return NextResponse.json({ entries: await listActivity(limit, before) });
 }

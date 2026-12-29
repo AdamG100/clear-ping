@@ -1,0 +1,18 @@
+#!/bin/sh
+# Run one of PostgreSQL's programs on the database ClearPing keeps, while it is
+# running (docs/database.md):
+#
+#   docker exec clearping clearping-db pg_dump -Fc > clearping.dump
+#   docker exec -it clearping clearping-db psql
+set -eu
+dir="$(dirname "${CLEARPING_DB_PATH:-/data/clearping.db}")/postgres"
+if [ ! -r "$dir/postmaster.pid" ]; then
+  echo "The built-in PostgreSQL is not running here ($dir)." >&2
+  exit 1
+fi
+PGPORT="$(sed -n 4p "$dir/postmaster.pid")"
+PGHOST="$(sed -n 5p "$dir/postmaster.pid")"
+PGPASSWORD="$(cat "$dir/clearping.password")"
+export PGHOST PGPORT PGPASSWORD PGUSER=clearping PGDATABASE=clearping
+[ "$#" -gt 0 ] || set -- psql
+exec "$@"

@@ -10,7 +10,7 @@
  * process, so the two do not both probe the same targets.
  */
 export async function register() {
-  // Only the Node.js runtime can spawn `ping` or open SQLite.
+  // Only the Node.js runtime can spawn `ping` or talk to the database.
   if (process.env.NEXT_RUNTIME !== 'nodejs') return;
 
   // A TZ that names no zone leaves Node on UTC without a word, and the page
@@ -21,9 +21,16 @@ export async function register() {
     console.warn(`[Init] TZ="${process.env.TZ}" is not a time zone this machine knows; use an IANA name such as Europe/London`);
   }
 
+  // Set in the Docker image: Next.js then leaves stopping to this. Without it
+  // (npm start) Next.js ends the process, and PostgreSQL is told as it goes.
+  if (process.env.NEXT_MANUAL_SIG_HANDLE) {
+    const { stopInOrder } = await import('./lib/shutdown');
+    stopInOrder('Init');
+  }
+
   if (process.env.CLEARPING_EXTERNAL_PROBER === '1') {
     console.log('[Init] External prober configured; in-process scheduler disabled');
-    const { initDatabase } = await import('./lib/db/database');
+    const { initDatabase } = await import('./lib/db/open');
     void initDatabase().catch(error => console.error('[Init] Could not open the database:', error));
     return;
   }

@@ -17,6 +17,9 @@ export async function GET() {
   }
 }
 
+const placed = (each: { sortOrder?: unknown } | null) =>
+  Number.isInteger(each?.sortOrder) && Math.abs(each?.sortOrder as number) < 2 ** 31;
+
 /**
  * PUT /api/targets/reorder - Save group ordering and/or target ordering
  * Body: { groups?: { groupName: string, sortOrder: number }[], targets?: { id: string, sortOrder: number, group?: string }[] }
@@ -25,6 +28,9 @@ export async function PUT(request: NextRequest) {
   try {
     const body = await request.json();
     const { groups, targets } = body;
+    if (![groups, targets].every(list => !Array.isArray(list) || list.every(placed))) {
+      return NextResponse.json({ error: 'sortOrder must be a whole number' }, { status: 400 });
+    }
 
     if (groups && Array.isArray(groups)) {
       await saveGroupOrders(groups);

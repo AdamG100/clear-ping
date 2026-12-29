@@ -5,7 +5,7 @@ import type { TracerouteHop } from '@/types/probe';
 import { countryName } from '../bgp/countries';
 import { isPublicAddress } from '../bgp/prefix';
 import { addressCountry, asCountry } from '../bgp/ripestat';
-import { getDatabase } from '../db/database';
+import { getDatabase } from '../db/open';
 import { networkOf } from '../networks/lookup';
 import { getPrivacySettings } from '../privacy/settings';
 import { listProbeAgents } from './store';
@@ -70,11 +70,9 @@ async function publicAddressOf(host: string): Promise<string | null> {
 /** The first hop on the internet in one of the probe's newest traces. */
 async function firstPublicHop(probe: ProbeId): Promise<string | null> {
   const db = await getDatabase();
-  const rows = await new Promise<{ hops: string }[]>((resolve, reject) => {
-    db.all('SELECT hops FROM traceroutes WHERE probe = ? ORDER BY timestamp DESC LIMIT ?', [probe, TRACES_SEARCHED], (err, found) =>
-      err ? reject(err) : resolve((found ?? []) as { hops: string }[])
-    );
-  }).catch(() => []);
+  const rows = await db
+    .all<{ hops: string }>('SELECT hops FROM traceroutes WHERE probe = ? ORDER BY timestamp DESC LIMIT ?', [probe, TRACES_SEARCHED])
+    .catch(() => []);
   for (const row of rows) {
     let hops: TracerouteHop[] = [];
     try {

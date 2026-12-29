@@ -1,9 +1,10 @@
 import type { BgpOverview } from '@/types/bgp'
-import { getAllTargets, getDatabase } from '../db/database'
+import { getAllTargets } from '../db/database'
+import { getDatabase } from '../db/open'
 import { askPeeringDb } from './exchanges'
 import { addressIn, isAddress } from './prefix'
 import { ask } from './ripestat'
-import { all, listBgpEvents, listBgpUpdates, EVENTS_KEPT_MS, UPDATES_KEPT_MS } from './store'
+import { listBgpEvents, listBgpUpdates, EVENTS_KEPT_MS, UPDATES_KEPT_MS } from './store'
 import { history } from './history'
 import { upstreamOf } from './path'
 
@@ -102,8 +103,8 @@ export async function performance(prefix: string, overview: BgpOverview, at: num
   const ids = monitors.map(m => m.id)
   const keys = probes.map(p => p.id === 'server' ? 'local' : p.id)
   const window = 15 * 60_000
-  const rows = ids.length ? await all<Reading>(await getDatabase(), `
-    SELECT target_id AS id, probe, timestamp >= ? AS period,
+  const rows = ids.length ? await (await getDatabase()).all<Reading>(`
+    SELECT target_id AS id, probe, (timestamp >= ?)::int AS period,
       AVG(CASE WHEN success = 1 THEN latency END) AS latency, AVG(packet_loss) AS loss, COUNT(*) AS count
     FROM measurements WHERE target_id IN (${ids.map(() => '?')}) AND probe IN (${keys.map(() => '?')})
       AND timestamp >= ? AND timestamp < ? GROUP BY target_id, probe, period`,

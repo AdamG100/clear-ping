@@ -1,5 +1,7 @@
 import { generateRandomString } from 'better-auth/crypto'
-import { authDatabase, getAuth, placeholderEmail, SSO_PROVIDER_ID } from './auth'
+import type { Database } from '../db/connection'
+import { getDatabase } from '../db/open'
+import { changeRole, getAuth, holdAdmins, placeholderEmail, SSO_PROVIDER_ID } from './auth'
 import { usernameProblem } from './credentials'
 import type { FactorsOwed } from './factors'
 import { ssoSessionOver } from './oidc'
@@ -15,8 +17,9 @@ import { getJsonSetting, recordSecurityActivity, setJsonSetting } from './settin
  * whose it was. Everything that reads or writes those tables goes through
  * here, or through auth.ts.
  *
- * Better Auth keeps its dates as ISO strings; they are milliseconds here, as
- * everywhere else in ClearPing.
+ * Better Auth keeps its dates as dates; they are milliseconds here, as
+ * everywhere else in ClearPing. Its columns are named in mixed case, which
+ * PostgreSQL only finds in quotes.
  */
 
 export {
@@ -47,11 +50,7 @@ export const ANONYMOUS: Actor = { kind: 'anonymous', name: 'Anonymous' }
 /** How the change arrived. */
 export type Via = 'dashboard' | 'api' | 'mcp'
 
-const ms = (value: unknown): number | null => {
-  if (value === null || value === undefined || value === '') return null
-  const parsed = typeof value === 'number' ? value : Date.parse(String(value))
-  return Number.isFinite(parsed) ? parsed : null
-}
+const ms = (value: Date | null | undefined): number | null => value?.getTime() ?? null
 
 // ─── Accounts ───────────────────────────────────────────────────────────────
 
@@ -75,24 +74,25 @@ export interface User {
 
 interface UserRow {
   id: string
+  email: string
   username: string | null
   displayUsername: string | null
   name: string
-  createdAt: string
-  lastLoginAt: string | null
+  createdAt: Date
+  lastLoginAt: Date | null
   role: string | null
-  hasPassword: number
-  sso: number
-  twoFactorEnabled: number | null
+  hasPassword: boolean
+  sso: boolean
+  twoFactorEnabled: boolean | null
   passkeys: number
 }
 
 const USER_SELECT = `
-  SELECT u.id, u.username, u.displayUsername, u.name, u.createdAt, u.lastLoginAt, u.role,
-    EXISTS (SELECT 1 FROM account a WHERE a.userId = u.id AND a.providerId = 'credential' AND a.password IS NOT NULL AND a.password != '') AS hasPassword,
-    EXISTS (SELECT 1 FROM account a WHERE a.userId = u.id AND a.providerId = '${SSO_PROVIDER_ID}') AS sso,
-    u.twoFactorEnabled,
-    (SELECT COUNT(*) FROM passkey p WHERE p.userId = u.id) AS passkeys
+  SELECT u.id, u.email, u.username, u."displayUsername", u.name, u."createdAt", u."lastLoginAt", u.role,
+    EXISTS (SELECT 1 FROM account a WHERE a."userId" = u.id AND a."providerId" = 'credential' AND a.password <> '') AS "hasPassword",
+    EXISTS (SELECT 1 FROM account a WHERE a."userId" = u.id AND a."providerId" = '${SSO_PROVIDER_ID}') AS sso,
+    u."twoFactorEnabled",
+    (SELECT COUNT(*) FROM passkey p WHERE p."userId" = u.id) AS passkeys
   FROM "user" u`
 
 const userFrom = (row: UserRow, primaryId: string | null): User => ({
@@ -101,11 +101,11 @@ const userFrom = (row: UserRow, primaryId: string | null): User => ({
   username: row.displayUsername || row.username || row.name,
   createdAt: ms(row.createdAt) ?? 0,
   lastLoginAt: ms(row.lastLoginAt),
-  sso: row.sso === 1,
-  hasPassword: row.hasPassword === 1,
+  sso: row.sso,
+  hasPassword: row.hasPassword,
   // Anything unrecognised is the least, never the most.
   role: isRole(row.role) ? row.role : 'viewer',
-  twoFactor: row.twoFactorEnabled === 1,
+  twoFactor: row.twoFactorEnabled === true,
   passkeys: row.passkeys ?? 0,
   primary: row.id === primaryId,
 })
@@ -128,10 +128,10 @@ const PRIMARY = 'auth.primaryUser'
  * once, and keeps it.
  */
 export async function primaryUserId(): Promise<string | null> {
-  const db = await authDatabase()
+  const database = await getDatabase()
   const kept = await getJsonSetting<string>(PRIMARY)
-  if (kept && db.prepare('SELECT 1 FROM "user" WHERE id = ?').get(kept)) return kept
-  const oldest = db.prepare(`SELECT id FROM "user" WHERE role = 'admin' ORDER BY createdAt LIMIT 1`).get() as { id: string } | undefined
+  if (kept && (await database.get('SELECT 1 FROM "user" WHERE id = ?', [kept]))) return kept
+  const oldest = await database.get<{ id: string }>(`SELECT id FROM "user" WHERE role = 'admin' ORDER BY "createdAt" LIMIT 1`)
   if (!oldest) return null
   await setJsonSetting(PRIMARY, oldest.id)
   return oldest.id
@@ -143,35 +143,33 @@ export async function makePrimary(userId: string): Promise<void> {
 }
 
 export async function countUsers(): Promise<number> {
-  const db = await authDatabase()
-  return (db.prepare('SELECT COUNT(*) AS count FROM "user"').get() as { count: number }).count
+  const database = await getDatabase()
+  return (await database.get<{ count: number }>('SELECT COUNT(*) AS count FROM "user"'))!.count
 }
 
 /** How many passkeys there are, on every account: none, and the sign-in page does not offer them. */
 export async function countPasskeys(): Promise<number> {
-  const db = await authDatabase()
-  return (db.prepare('SELECT COUNT(*) AS count FROM passkey').get() as { count: number }).count
+  const database = await getDatabase()
+  return (await database.get<{ count: number }>('SELECT COUNT(*) AS count FROM passkey'))!.count
 }
 
 export async function listUsers(): Promise<User[]> {
-  const db = await authDatabase()
+  const database = await getDatabase()
   const primary = await primaryUserId()
-  return (db.prepare(`${USER_SELECT} ORDER BY u.createdAt`).all() as UserRow[]).map(row => userFrom(row, primary))
+  return (await database.all<UserRow>(`${USER_SELECT} ORDER BY u."createdAt"`)).map(row => userFrom(row, primary))
 }
 
 export async function getUser(userId: string): Promise<User | null> {
-  const db = await authDatabase()
-  const row = db.prepare(`${USER_SELECT} WHERE u.id = ?`).get(userId) as UserRow | undefined
+  const database = await getDatabase()
+  const row = await database.get<UserRow>(`${USER_SELECT} WHERE u.id = ?`, [userId])
   return row ? userFrom(row, await primaryUserId()) : null
 }
 
 /** Throws with a reason fit to show when the name is taken or not allowed. */
 /** The account a username names, ignoring case, with the address Better Auth knows it by. */
 export async function findUserByUsername(username: string): Promise<(User & { email: string }) | null> {
-  const db = await authDatabase()
-  const row = db.prepare(`${USER_SELECT.replace('SELECT u.id,', 'SELECT u.email, u.id,')} WHERE u.username = ?`).get(username.trim().toLowerCase()) as
-    | (UserRow & { email: string })
-    | undefined
+  const database = await getDatabase()
+  const row = await database.get<UserRow>(`${USER_SELECT} WHERE u.username = ?`, [username.trim().toLowerCase()])
   return row ? { ...userFrom(row, await primaryUserId()), email: row.email } : null
 }
 
@@ -193,12 +191,12 @@ export async function signInTrouble(username: string, refusal: string): Promise<
 export async function createUser(username: string, password: string, role: Role): Promise<User> {
   const problem = usernameProblem(username)
   if (problem) throw new Error(problem)
-  const db = await authDatabase()
-  if (db.prepare('SELECT 1 FROM "user" WHERE username = ?').get(username.toLowerCase())) {
+  const database = await getDatabase()
+  if (await database.get('SELECT 1 FROM "user" WHERE username = ?', [username.toLowerCase()])) {
     throw new Error('That username is taken')
   }
   let email = placeholderEmail(username)
-  for (let n = 2; db.prepare('SELECT 1 FROM "user" WHERE email = ?').get(email); n++) email = placeholderEmail(`${username}-${n}`)
+  for (let n = 2; await database.get('SELECT 1 FROM "user" WHERE email = ?', [email]); n++) email = placeholderEmail(`${username}-${n}`)
 
   const auth = await getAuth()
   const { user } = await auth.api.createUser({
@@ -223,8 +221,8 @@ export async function setPasswordFor(userId: string, password: string, adminHead
   await auth.api.setUserPassword({ body: { userId, newPassword: password }, headers: adminHeaders })
   await auth.api.revokeUserSessions({ body: { userId }, headers: adminHeaders })
   // A password link given out before would set another over this one.
-  const db = await authDatabase()
-  db.prepare(`DELETE FROM verification WHERE value = ? AND identifier LIKE 'reset-password:%'`).run(userId)
+  const database = await getDatabase()
+  await database.run(`DELETE FROM verification WHERE value = ? AND identifier LIKE 'reset-password:%'`, [userId])
   return (await getUser(userId))!
 }
 
@@ -248,8 +246,8 @@ export async function makePasswordLink(userId: string): Promise<{ token: string;
   if (!user) throw new Error('No such account')
   if (user.primary) throw new Error('Only the primary account sets its own password. If it is lost, it can be reset with a code from the server log')
 
-  const db = await authDatabase()
-  db.prepare(`DELETE FROM verification WHERE value = ? AND identifier LIKE 'reset-password:%'`).run(userId)
+  const database = await getDatabase()
+  await database.run(`DELETE FROM verification WHERE value = ? AND identifier LIKE 'reset-password:%'`, [userId])
 
   const token = generateRandomString(32, 'a-z', 'A-Z', '0-9')
   const expiresAt = new Date(Date.now() + PASSWORD_LINK_HOURS * 60 * 60 * 1000)
@@ -271,16 +269,14 @@ export async function createUserWithLink(username: string, role: Role): Promise<
 
 /** Whether this is the account's password. */
 export async function checkPassword(userId: string, password: string): Promise<boolean> {
-  const db = await authDatabase()
-  const row = db.prepare("SELECT password FROM account WHERE userId = ? AND providerId = 'credential'").get(userId) as
-    | { password: string | null }
-    | undefined
+  const database = await getDatabase()
+  const row = await database.get<{ password: string | null }>(`SELECT password FROM account WHERE "userId" = ? AND "providerId" = 'credential'`, [userId])
   return !!row?.password && (await verifyPassword(password, row.password))
 }
 
 export async function countAdmins(): Promise<number> {
-  const db = await authDatabase()
-  return (db.prepare(`SELECT COUNT(*) AS count FROM "user" WHERE role = 'admin'`).get() as { count: number }).count
+  const database = await getDatabase()
+  return (await database.get<{ count: number }>(`SELECT COUNT(*) AS count FROM "user" WHERE role = 'admin'`))!.count
 }
 
 /** Would taking this account's admin role away, or the account itself, leave no admin? */
@@ -294,11 +290,7 @@ export async function setRole(userId: string, role: Role): Promise<User> {
   const user = await getUser(userId)
   if (!user) throw new Error('No such account')
   if (user.primary && role !== 'admin') throw new Error('This is the primary account, which is always an admin')
-  if (user.role === 'admin' && role !== 'admin' && (await isLastAdmin(userId))) {
-    throw new Error('This is the only admin. Make another account an admin first')
-  }
-  const db = await authDatabase()
-  db.prepare('UPDATE "user" SET role = ?, updatedAt = ? WHERE id = ?').run(role, new Date().toISOString(), userId)
+  if (!(await changeRole(await getDatabase(), userId, role))) throw new Error('This is the only admin. Make another account an admin first')
   return { ...user, role }
 }
 
@@ -309,26 +301,27 @@ export async function setRole(userId: string, role: Role): Promise<User> {
  */
 export async function deleteUser(userId: string): Promise<boolean> {
   if ((await primaryUserId()) === userId) throw new Error('This is the primary account, which cannot be removed')
-  if (await isLastAdmin(userId)) throw new Error('This is the only admin. Make another account an admin first')
-  const db = await authDatabase()
-  const remove = db.transaction(() => {
-    for (const key of db.prepare('SELECT id FROM apikey WHERE referenceId = ? AND enabled = 1').all(userId) as { id: string }[]) {
-      revokeKeyRow(db, key.id)
+  const database = await getDatabase()
+  return database.transaction(async tx => {
+    const admins = await holdAdmins(tx)
+    const user = await tx.get<{ role: string | null }>('SELECT role FROM "user" WHERE id = ?', [userId])
+    if (user?.role === 'admin' && admins <= 1) throw new Error('This is the only admin. Make another account an admin first')
+    for (const key of await tx.all<{ id: string }>('SELECT id FROM apikey WHERE "referenceId" = ? AND enabled', [userId])) {
+      await revokeKeyRow(tx, key.id)
     }
-    db.prepare('DELETE FROM session WHERE userId = ?').run(userId)
-    db.prepare('DELETE FROM account WHERE userId = ?').run(userId)
-    return db.prepare('DELETE FROM "user" WHERE id = ?').run(userId).changes > 0
+    await tx.run('DELETE FROM session WHERE "userId" = ?', [userId])
+    await tx.run('DELETE FROM account WHERE "userId" = ?', [userId])
+    return (await tx.run('DELETE FROM "user" WHERE id = ?', [userId])) > 0
   })
-  return remove()
 }
 
 // ─── Single sign-on ─────────────────────────────────────────────────────────
 
 /** Stop an account signing in through the provider. */
 export async function unlinkSso(userId: string): Promise<void> {
-  const db = await authDatabase()
-  db.prepare('DELETE FROM account WHERE userId = ? AND providerId = ?').run(userId, SSO_PROVIDER_ID)
-  db.prepare('UPDATE session SET viaSso = 0, ssoSid = NULL WHERE userId = ?').run(userId)
+  const database = await getDatabase()
+  await database.run('DELETE FROM account WHERE "userId" = ? AND "providerId" = ?', [userId, SSO_PROVIDER_ID])
+  await database.run('UPDATE session SET "viaSso" = false, "ssoSid" = NULL WHERE "userId" = ?', [userId])
 }
 
 // ─── Sessions ───────────────────────────────────────────────────────────────
@@ -361,10 +354,11 @@ export async function sessionSso(headers: Headers): Promise<{ sid: string | null
   const found = await auth.api.getSession({ headers }).catch(() => null)
   const session = found?.session as { id: string; userId: string; viaSso?: boolean | number | null; ssoSid?: string | null } | undefined
   if (!session || !session.viaSso) return null
-  const db = await authDatabase()
-  const account = db.prepare('SELECT idToken FROM account WHERE userId = ? AND providerId = ?').get(session.userId, SSO_PROVIDER_ID) as
-    | { idToken: string | null }
-    | undefined
+  const database = await getDatabase()
+  const account = await database.get<{ idToken: string | null }>(
+    'SELECT "idToken" FROM account WHERE "userId" = ? AND "providerId" = ?',
+    [session.userId, SSO_PROVIDER_ID]
+  )
   return { sid: session.ssoSid ?? null, idToken: account?.idToken ?? null }
 }
 
@@ -379,28 +373,20 @@ export async function sessionSso(headers: Headers): Promise<{ sid: string | null
  * Returns the accounts signed out, for the activity record.
  */
 export async function endSsoSessions(who: { sub?: string; sid?: string }): Promise<User[]> {
-  const db = await authDatabase()
+  const database = await getDatabase()
+  // The accounts this person signs in to: none, where it is not said who they are.
   const owners = who.sub
-    ? (db.prepare('SELECT userId FROM account WHERE providerId = ? AND accountId = ?').all(SSO_PROVIDER_ID, who.sub) as { userId: string }[])
+    ? (await database.all<{ userId: string }>('SELECT "userId" FROM account WHERE "providerId" = ? AND "accountId" = ?', [SSO_PROVIDER_ID, who.sub])).map(row => row.userId)
     : null
+  if (!who.sid && !owners) return []
 
-  let rows: { id: string; userId: string }[]
-  if (who.sid && owners) {
-    rows = owners.flatMap(({ userId }) =>
-      db
-        .prepare('SELECT id, userId FROM session WHERE userId = ? AND viaSso = 1 AND (ssoSid = ? OR ssoSid IS NULL)')
-        .all(userId, who.sid) as { id: string; userId: string }[]
-    )
-  } else if (who.sid) {
-    rows = db.prepare('SELECT id, userId FROM session WHERE viaSso = 1 AND ssoSid = ?').all(who.sid) as { id: string; userId: string }[]
-  } else {
-    rows = (owners ?? []).flatMap(({ userId }) =>
-      db.prepare('SELECT id, userId FROM session WHERE userId = ? AND viaSso = 1').all(userId) as { id: string; userId: string }[]
-    )
-  }
-
-  const remove = db.prepare('DELETE FROM session WHERE id = ?')
-  for (const row of rows) remove.run(row.id)
+  const rows = await database.all<{ userId: string }>(
+    `DELETE FROM session WHERE "viaSso"
+       ${owners ? 'AND "userId" = ANY(?::text[])' : ''}
+       ${who.sid ? `AND ("ssoSid" = ? ${owners ? 'OR "ssoSid" IS NULL' : ''})` : ''}
+     RETURNING "userId"`,
+    [...(owners ? [owners] : []), ...(who.sid ? [who.sid] : [])]
+  )
   const users = await Promise.all([...new Set(rows.map(row => row.userId))].map(getUser))
   return users.filter((user): user is User => user !== null)
 }
@@ -430,9 +416,9 @@ interface KeyRow {
   name: string | null
   start: string | null
   referenceId: string
-  enabled: number | null
-  lastRequest: string | null
-  createdAt: string
+  enabled: boolean | null
+  lastRequest: Date | null
+  createdAt: Date
   permissions: string | null
   metadata: string | null
 }
@@ -533,34 +519,34 @@ export async function apiKeyFor(key: string): Promise<ApiKey | null> {
 }
 
 export async function getApiKey(id: string): Promise<ApiKey | null> {
-  const db = await authDatabase()
-  const row = db.prepare('SELECT * FROM apikey WHERE id = ?').get(id) as KeyRow | undefined
+  const database = await getDatabase()
+  const row = await database.get<KeyRow>('SELECT * FROM apikey WHERE id = ?', [id])
   return row ? keyFrom(row) : null
 }
 
 /** Every key, or with `ownerId` only the keys that account made. */
 export async function listApiKeys(ownerId?: string): Promise<ApiKey[]> {
-  const db = await authDatabase()
-  const rows = (ownerId
-    ? db.prepare('SELECT * FROM apikey WHERE referenceId = ? ORDER BY enabled DESC, createdAt DESC').all(ownerId)
-    : db.prepare('SELECT * FROM apikey ORDER BY enabled DESC, createdAt DESC').all()) as KeyRow[]
+  const database = await getDatabase()
+  const rows = await database.all<KeyRow>(
+    `SELECT * FROM apikey ${ownerId ? 'WHERE "referenceId" = ?' : ''} ORDER BY enabled DESC, "createdAt" DESC`,
+    ownerId ? [ownerId] : []
+  )
   return rows.map(keyFrom)
 }
 
-function revokeKeyRow(db: Awaited<ReturnType<typeof authDatabase>>, id: string) {
-  const row = db.prepare('SELECT metadata FROM apikey WHERE id = ?').get(id) as { metadata: string | null } | undefined
+async function revokeKeyRow(database: Database, id: string): Promise<void> {
+  const row = await database.get<{ metadata: string | null }>('SELECT metadata FROM apikey WHERE id = ?', [id])
   if (!row) return
   const metadata = { ...(parse<Record<string, unknown>>(row.metadata) ?? {}), revokedAt: Date.now() }
-  db.prepare('UPDATE apikey SET enabled = 0, metadata = ?, updatedAt = ? WHERE id = ? AND enabled = 1').run(
+  await database.run('UPDATE apikey SET enabled = false, metadata = ?, "updatedAt" = ? WHERE id = ? AND enabled', [
     JSON.stringify(metadata),
-    new Date().toISOString(),
-    id
-  )
+    new Date(),
+    id,
+  ])
 }
 
 /** Stop a key working, at once. It stays listed, marked revoked. */
 export async function revokeApiKey(id: string): Promise<ApiKey | null> {
-  const db = await authDatabase()
-  revokeKeyRow(db, id)
+  await revokeKeyRow(await getDatabase(), id)
   return getApiKey(id)
 }

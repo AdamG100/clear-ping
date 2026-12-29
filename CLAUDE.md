@@ -6,7 +6,7 @@ Everything read stays in the conversation and is read again on every reply,
 so read only what the task needs:
 - Search first, then read the part that matters (`offset`/`limit`), not whole
   files; the big ones (`dashboard.tsx`, `settings-page.tsx`, `database.ts`,
-  `tools.ts`, `migrations.ts`) are thousands of lines.
+  `tools.ts`, `schema.ts`) are thousands of lines.
 - Read only the Next.js guide in `node_modules/next/dist/docs/` that the change
   touches, not the folder.
 - To check the UI, take one screenshot of the part that changed. Avoid
@@ -93,6 +93,17 @@ Where files go, how they are named, and what may import what are in
 checklist before finishing. In short: a folder names a subject and a file one
 thing in it (`src/lib/probes/config.ts`, not `probe-config.ts`), tests sit
 beside what they test, `@/` across folders and `./` within one, no barrels.
+
+## Database
+
+PostgreSQL (`docs/database.md`), asked through `getDatabase()` in
+`src/lib/db/open.ts`: `all`, `get`, `run`, `transaction`, with `?` for values.
+A change to the tables is a new entry in `MIGRATIONS` in `src/lib/db/schema.ts`.
+`src/lib/db/sqlite/` only moves an install over from version 1; add nothing to it.
+
+It runs on SD cards, so what is done for every reading matters: no index,
+column or write there that does not earn its place. Column names with capitals
+(Better Auth's) and `"user"` need double quotes.
 
 ## Security: Better Auth
 

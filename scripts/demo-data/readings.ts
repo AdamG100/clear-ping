@@ -122,7 +122,7 @@ export function readingsFor(monitor: DemoMonitor, probe: string, now: number): D
     const evening = 1 + (monitor.evening - 1) * eveningShare(at)
     const level = monitor.base * probeFactor * evening * Math.exp(drift)
 
-    const base = { id: `${monitor.key}-${probe}-${at}`, timestamp: new Date(at), probe, family: 4 as const }
+    const base = { timestamp: new Date(at), probe, family: 4 as const }
     const down = monitor.downMinutes !== undefined && at >= now - monitor.downMinutes * 60_000
     const trouble = inTrouble(monitor, at, now)
     const lossShare = down ? 100 : trouble ? trouble.loss : 0
@@ -202,7 +202,6 @@ function heartbeatReadings(monitor: DemoMonitor, now: number, random: () => numb
       if (previous !== null) {
         const missedAt = previous + period + grace
         readings.push({
-          id: `${monitor.key}-missed-${missedAt}`,
           timestamp: new Date(missedAt),
           probe: 'local',
           latency: null,
@@ -217,7 +216,6 @@ function heartbeatReadings(monitor: DemoMonitor, now: number, random: () => numb
     }
     const runMs = period >= 86_400_000 ? Math.round(180_000 + random() * 60_000) : Math.round(18_000 + random() * 14_000)
     readings.push({
-      id: `${monitor.key}-${at}`,
       timestamp: new Date(at),
       probe: 'local',
       latency: null,
@@ -241,7 +239,6 @@ function blacklistReadings(monitor: DemoMonitor, now: number): DemoReading[] {
   const readings: DemoReading[] = []
   for (let at = now - 20_000; at >= now - HOURS_OF_READINGS * 3_600_000; at -= 6 * 3_600_000) {
     readings.unshift({
-      id: `${monitor.key}-${at}`,
       timestamp: new Date(at),
       probe: 'local',
       latency: null,
@@ -271,7 +268,6 @@ function domainReadings(monitor: DemoMonitor, now: number): DemoReading[] {
   for (let at = now - 20_000; at >= now - HOURS_OF_READINGS * 3_600_000; at -= 12 * 3_600_000) {
     const expiresAt = now + 214 * day
     readings.unshift({
-      id: `${monitor.key}-${at}`,
       timestamp: new Date(at),
       probe: 'local',
       latency: null,

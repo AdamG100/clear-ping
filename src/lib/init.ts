@@ -9,7 +9,7 @@
 import { getBgpMonitor } from './bgp/monitor';
 import { startSnds } from './blacklists/snds';
 import { startScheduler } from './scheduler';
-import { initDatabase } from './db/database';
+import { initDatabase } from './db/open';
 import { startMaintenanceSchedule } from './db/maintenance';
 import { getPrivacySettings } from './privacy/settings';
 import { recoveryMode } from './security/settings-store';

@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { assess } from './assess'
 import type { BgpOverview } from '@/types/bgp'
 
-vi.mock('../db/database', () => ({ getDatabase: vi.fn(), getAllTargets: vi.fn() }))
+vi.mock('../db/open', () => ({ getDatabase: vi.fn() }))
+vi.mock('../db/database', () => ({ getAllTargets: vi.fn() }))
 vi.mock('./exchanges', () => ({ askPeeringDb: vi.fn() }))
 vi.mock('./ripestat', () => ({ ask: vi.fn() }))
 vi.mock('./store', () => ({

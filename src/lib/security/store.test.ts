@@ -6,9 +6,9 @@ import path from 'node:path'
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clearping-security-'))
 process.env.CLEARPING_DB_PATH = path.join(dir, 'test.db')
 
-const { initDatabase, closeDatabase } = await import('../db/database')
+const { initDatabase, closeDatabase, getDatabase } = await import('../db/open')
 const store = await import('./store')
-const { authDatabase, closeAuth, getAuth } = await import('./auth')
+const { changeRole, getAuth } = await import('./auth')
 const { identify, securityPolicy } = await import('./access')
 
 const PASSWORD = 'a long password'
@@ -32,7 +32,6 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-  closeAuth()
   await closeDatabase()
   fs.rmSync(dir, { recursive: true, force: true })
 })
@@ -77,15 +76,16 @@ describe('sessions made through the identity provider', () => {
   /** A session as a sign-in through the provider leaves one: marked, with the provider's session id. */
   async function viaSso(username: string, sub: string, sid: string | null) {
     const cookie = await signIn(username)
-    const db = await authDatabase()
+    const db = await getDatabase()
     const user = (await store.listUsers()).find(each => each.username.toLowerCase() === username.toLowerCase())!
-    if (!db.prepare("SELECT 1 FROM account WHERE userId = ? AND providerId = 'sso'").get(user.id)) {
-      db.prepare(
-        "INSERT INTO account (id, accountId, providerId, userId, idToken, createdAt, updatedAt) VALUES (?, ?, 'sso', ?, 'the.id.token', ?, ?)"
-      ).run(`acct-${sub}`, sub, user.id, new Date().toISOString(), new Date().toISOString())
+    if (!(await db.get(`SELECT 1 FROM account WHERE "userId" = ? AND "providerId" = 'sso'`, [user.id]))) {
+      await db.run(
+        `INSERT INTO account (id, "accountId", "providerId", "userId", "idToken", "createdAt", "updatedAt") VALUES (?, ?, 'sso', ?, 'the.id.token', now(), now())`,
+        [`acct-${sub}`, sub, user.id]
+      )
     }
     const token = decodeURIComponent(cookie!.split('=')[1].split('.')[0])
-    db.prepare('UPDATE session SET viaSso = 1, ssoSid = ? WHERE token = ?').run(sid, token)
+    await db.run('UPDATE session SET "viaSso" = true, "ssoSid" = ? WHERE token = ?', [sid, token])
     return cookie
   }
 
@@ -143,8 +143,8 @@ describe('keys', () => {
     expect((await identify(request({ 'x-api-key': key }))).actor).toMatchObject({ name: 'Claude' })
 
     // Only its hash is kept.
-    const db = await authDatabase()
-    expect(JSON.stringify(db.prepare('SELECT * FROM apikey WHERE id = ?').get(record.id))).not.toContain(key)
+    const db = await getDatabase()
+    expect(JSON.stringify(await db.get('SELECT * FROM apikey WHERE id = ?', [record.id]))).not.toContain(key)
 
     await store.revokeApiKey(record.id)
     expect(await identify(request({ authorization: `Bearer ${key}` }))).toEqual({ actor: null, invalidKey: true })
@@ -158,11 +158,11 @@ describe('keys', () => {
     expect(record.expiresAt).toBeGreaterThan(Date.now())
     expect((await identify(request({ authorization: `Bearer ${key}` }))).actor).toMatchObject({ name: 'Week', access: 'read' })
 
-    const db = await authDatabase()
-    const row = db.prepare('SELECT metadata FROM apikey WHERE id = ?').get(record.id) as { metadata: string }
+    const db = await getDatabase()
+    const row = (await db.get<{ metadata: string }>('SELECT metadata FROM apikey WHERE id = ?', [record.id]))!
     const metadata = JSON.parse(row.metadata) as { expiresAt: number }
     metadata.expiresAt = Date.now() - 1000
-    db.prepare('UPDATE apikey SET metadata = ? WHERE id = ?').run(JSON.stringify(metadata), record.id)
+    await db.run('UPDATE apikey SET metadata = ? WHERE id = ?', [JSON.stringify(metadata), record.id])
 
     expect(await identify(request({ authorization: `Bearer ${key}` }))).toEqual({ actor: null, invalidKey: true })
     const listed = (await store.listApiKeys()).find(each => each.id === record.id)
@@ -208,6 +208,18 @@ describe('roles', () => {
     await expect(store.setRole(adam.id, 'editor')).rejects.toThrow('primary account')
     expect((await store.setRole(second.id, 'viewer')).role).toBe('viewer')
     await store.deleteUser(second.id)
+  })
+
+  it('leaves one admin when every admin is made something else at the same moment', async () => {
+    const adam = (await store.listUsers()).find(user => user.username === 'Adam')!
+    const others = [await store.createUser('admin-b', PASSWORD, 'admin'), await store.createUser('admin-c', PASSWORD, 'admin')]
+    const db = await getDatabase()
+    const changed = await Promise.all([adam, ...others].map(user => changeRole(db, user.id, 'viewer')))
+    expect(changed.filter(Boolean)).toHaveLength(2)
+    expect(await store.countAdmins()).toBe(1)
+
+    await changeRole(db, adam.id, 'admin')
+    for (const other of others) await store.deleteUser(other.id)
   })
 
   it('takes a role change at once, on the next request of a session already signed in', async () => {

@@ -15,9 +15,8 @@ import { NextRequest } from 'next/server'
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clearping-reset-'))
 process.env.CLEARPING_DB_PATH = path.join(dir, 'test.db')
 
-const { initDatabase, closeDatabase } = await import('../db/database')
+const { initDatabase, closeDatabase } = await import('../db/open')
 const store = await import('./store')
-const { closeAuth } = await import('./auth')
 const login = (await import('@/app/api/auth/login/route')).POST
 const reset = (await import('@/app/api/auth/password-reset/route')).POST
 const setPassword = (await import('@/app/api/security/users/[id]/password/route')).PUT
@@ -85,7 +84,6 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-  closeAuth()
   await closeDatabase()
 })
 

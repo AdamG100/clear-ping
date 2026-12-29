@@ -292,7 +292,7 @@ export function LoginForm({ next, initialError }: { next: string; initialError: 
                 {reset === 'enter' && (
                   <>
                     {/* Where to find it, ready to copy. */}
-                    <CodeBlock code={'docker logs clear_ping 2>&1 | grep "reset code"'} filename="On the server" language="bash" />
+                    <CodeBlock code={'docker logs clearping 2>&1 | grep "reset code"'} filename="On the server" language="bash" />
                     <Input
                       label="Code from the log"
                       autoComplete="one-time-code"
@@ -543,7 +543,7 @@ export function LoginForm({ next, initialError }: { next: string; initialError: 
               {registering && status?.setupCodeRequired && (
                 <Input
                   label="Setup code"
-                  description="Printed in the ClearPing server log when it started: docker logs clear_ping"
+                  description="Printed in the ClearPing server log when it started: docker logs clearping"
                   autoComplete="off"
                   autoCapitalize="none"
                   spellCheck={false}

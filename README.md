@@ -2,11 +2,11 @@
 
 A self-hosted network monitor in the spirit of Smokeping. It measures your
 hosts, websites, DNS and game servers on a schedule, from your own network and
-from probe agents anywhere else, keeps the history in a single SQLite file, and
+from probe agents anywhere else, keeps the history in PostgreSQL, and
 draws latency as a spread rather than a single line, so a path that is merely
 slow looks different from one that is unstable. It also sends alerts, watches
 your routes in BGP, and can be asked questions by an AI assistant. One
-container, no external database; images for x64 and 64-bit ARM.
+container, with the database in it; images for x64 and 64-bit ARM.
 
 [![Latest release](https://img.shields.io/github/v/release/AdamG100/clear-ping)](https://github.com/AdamG100/clear-ping/releases)
 [![Docker image](https://img.shields.io/badge/image-ghcr.io%2Fadamg100%2Fclear--ping-blue)](https://github.com/AdamG100/clear-ping/pkgs/container/clear-ping)
@@ -30,9 +30,11 @@ docker run -d --name clearping --restart unless-stopped \
 ```
 
 Open `http://<this machine>:3000`. The image has everything ClearPing uses:
-the dashboard, the scheduler that takes readings, `ping`, `traceroute` and
-Apprise. Keep the volume: the database lives at `/data/clearping.db`, and
-without a volume the history goes when the container does.
+the dashboard, the scheduler that takes readings, PostgreSQL, `ping`,
+`traceroute` and Apprise. Keep the volume: the database lives in `/data`, and
+without a volume the history goes when the container does. To keep it on a
+PostgreSQL server of your own, see
+[docs/database.md](docs/database.md#using-your-own-server).
 
 ### Docker Compose
 
@@ -61,8 +63,10 @@ CLEARPING_TRUST_PROXY: 1                    # one proxy in front
 
 ### Without Docker
 
-Needs Node.js 26.12.1 or newer, and `ping` and `traceroute` (`tracert` on
-Windows) on the machine.
+Needs Node.js 26.12.1 or newer, PostgreSQL 14 or newer (installed is enough:
+ClearPing runs its own copy, see
+[docs/database.md](docs/database.md#without-docker)), and `ping` and
+`traceroute` (`tracert` on Windows) on the machine.
 
 ```bash
 git clone https://github.com/AdamG100/clear-ping.git
@@ -110,7 +114,9 @@ docker compose pull && docker compose up -d
 
 or, with `docker run`, pull the image, remove the container and run the same
 command again. The database is brought up to date by itself and history is
-kept. Going back to an older version, and what the patch notes show, are in
+kept. **From version 1 to 2** it is also moved from SQLite to PostgreSQL, by
+itself: [docs/database.md](docs/database.md#coming-from-a-version-with-sqlite)
+says how long that takes and what to change if you back up the file. Going back to an older version, and what the patch notes show, are in
 [docs/running.md](docs/running.md#upgrading).
 
 ## Documentation
@@ -127,6 +133,6 @@ Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING
 says how to run it from source, run the tests, and write a commit message
 that becomes a good patch note.
 
-Built with Next.js, React, TypeScript, Tailwind CSS, SQLite and
+Built with Next.js, React, TypeScript, Tailwind CSS, PostgreSQL and
 [Better Auth](https://www.better-auth.com), with
 [Arc UI](https://uiarc.dev) components.

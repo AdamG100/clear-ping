@@ -1,5 +1,5 @@
 import type { AlertHistoryEvent, ConditionResult, ProbeVerdict } from '@/types/alert-rules';
-import { getDatabase } from '../db/database';
+import { getDatabase } from '../db/open';
 
 /**
  * An alert's history: each time a monitor started or stopped firing, with the
@@ -38,27 +38,21 @@ export async function recordAlertEvent(event: {
   reason: string;
 }): Promise<void> {
   const database = await getDatabase();
-  await new Promise<void>((resolve, reject) => {
-    database.run(
-      'INSERT INTO alert_events (alert_id, target_id, at, transition, conditions, probes, reason) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [event.alertId, event.targetId, event.at, event.transition, JSON.stringify(event.conditions), JSON.stringify(event.probes), event.reason],
-      error => (error ? reject(error) : resolve())
-    );
-  });
+  await database.run(
+    'INSERT INTO alert_events (alert_id, target_id, at, transition, conditions, probes, reason) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    [event.alertId, event.targetId, event.at, event.transition, JSON.stringify(event.conditions), JSON.stringify(event.probes), event.reason]
+  );
 }
 
 /** An alert's history, newest first. */
 export async function getAlertEvents(alertId: string, limit = 50): Promise<AlertHistoryEvent[]> {
   const database = await getDatabase();
-  const rows = await new Promise<EventRow[]>((resolve, reject) => {
-    database.all(
-      `SELECT e.id, e.alert_id, e.target_id, t.name AS target_name, e.at, e.transition, e.conditions, e.probes, e.reason
-       FROM alert_events e LEFT JOIN targets t ON t.id = e.target_id
-       WHERE e.alert_id = ? ORDER BY e.at DESC, e.id DESC LIMIT ?`,
-      [alertId, Math.min(200, Math.max(1, Math.floor(limit)))],
-      (error, found) => (error ? reject(error) : resolve((found ?? []) as EventRow[]))
-    );
-  });
+  const rows = await database.all<EventRow>(
+    `SELECT e.id, e.alert_id, e.target_id, t.name AS target_name, e.at, e.transition, e.conditions, e.probes, e.reason
+     FROM alert_events e LEFT JOIN targets t ON t.id = e.target_id
+     WHERE e.alert_id = ? ORDER BY e.at DESC, e.id DESC LIMIT ?`,
+    [alertId, Math.min(200, Math.max(1, Math.floor(limit)))]
+  );
   return rows.map(row => ({
     id: row.id,
     at: row.at,
@@ -75,11 +69,6 @@ export async function getAlertEvents(alertId: string, limit = 50): Promise<Alert
 /** Delete history older than the retention window, as readings are. */
 export async function cleanOldAlertEvents(daysToKeep: number): Promise<number> {
   const database = await getDatabase();
-  const cutoff = Date.now() - daysToKeep * 24 * 60 * 60 * 1000;
-  return new Promise<number>((resolve, reject) => {
-    database.run('DELETE FROM alert_events WHERE at < ?', [cutoff], function (error) {
-      if (error) reject(error);
-      else resolve(this.changes);
-    });
-  });
+  const cutoff = Math.floor(Date.now() - daysToKeep * 24 * 60 * 60 * 1000);
+  return database.run('DELETE FROM alert_events WHERE at < ?', [cutoff]);
 }

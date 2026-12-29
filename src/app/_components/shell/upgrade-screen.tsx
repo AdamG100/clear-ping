@@ -1,12 +1,12 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Check, CircleX, Loader2 } from 'lucide-react'
+import { Check, Circle, CircleX, Loader2 } from 'lucide-react'
 import { Alert } from '@/components/arc/alert/alert'
 import { Button } from '@/components/arc/button/button'
 import { TextShimmer } from '@/components/arc/text-shimmer/text-shimmer'
 import { safeNext } from '@/lib/dashboard-pages'
-import type { UpgradeProgress } from '@/lib/db/upgrade-progress'
+import type { UpgradeProgress, UpgradeStep } from '@/lib/db/upgrade-progress'
 
 /** Where to go back to once the database is open: the page that was asked for. */
 function nextPage(): string {
@@ -15,6 +15,15 @@ function nextPage(): string {
 }
 
 const seconds = (ms: number) => (ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1000)} s`)
+
+/** How much longer a step will take at the pace it has kept, once it has gone on long enough to have one. */
+function timeLeft(step: UpgradeStep, now: number): string | null {
+  if (!step.startedAt || !step.total || !step.done) return null
+  const taken = now - step.startedAt
+  if (taken < 3000) return null
+  const left = (taken / step.done) * (step.total - step.done)
+  return left < 5000 ? 'nearly done' : `about ${seconds(left)} left`
+}
 
 /**
  * What the database is doing while it is opened: every change an upgrade
@@ -59,7 +68,10 @@ export function UpgradeScreen() {
     return () => { current = false; clearTimeout(timer) }
   }, [])
 
-  const upgrading = !!progress && progress.steps.length > 0
+  const moving = !!progress?.moving
+  // Before there is a server to open the database on, there is no telling whether it needs anything.
+  const waiting = !!progress?.steps.some(step => step.id === 'waiting-for-server')
+  const upgrading = !!progress && progress.steps.length > 0 && !waiting
   const failed = progress?.phase === 'failed'
   const from = progress?.from
   const to = progress?.to
@@ -68,10 +80,14 @@ export function UpgradeScreen() {
     <main className="flex min-h-dvh items-center justify-center bg-background p-4 text-foreground">
       <div className="w-full max-w-lg space-y-5 rounded-2xl border border-border bg-card p-6">
         <div className="space-y-1">
-          <h1 className="text-lg font-medium">{failed ? 'ClearPing could not start' : upgrading ? 'Bringing the database up to date' : 'Starting ClearPing'}</h1>
+          <h1 className="text-lg font-medium">{failed ? 'ClearPing could not start' : moving ? 'Moving your data to PostgreSQL' : upgrading ? 'Bringing the database up to date' : 'Starting ClearPing'}</h1>
           <p className="text-sm text-muted-foreground">
             {failed
-              ? 'Its database could not be opened. Fix what the container log says, then try again.'
+              ? moving
+                ? 'Your data could not be moved to PostgreSQL. Nothing was lost: it is all still in the old database, and trying again starts from the beginning.'
+                : 'Its database could not be opened. Fix what the container log says, then try again.'
+              : moving
+              ? 'This version of ClearPing keeps its data in PostgreSQL, which is faster with a long history. Everything you have is being copied over, once. The old database is kept as it is, and this page carries on by itself when it is done.'
               : upgrading
               ? `This version of ClearPing needs some changes to the database${from !== undefined && to !== undefined && from < to ? ` (version ${from} to ${to})` : ''}, made once, before anything is shown. Nothing is lost. This page carries on by itself when it is done.`
               : 'Opening the database. This page carries on by itself in a moment.'}
@@ -80,15 +96,15 @@ export function UpgradeScreen() {
 
         {progress?.phase === 'failed' && (
           <div className="space-y-3">
-            <Alert tone="danger" title="The database could not be opened">
-              <p>The container log says why: docker logs clear_ping</p>
+            <Alert tone="danger" title={progress.reason ?? 'The database could not be opened'}>
+              <p>The container log says {progress.reason ? 'more' : 'why'}: docker logs clearping</p>
             </Alert>
             <Button size="sm" variant="secondary" loading={retrying} onClick={() => void retry()}>Try again</Button>
           </div>
         )}
         {unreachable && <p className="text-sm text-muted-foreground">Waiting for the server to answer…</p>}
 
-        {upgrading && (
+        {progress && progress.steps.length > 0 && (
           <ol className="space-y-2.5" aria-live="polite">
             {progress.steps.map(step => {
               const share = step.total ? Math.min(100, Math.round(((step.done ?? 0) / step.total) * 100)) : null
@@ -99,11 +115,13 @@ export function UpgradeScreen() {
                       <Check size={16} strokeWidth={2} className="mt-0.5 shrink-0 text-success" aria-label="Done" />
                     ) : step.status === 'failed' ? (
                       <CircleX size={16} strokeWidth={2} className="mt-0.5 shrink-0 text-destructive" aria-label="Stopped" />
+                    ) : step.status === 'waiting' ? (
+                      <Circle size={16} strokeWidth={2} className="mt-0.5 shrink-0 text-border" aria-label="Still to come" />
                     ) : (
                       <Loader2 size={16} strokeWidth={2} className="mt-0.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" aria-label="In progress" />
                     )}
                     <span className="min-w-0 flex-1">
-                      {step.status === 'running' ? <TextShimmer>{step.label}</TextShimmer> : step.label}
+                      {step.status === 'running' ? <TextShimmer>{step.label}</TextShimmer> : <span className={step.status === 'waiting' ? 'text-muted-foreground' : undefined}>{step.label}</span>}
                       {step.status === 'failed' && <span className="text-muted-foreground">: stopped, nothing changed</span>}
                       {step.detail && <span className="text-muted-foreground">: {step.detail}</span>}
                     </span>
@@ -118,7 +136,7 @@ export function UpgradeScreen() {
                   )}
                   {share !== null && step.status === 'running' && (
                     <p className="ml-6 font-mono text-xs text-muted-foreground">
-                      {(step.done ?? 0).toLocaleString('en')} of {(step.total ?? 0).toLocaleString('en')}
+                      {(step.done ?? 0).toLocaleString('en')} of {(step.total ?? 0).toLocaleString('en')}{timeLeft(step, now) && `, ${timeLeft(step, now)}`}
                     </p>
                   )}
                 </li>
@@ -127,7 +145,7 @@ export function UpgradeScreen() {
           </ol>
         )}
 
-        {progress && <p className="font-mono text-xs text-muted-foreground">{seconds(now - progress.startedAt)} so far</p>}
+        {progress && !failed && <p className="font-mono text-xs text-muted-foreground">{seconds(now - progress.startedAt)} so far</p>}
       </div>
     </main>
   )

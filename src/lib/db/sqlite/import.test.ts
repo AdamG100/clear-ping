@@ -6,11 +6,12 @@ import sqlite3 from 'sqlite3'
 
 /**
  * Upgrading a database left behind by an old version, which is what every
- * container does the first time it starts on a new image.
+ * container does the first time it starts on an image with PostgreSQL in it.
  *
  * The file below is in the oldest shape there is: before TCP and HTTP probes,
  * before nested groups, and with alerts still set one target at a time.
- * Opening it has to bring it all the way up to date with nothing lost.
+ * Opening it has to bring it all the way up to date, and move it to
+ * PostgreSQL, with nothing lost.
  *
  * `targets.probe_type` used to carry a CHECK constraint listing its allowed
  * values, and SQLite cannot alter a CHECK, so that table is rebuilt. The
@@ -85,22 +86,23 @@ function execFile(file: string, sql: string) {
 // Written before the module is imported: it opens the file on first use.
 await execFile(dbFile, LEGACY_SCHEMA)
 
-const database = await import('./database')
-const alerts = await import('../alerts/store')
-const { SCHEMA_VERSION, legacyNotifyUrls } = await import('./migrations')
+const { initDatabase, closeDatabase, getDatabase, getUpgradeHistory } = await import('../open')
+const database = await import('../database')
+const { MEASUREMENT_INDEXES, SCHEMA_VERSION, schemaVersion } = await import('../schema')
+const { upgradeProgress } = await import('../upgrade-progress')
+const alerts = await import('@/lib/alerts/store')
+const { legacyNotifyUrls } = await import('./migrations')
 
-function all<T>(sql: string): Promise<T[]> {
-  return database.getDatabase().then(
-    db => new Promise<T[]>((resolve, reject) => db.all(sql, [], (err, rows) => (err ? reject(err) : resolve(rows as T[]))))
-  )
+async function all<T>(sql: string): Promise<T[]> {
+  return (await getDatabase()).all<T>(sql)
 }
 
 beforeAll(async () => {
-  await database.initDatabase()
+  await initDatabase()
 })
 
 afterAll(async () => {
-  await database.closeDatabase()
+  await closeDatabase()
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
@@ -122,41 +124,30 @@ describe('opening a database left by an old version', () => {
     expect(await database.getGroups()).toEqual(['Home', 'Home/Lab', 'LAN'])
   })
 
-  it("keeps each monitor's readings together, so long time ranges read only its own", async () => {
-    const indexes = await all<{ name: string }>(
-      "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'measurements' ORDER BY name"
-    )
-    expect(indexes.map(index => index.name)).toEqual(
-      expect.arrayContaining(['idx_measurements_lossy', 'idx_measurements_readings'])
-    )
-    const plan = await all<{ detail: string }>(
-      `EXPLAIN QUERY PLAN SELECT latency, jitter, packet_loss, success FROM measurements
-       WHERE target_id = 'old-ping' AND probe = 'local' AND timestamp >= 0 AND timestamp <= 9999999999999`
-    )
-    expect(plan.map(row => row.detail).join(' ')).toContain('COVERING INDEX idx_measurements_readings')
+  it('records how far the database has been brought, and what was done', async () => {
+    expect(await schemaVersion(await getDatabase())).toBe(SCHEMA_VERSION)
+    const progress = upgradeProgress()
+    expect(progress).toMatchObject({ phase: 'ready', moving: true, to: SCHEMA_VERSION })
+    expect(progress.steps.map(step => step.status)).toEqual(progress.steps.map(() => 'done'))
+    expect(progress.steps.find(step => step.id === 'import-measurements')).toMatchObject({ label: 'Moving readings', total: 3, done: 3, detail: '3' })
+    expect(await getUpgradeHistory()).toHaveLength(1)
   })
 
-  it('has room for what a cron job reports, one row for each monitor and a token that is found by its hash', async () => {
-    const columns = await all<{ name: string }>("SELECT name FROM pragma_table_info('heartbeats')")
-    expect(columns.map(column => column.name)).toEqual(
-      expect.arrayContaining(['target_id', 'token', 'token_hash', 'last_ping_at', 'last_start_at', 'last_miss_at'])
-    )
-  })
-
-  it('records how far the database has been brought', async () => {
-    expect(await all('PRAGMA user_version')).toEqual([{ user_version: SCHEMA_VERSION }])
+  it('has every index readings are found by', async () => {
+    const indexes = await all<{ name: string }>("SELECT indexname AS name FROM pg_indexes WHERE tablename = 'measurements'")
+    expect(indexes.map(index => index.name)).toEqual(expect.arrayContaining(Object.keys(MEASUREMENT_INDEXES)))
   })
 
   it('keeps the measurement history the rebuilt table is referenced by', async () => {
     // The failure this guards against: dropping `targets` with foreign keys on
     // cascades into `measurements` and silently deletes all of it.
-    const rows = await all<{ id: string; target_id: string; latency: number | null }>(
-      'SELECT id, target_id, latency FROM measurements ORDER BY id'
+    const rows = await all<{ target_id: string; timestamp: number; latency: number | null }>(
+      'SELECT target_id, timestamp, latency FROM measurements ORDER BY timestamp'
     )
     expect(rows).toEqual([
-      { id: 'm1', target_id: 'old-ping', latency: 12.5 },
-      { id: 'm2', target_id: 'old-ping', latency: null },
-      { id: 'm3', target_id: 'old-dns', latency: 4 },
+      { target_id: 'old-ping', timestamp: 5000, latency: 12.5 },
+      { target_id: 'old-ping', timestamp: 6000, latency: null },
+      { target_id: 'old-dns', timestamp: 7000, latency: 4 },
     ])
   })
 
@@ -204,14 +195,6 @@ describe('opening a database left by an old version', () => {
     expect(tracingOf('latency')).toEqual({ traceOnFire: false, traceCooldownMinutes: 15, traceKeepCount: 10, traceKeepDays: 30 })
   })
 
-  it('leaves what an older version would send by where it would look for it', async () => {
-    expect(await all('SELECT destination, webhook_url FROM alerts ORDER BY created_at')).toEqual([
-      { destination: 'webhook', webhook_url: 'https://hooks.example/x' },
-      { destination: 'none', webhook_url: null },
-      { destination: 'discord', webhook_url: 'https://discord.com/api/webhooks/123456789012345678/tok-EN_1' },
-    ])
-  })
-
   it('keeps each target’s state, so a rule that was firing does not fire again', async () => {
     const [firing] = await alerts.getAlertRules('old-ping')
     expect(firing).toMatchObject({ metric: 'packetLoss', state: 'firing', streak: 2 })
@@ -220,17 +203,6 @@ describe('opening a database left by an old version', () => {
     const quiet = (await alerts.getAlertRules('old-dns')).find(rule => rule.metric === 'packetLoss')!
     expect(quiet).toMatchObject({ state: 'ok', streak: 1 })
     expect(quiet.lastResolvedAt?.getTime()).toBe(222)
-  })
-
-  it('leaves the old rules where an older version would look for them', async () => {
-    expect(await all('SELECT id FROM alert_rules ORDER BY id')).toEqual([
-      { id: 'r1' }, { id: 'r2' }, { id: 'r3' }, { id: 'r4' },
-    ])
-  })
-
-  it('leaves no dangling references and turns foreign keys back on', async () => {
-    expect(await all('PRAGMA foreign_key_check')).toEqual([])
-    expect(await all('PRAGMA foreign_keys')).toEqual([{ foreign_keys: 1 }])
   })
 
   it('accepts the probe types and alert metrics the old schema rejected', async () => {
@@ -276,7 +248,8 @@ describe('opening a database left by an old version', () => {
     expect(await alerts.getAlertRules('new-http')).toEqual([])
   })
 
-  it('takes a snapshot of the old file before rewriting it', () => {
+  it('leaves the old file, with a snapshot of it as it was before its tables were rewritten', async () => {
+    expect(fs.statSync(dbFile).size).toBeGreaterThan(0)
     const backups = fs.readdirSync(dir).filter(name => name.includes('.before-probe-types-'))
     expect(backups).toHaveLength(1)
   })
@@ -284,14 +257,15 @@ describe('opening a database left by an old version', () => {
   it('does nothing on the next start', async () => {
     const before = await alerts.getAlerts()
 
-    await database.closeDatabase()
-    await database.initDatabase()
+    await closeDatabase()
+    await initDatabase()
 
     expect(fs.readdirSync(dir).filter(name => name.includes('.before-probe-types-'))).toHaveLength(1)
     expect((await database.getAllTargets()).map(t => t.id).sort()).toEqual(['new-tcp', 'old-dns', 'old-lab', 'old-ping'])
     // In particular, the old rules are not turned into alerts a second time.
     expect(await alerts.getAlerts()).toEqual(before)
-    expect(await all('PRAGMA user_version')).toEqual([{ user_version: SCHEMA_VERSION }])
+    expect(upgradeProgress().steps).toEqual([])
+    expect(await getUpgradeHistory()).toHaveLength(1)
   })
 
   it('stores and returns probe settings and details', async () => {
@@ -299,7 +273,6 @@ describe('opening a database left by an old version', () => {
     expect((await database.getTargetById('new-tcp'))?.probeConfig).toEqual({ port: 6432 })
 
     await database.storeMeasurement({
-      id: 'm-details',
       targetId: 'new-tcp',
       timestamp: new Date(9000),
       latency: 20,

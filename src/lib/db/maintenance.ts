@@ -1,5 +1,7 @@
-import { cleanOldTraceroutes, ensureTracerouteSchema } from '../traceroute/store';
-import { getDatabase, withBusyRetry } from './database';
+import { cleanOldTraceroutes } from '../traceroute/store';
+import type { Database } from './connection';
+import { cleanOldMeasurements } from './database';
+import { getDatabase } from './open';
 import { getAlert } from '../alerts/store';
 import { sendNotification } from '../alerts/apprise';
 import { groupWithAncestors, isWithinGroup, normalizeGroupPath } from '../targets/group-path';
@@ -12,14 +14,11 @@ import { getNotificationSender } from '../alerts/sender';
  * Maintenance: clearing out what no longer belongs, and checking that what
  * ClearPing keeps itself on is in order.
  *
- * Deleting a target takes its history, alert ticks and traces with it through
- * the database's own cascades, and deleting an alert or a group does the same
- * for what hangs off them. Those cascades only work while foreign keys are on,
- * and databases have been through times when they were not (a migration turns
- * them off while it rebuilds a table; an older ClearPing never turned them
- * on), a copy restored from a backup, or a process killed half way through a
- * delete. What is left behind is rows that point at nothing: they are never
- * shown, never removed, and slow the queries that have to step over them.
+ * Deleting a monitor takes everything kept for it along, by the tables' own
+ * rules, so nothing here looks for rows whose monitor has gone. What is left to
+ * put right is what no rule covers: a group a monitor is in that is not on the
+ * list of groups, a time from a clock that was wrong, readings past their
+ * retention, and the database's own upkeep.
  *
  * It runs by hand from Settings, and on a schedule. Each step stands alone: one
  * that fails is reported and the rest still run.
@@ -40,9 +39,9 @@ export interface MaintenanceSettings {
   alertId: string | null;
   notify: MaintenanceNotify;
   /**
-   * Rewrite the database file to give back the space deleted rows leave in it.
-   * Off by default: while it runs nothing can write to the database, so
-   * probes wait, and it needs room for a second copy.
+   * Rewrite tables to give back to the disk the space deleted rows leave in
+   * them. Off by default: a table cannot be used while it is rewritten, so
+   * readings and the dashboard wait, and it needs room for a second copy.
    */
   reclaimSpace: boolean;
   /** When these settings were last changed: a schedule counts from there until it has run once. */
@@ -88,8 +87,6 @@ export interface MaintenanceReport {
 const SETTINGS_KEY = 'maintenance.settings';
 const HISTORY_KEY = 'maintenance.history';
 const KEEP_RUNS = 10;
-/** Rows deleted in one statement. Small enough that probes can write in between. */
-const CHUNK = 5000;
 
 // ─── Settings ───────────────────────────────────────────────────────────────
 
@@ -187,68 +184,35 @@ export async function nextScheduledRun(): Promise<number | null> {
 
 // ─── The steps ──────────────────────────────────────────────────────────────
 
-type Db = Awaited<ReturnType<typeof getDatabase>>;
-
-const run = (db: Db, sql: string, params: unknown[] = []) =>
-  withBusyRetry(
-    () =>
-      new Promise<number>((resolve, reject) => {
-        db.run(sql, params, function (err) {
-          if (err) reject(err);
-          else resolve(this.changes);
-        });
-      })
-  );
-
-const all = <T>(db: Db, sql: string, params: unknown[] = []) =>
-  new Promise<T[]>((resolve, reject) => {
-    db.all(sql, params, (err, rows) => (err ? reject(err) : resolve((rows ?? []) as T[])));
-  });
-
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
-/** Let whatever is waiting for the database's one writer have it. */
-const yieldToWriters = () => new Promise<void>(resolve => setImmediate(resolve));
+const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`;
 
-/** Delete in chunks until nothing matches. `select` yields the rowids to take, and is given `CHUNK`. */
-async function deleteInChunks(db: Db, table: string, select: string, params: unknown[]): Promise<number> {
-  let total = 0;
-  for (;;) {
-    const removed = await run(db, `DELETE FROM ${table} WHERE rowid IN (${select} LIMIT ${CHUNK})`, params);
-    total += removed;
-    if (removed === 0) return total;
-    await yieldToWriters();
-  }
+interface TableSpace {
+  name: string;
+  bytes: number;
+  /** About how much of it holds nothing. */
+  empty: number;
 }
 
 /**
- * The target ids a table holds rows for that no target has. A table of
- * millions of rows is asked once per target, through its index, and not
- * scanned: each step of the recursion jumps to the next id.
+ * How much of each table is empty space: its size, less what its rows take
+ * going by the statistics (each value's width, and a row's own overhead). Good
+ * to within a tenth or so, which is all that deciding to rewrite one needs.
  */
-async function orphanTargetIds(db: Db, table: 'measurements' | 'traceroutes'): Promise<string[]> {
-  const rows = await all<{ id: string }>(
-    db,
-    `WITH RECURSIVE ids(id) AS (
-       SELECT MIN(target_id) FROM ${table}
-       UNION ALL
-       SELECT (SELECT MIN(target_id) FROM ${table} WHERE target_id > ids.id) FROM ids WHERE ids.id IS NOT NULL
-     )
-     SELECT id FROM ids WHERE id IS NOT NULL AND id NOT IN (SELECT id FROM targets)`
+async function tableSpaces(db: Database): Promise<TableSpace[]> {
+  const rows = await db.all<{ name: string; bytes: number; used: number }>(
+    `SELECT c.relname AS name, pg_relation_size(c.oid) AS bytes,
+            GREATEST(c.reltuples, 0)::float8 * (36 + COALESCE(SUM((1 - s.null_frac) * s.avg_width), 0))::float8 AS used
+     FROM pg_class c LEFT JOIN pg_stats s ON s.schemaname = c.relnamespace::regnamespace::text AND s.tablename = c.relname
+     WHERE c.relkind = 'r' AND c.relnamespace = current_schema()::text::regnamespace
+     GROUP BY c.oid, c.relname, c.reltuples`
   );
-  return rows.map(row => row.id);
-}
-
-async function removeOrphans(db: Db, table: 'measurements' | 'traceroutes'): Promise<number> {
-  let removed = 0;
-  for (const id of await orphanTargetIds(db, table)) {
-    removed += await deleteInChunks(db, table, `SELECT rowid FROM ${table} WHERE target_id = ?`, [id]);
-  }
-  return removed;
+  return rows.map(({ name, bytes, used }) => ({ name, bytes, empty: Math.max(0, bytes - used) }));
 }
 
 interface StepContext {
-  db: Db;
+  db: Database;
   settings: MaintenanceSettings;
 }
 
@@ -261,64 +225,40 @@ interface Step {
 const STEPS: Step[] = [
   {
     id: 'integrity',
-    label: 'Check the database file',
+    label: 'Check the database',
     work: async ({ db }) => {
-      const rows = await all<Record<string, string>>(db, 'PRAGMA quick_check');
-      const messages = rows.map(row => Object.values(row)[0]);
-      if (messages.length === 1 && messages[0] === 'ok') {
-        return { status: 'ok', detail: 'No damage found.', removed: 0 };
+      // Every page has a checksum, looked at whenever it is read. A page
+      // nothing has asked for in months is only found to be damaged by reading
+      // it, so each table is read from end to end.
+      const damaged: string[] = [];
+      for (const { name } of await tableSpaces(db)) {
+        try {
+          await db.transaction(async tx => {
+            for (const way of ['enable_indexscan', 'enable_indexonlyscan', 'enable_bitmapscan']) await tx.run(`SET LOCAL ${way} = off`);
+            await tx.get(`SELECT COUNT(*) FROM "${name}"`);
+          });
+        } catch (error) {
+          damaged.push(`${name}: ${error instanceof Error ? error.message : String(error)}`);
+        }
       }
+      if (damaged.length === 0) return { status: 'ok', detail: 'No damage found.', removed: 0 };
       // Nothing here can repair a file; it can only say so, while there is
       // still a backup that predates it.
       return {
         status: 'problem',
-        detail: `SQLite reports damage: ${messages.slice(0, 3).join('; ')}. Restore from a backup if readings or the dashboard start failing.`,
+        detail: `PostgreSQL reports damage: ${damaged.slice(0, 3).join('; ')}. Restore from a backup if readings or the dashboard start failing.`,
         removed: 0,
       };
-    },
-  },
-  {
-    id: 'measurements',
-    label: 'History of monitors that no longer exist',
-    work: async ({ db }) => {
-      const removed = await removeOrphans(db, 'measurements');
-      return removed === 0
-        ? { status: 'ok', detail: 'None left behind.', removed }
-        : { status: 'fixed', detail: `Removed ${plural(removed, 'reading')} belonging to deleted monitors.`, removed };
-    },
-  },
-  {
-    id: 'traceroutes',
-    label: 'Saved routes of monitors that no longer exist',
-    work: async ({ db }) => {
-      const removed = await removeOrphans(db, 'traceroutes');
-      return removed === 0
-        ? { status: 'ok', detail: 'None left behind.', removed }
-        : { status: 'fixed', detail: `Removed ${plural(removed, 'saved route')} belonging to deleted monitors.`, removed };
-    },
-  },
-  {
-    id: 'alerts',
-    label: 'Alert ticks for monitors or alerts that no longer exist',
-    work: async ({ db }) => {
-      const removed = await run(
-        db,
-        `DELETE FROM alert_targets
-         WHERE target_id NOT IN (SELECT id FROM targets) OR alert_id NOT IN (SELECT id FROM alerts)`
-      );
-      return removed === 0
-        ? { status: 'ok', detail: 'Every tick points at an alert and a monitor.', removed }
-        : { status: 'fixed', detail: `Removed ${plural(removed, 'tick')} that pointed at nothing.`, removed };
     },
   },
   {
     id: 'groups',
     label: 'Groups and their saved order',
     work: async ({ db }) => {
-      const inUse = (await all<{ group_name: string }>(db, `SELECT DISTINCT group_name FROM targets WHERE group_name IS NOT NULL AND group_name != ''`))
+      const inUse = (await db.all<{ group_name: string }>(`SELECT DISTINCT group_name FROM targets WHERE group_name IS NOT NULL AND group_name != ''`))
         .map(row => normalizeGroupPath(row.group_name))
         .filter(Boolean);
-      const known = new Set((await all<{ group_name: string }>(db, 'SELECT group_name FROM target_groups')).map(row => row.group_name));
+      const known = new Set((await db.all<{ group_name: string }>('SELECT group_name FROM target_groups')).map(row => row.group_name));
 
       // A group a target is in has to be a group that exists, with each group
       // above it, or the sidebar has a target with no place to show.
@@ -326,7 +266,7 @@ const STEPS: Step[] = [
       for (const group of inUse) {
         for (const path of groupWithAncestors(group)) {
           if (known.has(path)) continue;
-          await run(db, 'INSERT OR IGNORE INTO target_groups (group_name) VALUES (?)', [path]);
+          await db.run('INSERT INTO target_groups (group_name) VALUES (?) ON CONFLICT DO NOTHING', [path]);
           known.add(path);
           added++;
         }
@@ -334,9 +274,9 @@ const STEPS: Step[] = [
 
       // A saved position for a group that is gone and has nothing in it.
       let removed = 0;
-      for (const { group_name: name } of await all<{ group_name: string }>(db, 'SELECT group_name FROM group_orders')) {
+      for (const { group_name: name } of await db.all<{ group_name: string }>('SELECT group_name FROM group_orders')) {
         if (known.has(name) || inUse.some(group => isWithinGroup(group, name))) continue;
-        removed += await run(db, 'DELETE FROM group_orders WHERE group_name = ?', [name]);
+        removed += await db.run('DELETE FROM group_orders WHERE group_name = ?', [name]);
       }
 
       if (added === 0 && removed === 0) return { status: 'ok', detail: 'Every group is in order.', removed: 0 };
@@ -352,7 +292,7 @@ const STEPS: Step[] = [
     work: async ({ db }) => {
       // A clock that was wrong, then corrected, leaves a last-probe time that
       // is still to come: the target is not probed until it arrives.
-      const fixed = await run(db, 'UPDATE targets SET last_probe_at = 0 WHERE last_probe_at > ?', [Date.now() + 5 * 60 * 1000]);
+      const fixed = await db.run('UPDATE targets SET last_probe_at = 0 WHERE last_probe_at > ?', [Date.now() + 5 * 60 * 1000]);
       return fixed === 0
         ? { status: 'ok', detail: 'Every monitor is due when it should be.', removed: 0 }
         : { status: 'fixed', detail: `${plural(fixed, 'monitor')} had ${fixed === 1 ? 'its' : 'their'} last reading dated in the future, so no new reading would have been taken until then. They are due now.`, removed: 0 };
@@ -361,13 +301,12 @@ const STEPS: Step[] = [
   {
     id: 'retention',
     label: 'Readings and routes past their retention',
-    work: async ({ db }) => {
+    work: async () => {
       const days = Number(process.env.CLEARPING_RETENTION_DAYS ?? 90);
       if (!Number.isFinite(days) || days <= 0) {
         return { status: 'skipped', detail: 'Retention is off (CLEARPING_RETENTION_DAYS is 0), so everything is kept.', removed: 0 };
       }
-      const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
-      const measurements = await deleteInChunks(db, 'measurements', 'SELECT rowid FROM measurements WHERE timestamp < ?', [cutoff]);
+      const measurements = await cleanOldMeasurements(days);
       const routes = await cleanOldTraceroutes(days);
       const removed = measurements + routes;
       return removed === 0
@@ -383,36 +322,23 @@ const STEPS: Step[] = [
     id: 'database',
     label: 'Database upkeep',
     work: async ({ db, settings }) => {
-      // The write-ahead log grows until it is folded back in, and a busy
-      // database may never get the quiet moment that does it unprompted.
-      await all(db, 'PRAGMA wal_checkpoint(TRUNCATE)');
-      // Refreshes the statistics the query planner chooses indexes by, where
-      // what is in the tables has changed enough to matter.
-      await run(db, 'PRAGMA optimize');
+      // Makes the room deleted rows took free to use again, and refreshes the
+      // statistics that queries are planned by. PostgreSQL does both by itself
+      // as it goes; this is for what it has not come to yet.
+      await db.run('VACUUM (ANALYZE)');
 
-      const [{ page_count: pages }] = await all<{ page_count: number }>(db, 'PRAGMA page_count');
-      const [{ freelist_count: free }] = await all<{ freelist_count: number }>(db, 'PRAGMA freelist_count');
-      const [{ page_size: pageSize }] = await all<{ page_size: number }>(db, 'PRAGMA page_size');
-      const reclaimable = free * pageSize;
-      const share = pages > 0 ? free / pages : 0;
-      const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`;
-
+      const wasteful = (await tableSpaces(db)).filter(table => table.empty > 50 * 1024 * 1024 && table.empty > table.bytes * 0.25);
+      const reclaimable = wasteful.reduce((sum, table) => sum + table.empty, 0);
+      if (reclaimable === 0) return { status: 'ok', detail: 'Tidied and optimised.', removed: 0 };
       if (!settings.reclaimSpace) {
         return {
           status: 'ok',
-          detail:
-            share > 0.25 && reclaimable > 50 * 1024 * 1024
-              ? `Checkpointed and optimised. ${megabytes(reclaimable)} of the file is empty space that could be given back: turn on "Reclaim disk space" to do it.`
-              : 'Checkpointed and optimised.',
+          detail: `Tidied and optimised. About ${megabytes(reclaimable)} is empty space, which new readings will use; turn on "Reclaim disk space" to give it back to the disk instead.`,
           removed: 0,
         };
       }
-      // Not worth rewriting the whole file for a little.
-      if (share < 0.2 || reclaimable < 20 * 1024 * 1024) {
-        return { status: 'ok', detail: 'Checkpointed and optimised. Little empty space, so the file was left as it is.', removed: 0 };
-      }
-      await run(db, 'VACUUM');
-      return { status: 'fixed', detail: `Checkpointed, optimised and rewrote the file, giving back ${megabytes(reclaimable)}.`, removed: 0 };
+      for (const { name } of wasteful) await db.run(`VACUUM (FULL, ANALYZE) "${name}"`);
+      return { status: 'fixed', detail: `Tidied and optimised, and gave back about ${megabytes(reclaimable)} of disk space.`, removed: 0 };
     },
   },
   {
@@ -493,7 +419,6 @@ export async function runMaintenance(trigger: MaintenanceReport['trigger']): Pro
 
   try {
     const db = await getDatabase();
-    await ensureTracerouteSchema();
     const settings = await getMaintenanceSettings();
 
     for (const step of STEPS) {

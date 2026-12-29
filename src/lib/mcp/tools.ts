@@ -40,7 +40,7 @@ import { addTargets, NotMeasuredError, probeNow, TooSoonError } from '../targets
 import { runsHereOnly } from '../targets/cadence'
 import { measurementKey, validateTargetDefinition } from '../targets/definition'
 import { probeNames } from '../probe-agents/probes'
-import { ensureTracerouteSchema, getTraceroutes, traceAndStore, traceFamiliesProblem } from '../traceroute/store'
+import { getTraceroutes, traceAndStore, traceFamiliesProblem } from '../traceroute/store'
 
 /**
  * What an assistant connected to ClearPing can ask it.
@@ -389,8 +389,6 @@ function monitorSilences(series: SeriesEvidence[], timeZone: string) {
 }
 
 async function tracesFor(targets: Target[], nameOf: (target: Target) => string, period: Period, timeZone: string, limit: number) {
-  await ensureTracerouteSchema()
-
   const traces = (
     await Promise.all(
       targets.map(async target =>
@@ -1110,7 +1108,6 @@ const traceRouteTool: McpTool = {
     if (families !== undefined && !isTraceFamilies(families)) throw new ToolError('ip_version is "ipv4", "ipv6" or "both".')
     const problem = families && traceFamiliesProblem(target.host, families)
     if (problem) throw new ToolError(`${problem}.`)
-    await ensureTracerouteSchema()
     const probe = await probeOfTarget(target, args.probe)
     const traces = await traceAndStore(target, 'manual', families, undefined, probe).catch(error => {
       if (error instanceof ProbeAgentUnavailableError) {

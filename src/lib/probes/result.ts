@@ -80,9 +80,8 @@ export function summarizeProbe(samples: ProbeSamples): ProbeResult {
 }
 
 /** The stored form of a result. */
-export function measurementFrom(id: string, result: ProbeResult): ProbeMeasurement {
+export function measurementFrom(result: ProbeResult): ProbeMeasurement {
   return {
-    id,
     targetId: result.targetId,
     timestamp: result.timestamp,
     latency: result.latency,

@@ -400,7 +400,6 @@ export interface GroupOrder {
 }
 
 export interface ProbeMeasurement {
-  id: string;
   targetId: string;
   timestamp: Date;
   latency: number | null; // mean RTT in milliseconds, null if nothing replied

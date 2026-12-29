@@ -531,25 +531,24 @@ on the Alerts screen and tick the monitors it should watch. See
 
 ### Database Schema
 
-Measurements are stored in SQLite with the following structure:
+Readings are stored in PostgreSQL ([The database](database.md)) with the
+following structure:
 
 ```sql
 CREATE TABLE measurements (
-  id TEXT PRIMARY KEY,
-  target_id TEXT NOT NULL,
-  timestamp INTEGER NOT NULL,
-  latency REAL,
-  latency_min REAL, latency_max REAL,  -- the spread of the packets in a reading:
-  latency_p10 REAL, latency_p25 REAL,  -- what the smoke on the chart is drawn from
-  latency_p50 REAL, latency_p75 REAL, latency_p90 REAL,
-  packet_loss REAL DEFAULT 0,
-  jitter REAL,
-  success INTEGER NOT NULL,
-  error_message TEXT,
-  details TEXT,  -- JSON: HTTP status and timings, certificate expiry, DNS answer
-  family INTEGER,  -- 4 or 6: the address family the probe ran over
+  target_id TEXT NOT NULL REFERENCES targets(id) ON DELETE CASCADE,
+  timestamp BIGINT NOT NULL,  -- milliseconds since 1970
+  latency DOUBLE PRECISION,
+  latency_min DOUBLE PRECISION, latency_max DOUBLE PRECISION,  -- the spread of the packets in a reading:
+  latency_p10 DOUBLE PRECISION, latency_p25 DOUBLE PRECISION,  -- what the smoke on the chart is drawn from
+  latency_p50 DOUBLE PRECISION, latency_p75 DOUBLE PRECISION, latency_p90 DOUBLE PRECISION,
+  packet_loss DOUBLE PRECISION DEFAULT 0,
+  jitter DOUBLE PRECISION,
+  success SMALLINT NOT NULL,
+  family SMALLINT,  -- 4 or 6: the address family it was taken over
   probe TEXT NOT NULL DEFAULT 'local',  -- where it was taken: 'local' or a probe agent's id
-  FOREIGN KEY (target_id) REFERENCES targets(id) ON DELETE CASCADE
+  error_message TEXT,
+  details TEXT  -- JSON: HTTP status and timings, certificate expiry, DNS answer
 );
 ```
 
@@ -563,20 +562,11 @@ A monitor's group is stored as a path in `targets.group_name`, such as
 The schema is brought up to date automatically whenever the database is opened by
 a newer version; see [Upgrading](./running.md#upgrading).
 
-`targets.probe_type` used to carry a `CHECK` constraint listing its allowed
-values. SQLite cannot alter a `CHECK`, so on first start after upgrading from a
-version that old the table is rebuilt without it (the API validates the value
-instead). The rebuild keeps every row, and a snapshot of the database is written
-next to it first as `clearping.db.before-probe-types-<timestamp>.bak`. Once you are
-satisfied with the upgrade that file can be deleted.
-
-`PRAGMA foreign_keys = ON` is set at startup — without it SQLite ignores the
-`ON DELETE CASCADE` above and deleting a monitor leaves its measurements behind.
-
 ### Data Retention
 
 The scheduler runs retention at startup and every six hours, keeping 90 days by
-default. Set `CLEARPING_RETENTION_DAYS` to change it, or `0` to keep everything.
+default. Set `CLEARPING_RETENTION_DAYS` to change it, or `0` to keep everything
+([How long readings are kept](database.md#how-long-readings-are-kept)).
 
 This matters more than it sounds: six monitors on a five-minute interval produce
 roughly 630,000 rows a year.
@@ -643,7 +633,7 @@ If you're seeing unexpected packet loss:
 | Probe Types | ICMP, TCP, UDP (game servers), HTTP(S), DNS | ICMP, DNS, HTTP, etc. |
 | IPv4 / IPv6 | Per monitor: either, or both side by side | Separate probes (FPing, FPing6) |
 | Multi-host graphs | Any group | Configured per graph |
-| Storage | SQLite | RRD files |
+| Storage | PostgreSQL | RRD files |
 | UI | React/Next.js | CGI/Perl |
 | Real-time Updates | Yes | Limited |
 

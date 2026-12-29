@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
-import { getUpgradeHistory } from '@/lib/db/database';
+import { getUpgradeHistory } from '@/lib/db/open';
 import { initializeServer } from '@/lib/init';
-import { SCHEMA_VERSION } from '@/lib/db/migrations';
+import { SCHEMA_VERSION } from '@/lib/db/schema';
 
 /**
  * GET /api/upgrade/history - The upgrades this database has had

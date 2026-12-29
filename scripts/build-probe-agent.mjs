@@ -27,7 +27,7 @@ const version = process.env.CLEARPING_VERSION?.trim() || 'development'
 const FORBIDDEN = [
   /(^|\/)src\/lib\/db\//,
   /(^|\/)src\/lib\/security\/(auth|store|settings-store|access)\.ts$/,
-  /(^|\/)node_modules\/(next|better-auth|@better-auth|sqlite3|better-sqlite3|kysely|react)\//,
+  /(^|\/)node_modules\/(next|better-auth|@better-auth|pg|sqlite3|kysely|react)\//,
 ]
 
 mkdirSync(outDir, { recursive: true })

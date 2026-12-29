@@ -7,15 +7,14 @@ import type { Target } from '@/types/probe'
 const dbFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'clearping-merge-')), 'test.db')
 process.env.CLEARPING_DB_PATH = dbFile
 
-const { initDatabase, closeDatabase, getDatabase, createTarget, getTargetById, getAllTargets, storeMeasurement, addProbeToMonitors } = await import('../db/database')
+const { initDatabase, closeDatabase, getDatabase } = await import('../db/open')
+const { createTarget, getTargetById, getAllTargets, storeMeasurement, addProbeToMonitors } = await import('../db/database')
 const { findDuplicateSets, mergeMonitors } = await import('./merge')
 
 type Row = Record<string, unknown>
 async function sql(statement: string, params: unknown[] = []): Promise<Row[]> {
   const database = await getDatabase()
-  return new Promise((resolve, reject) => {
-    database.all(statement, params, (err, rows) => (err ? reject(err) : resolve((rows ?? []) as Row[])))
-  })
+  return database.all<Row>(statement, params)
 }
 
 const ping = (id: string, name: string, host: string, probe: string, group = '') => ({
@@ -31,7 +30,7 @@ beforeAll(async () => {
   await createTarget(ping('home-copy', 'Cloudflare DNS (home)', '192.0.2.53', 'home', 'Home'))
   await createTarget(ping('other', 'Different', '192.0.2.54', 'local'))
   for (const [id, probe, latency] of [['work', 'local', 10], ['home-copy', 'home', 90]] as const) {
-    await storeMeasurement({ id: `m-${id}`, targetId: id, timestamp: new Date(1000), latency, packetLoss: 0, jitter: 1, success: true, probe })
+    await storeMeasurement({ targetId: id, timestamp: new Date(1000), latency, packetLoss: 0, jitter: 1, success: true, probe })
   }
   await sql("INSERT INTO alerts (id, name, metric, threshold, consecutive_probes, created_at) VALUES ('a1', 'Loss', 'packetLoss', 5, 3, 0)")
   await sql("INSERT INTO alert_targets (alert_id, target_id, state) VALUES ('a1', 'work', 'ok'), ('a1', 'home-copy', 'firing')")

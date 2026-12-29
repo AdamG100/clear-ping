@@ -270,6 +270,51 @@ jobs:
             docker logs clearping
             exit 1
           fi
+          docker rm -f clearping
+
+      # What everyone with an install from before PostgreSQL gets: the last
+      # version with SQLite makes a database, and this image takes it over.
+      - name: Upgrade test
+        run: |
+          fail() { echo "::error::$1"; docker logs clearping; exit 1; }
+          start() {
+            docker rm -f clearping > /dev/null 2>&1 || true
+            docker run -d --name clearping -p 3000:3000 -v upgrade:/data -e CLEARPING_UPDATE_CHECK=off "$@" > /dev/null
+            for attempt in $(seq 1 60); do
+              if curl -fsS http://localhost:3000/api/targets > targets.json 2> /dev/null; then return; fi
+              sleep 2
+            done
+            fail "The server did not come up ($*)"
+          }
+          readings() { curl -fsS "http://localhost:3000/api/targets/$id/measurements?hours=24" | jq .statistics.sampleCount; }
+
+          start ghcr.io/adamg100/clear-ping:1.14.13
+          id=$(curl -fsS -X POST http://localhost:3000/api/targets \
+            -H 'Content-Type: application/json' \
+            -d '{"name":"Before","host":"127.0.0.1","probeType":"ping","interval":3600,"group":"Kept"}' | jq -r .id)
+          curl -fsS -X POST "http://localhost:3000/api/targets/$id/probe" > /dev/null
+          before=$(readings)
+          docker stop clearping > /dev/null
+
+          start clearping:ci
+          jq -e '.[0].name == "Before" and .[0].group == "Kept"' targets.json || fail "The monitor did not come over"
+          [ "$(readings)" -ge "$before" ] || fail "Not every reading came over"
+          docker logs clearping 2>&1 | grep 'to PostgreSQL in' || fail "Nothing was moved"
+
+          # Stopped in order, well inside the ten seconds Docker allows, and all of it there again.
+          curl -fsS -X POST "http://localhost:3000/api/targets/$id/probe" > /dev/null
+          last=$(readings)
+          docker stop clearping > /dev/null
+          [ "$(docker inspect -f '{{.State.ExitCode}}' clearping)" = 0 ] || fail "The container was killed rather than stopping"
+          start clearping:ci
+          [ "$(readings)" -ge "$last" ] || fail "A reading was lost by stopping"
+          docker logs clearping 2>&1 | grep 'to PostgreSQL in' && fail "It was moved a second time"
+
+          # Run as a user the image has no name for, on a new database.
+          docker rm -f clearping > /dev/null
+          docker run -d --name clearping --user 4321:4321 --tmpfs /data:uid=4321,gid=4321 -p 3000:3000 -e CLEARPING_UPDATE_CHECK=off clearping:ci
+          for attempt in $(seq 1 60); do curl -fsS http://localhost:3000/api/targets > /dev/null 2>&1 && exit 0; sleep 2; done
+          fail "It does not start as another user"
 
       - name: Log in to the registry
         if: github.event_name != 'pull_request'

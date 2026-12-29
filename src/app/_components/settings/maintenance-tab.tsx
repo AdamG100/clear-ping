@@ -336,7 +336,7 @@ export function MaintenanceTab() {
           checked={settings.reclaimSpace}
           onChange={reclaimSpace => change({ reclaimSpace })}
           label="Reclaim disk space"
-          detail="Deleted rows leave empty space in the database file. With this on, a run rewrites the file to give it back once a fifth of it is empty. Probes wait while it does, and it needs free disk about the size of the database."
+          detail="What is deleted leaves empty space, which new readings use. With this on, a run gives it back to the disk instead once a fifth of a table is empty. Probes wait while it does, and it needs free disk for a second copy of the table."
         />
       </section>
 
