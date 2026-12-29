@@ -91,8 +91,6 @@ export function AlertsView({
   // Every group, the ones a monitor sits in and those above them.
   const groups = useMemo(() => [...new Set(targets.flatMap(target => (target.group ? groupWithAncestors(target.group) : [])))].sort(), [targets])
 
-  const targetsById = useMemo(() => new Map(targets.map(target => [target.id, target])), [targets])
-
   /** Send a change to the API; true if it was accepted. */
   const request = async (url: string, method: string, failure: string, body?: unknown): Promise<boolean> => {
     try {
@@ -180,10 +178,6 @@ export function AlertsView({
       setBusyId(null)
     }
   }
-
-  const firingCount = alerts.filter(
-    alert => alert.enabled && alert.targets.some(entry => entry.state === 'firing')
-  ).length
 
   if (editor !== null) {
     if (readOnly) {

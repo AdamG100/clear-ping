@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { jitterFromLatencies, mean, median, normalizeLossPercent, percentile, round } from './metrics'
+import { jitterFromLatencies, mean, median, percentile, round } from './metrics'
 
 describe('median', () => {
   it('returns the middle value for an odd sample', () => {
@@ -53,23 +53,6 @@ describe('jitterFromLatencies', () => {
   it('needs at least two samples', () => {
     expect(jitterFromLatencies([10])).toBeNull()
     expect(jitterFromLatencies([])).toBeNull()
-  })
-})
-
-describe('normalizeLossPercent', () => {
-  it.each([
-    [-5, 0],
-    [0, 0],
-    [42.5, 42.5],
-    [150, 100],
-  ])('clamps %s to %s', (input, expected) => {
-    expect(normalizeLossPercent(input)).toBe(expected)
-  })
-
-  it('returns null for values that are not numbers', () => {
-    expect(normalizeLossPercent('abc')).toBeNull()
-    expect(normalizeLossPercent(NaN)).toBeNull()
-    expect(normalizeLossPercent(undefined)).toBeNull()
   })
 })
 

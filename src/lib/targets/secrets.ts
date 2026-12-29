@@ -37,11 +37,6 @@ export function splitSecrets(config: ProbeConfig | undefined): SplitConfig {
   return { config: { ...config, headers }, values, names: headers.map(header => header.name.toLowerCase()) };
 }
 
-/** A monitor's settings with no secret in them, whatever they were given as. */
-export function withoutSecrets(config: ProbeConfig | undefined): ProbeConfig {
-  return splitSecrets(config).config;
-}
-
 /**
  * The settings of a monitor ready for a probe: each header with its stored
  * value. Null, with the name, when a header has none, which is a monitor

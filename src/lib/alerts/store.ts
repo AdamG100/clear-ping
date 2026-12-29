@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { getDatabase } from '../db/database';
 import { describeCondition, parseNotifyUrls } from './delivery';
-import { actionsOf, legacyFieldsOf, parseActions, urlsForTransition, escalations, syncActions } from './actions';
+import { legacyFieldsOf, parseActions, urlsForTransition, escalations, syncActions } from './actions';
 import { parseQuietHours } from './quiet';
 import { alertNotification, probeAgentNotification } from './message';
 import { sendNotification, type DeliveryResult } from './apprise';

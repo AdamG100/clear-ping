@@ -11,7 +11,9 @@ import type { ProbeId, ProbeSummary } from '@/types/probe-agent'
 import { useMask } from '../privacy/use-privacy'
 import { ago } from '../settings/probe-agent-details'
 import { PROBE_AGENT_EXPOSURE, PROBE_AGENT_STATE } from '../settings/probe-agent-labels'
-import { COMPARE_PROBES } from './probe-switch'
+
+/** The value that stands for every probe at once, drawn against each other. */
+export const COMPARE_PROBES = 'compare'
 
 const OPEN_KEY = 'probePanelOpen'
 

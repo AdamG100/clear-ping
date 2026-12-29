@@ -39,13 +39,6 @@ export function jitterFromLatencies(latencies: number[]): number | null {
   return total / (latencies.length - 1);
 }
 
-/** Clamp a packet-loss value into the 0–100 range, mapping non-numbers to null. */
-export function normalizeLossPercent(value: unknown): number | null {
-  const n = Number(value);
-  if (!Number.isFinite(n)) return null;
-  return Math.min(100, Math.max(0, n));
-}
-
 /** Round to a fixed number of decimals without accumulating float noise. */
 export function round(value: number, decimals = 1): number {
   const factor = 10 ** decimals;
@@ -72,6 +65,3 @@ export function percentile(values: number[], p: number): number | null {
   if (low === high) return sorted[low];
   return sorted[low] + (sorted[high] - sorted[low]) * (rank - low);
 }
-
-/** The percentile pairs the smoke band is drawn from, widest first. */
-export const SMOKE_PERCENTILES = [10, 25, 75, 90] as const;

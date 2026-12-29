@@ -169,10 +169,10 @@ export function getPacketLossLabel(lossPercent: number | string): string {
 // trouble whether it is describing loss or round-trip time. It skips the
 // purple and magenta bands, which are reserved for loss.
 const LATENCY_PALETTE = {
-  excellent: { oklch: 'var(--signal-perfect)', hex: '#5dc879' }, // <=50ms
-  good: { oklch: 'var(--signal-perfect)', hex: '#5dc879' }, // 51-100ms
-  fair: { oklch: 'var(--signal-minor)', hex: '#e9c944' }, // 101-200ms
-  poor: { oklch: 'var(--signal-critical)', hex: '#f52f39' }, // >200ms
+  excellent: { oklch: 'var(--signal-perfect)' }, // <=50ms
+  good: { oklch: 'var(--signal-perfect)' }, // 51-100ms
+  fair: { oklch: 'var(--signal-minor)' }, // 101-200ms
+  poor: { oklch: 'var(--signal-critical)' }, // >200ms
 } as const
 
 /**
@@ -191,19 +191,9 @@ export function getPacketLossColorInfo(lossPercent: number | string): PacketLoss
   return scheme
 }
 
-/** Hex colour for a packet-loss percentage — reliable in SVG strokes and fills. */
-export function getPacketLossColor(lossPercent: number | string): string {
-  return getPacketLossColorInfo(lossPercent).hex
-}
-
 /** Theme-aware CSS variable for a packet-loss percentage. */
 export function getPacketLossVar(lossPercent: number | string): string {
   return getPacketLossColorInfo(lossPercent).cssVar
-}
-
-/** OKLCH colour for a packet-loss percentage, for CSS that supports it. */
-export function getPacketLossColorOKLCH(lossPercent: number | string): string {
-  return getPacketLossColorInfo(lossPercent).oklch
 }
 
 /**
@@ -216,12 +206,4 @@ export function getLatencyColor(latencyMs: number): string {
   if (value <= 100) return LATENCY_PALETTE.good.oklch
   if (value <= 200) return LATENCY_PALETTE.fair.oklch
   return LATENCY_PALETTE.poor.oklch
-}
-
-export function getLatencyColorHex(latencyMs: number): string {
-  const value = Number.isFinite(latencyMs) ? latencyMs : 0
-  if (value <= 50) return LATENCY_PALETTE.excellent.hex
-  if (value <= 100) return LATENCY_PALETTE.good.hex
-  if (value <= 200) return LATENCY_PALETTE.fair.hex
-  return LATENCY_PALETTE.poor.hex
 }

@@ -360,11 +360,8 @@ describe('taking readings through a probe agent', () => {
     expect(record).toEqual(['probe-agent.online', 'probe-agent.offline'])
   })
 
-  it('probes a target with no probe agent here, as before', async () => {
+  it('names no targets for a probe agent that does not exist', async () => {
     await expect(agents.targetsUsingProbeAgent('nobody')).resolves.toEqual([])
-    const choice = await agents.readProbeAgentChoice(null)
-    expect(choice).toEqual({ ok: true, probeAgentId: null })
-    expect(await agents.readProbeAgentChoice('no such agent')).toMatchObject({ ok: false })
   })
 })
 

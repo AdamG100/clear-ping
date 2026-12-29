@@ -68,10 +68,6 @@ export function ssoPlaceholderEmail(sub: string): string {
   return placeholderEmail(`sso-${createHash('sha256').update(sub).digest('hex').slice(0, 40)}`)
 }
 
-export function isPlaceholderEmail(email: string | null | undefined): boolean {
-  return !!email && email.toLowerCase().endsWith(`@${PLACEHOLDER_EMAIL_DOMAIN}`)
-}
-
 /** The three roles, in Better Auth's terms: an admin manages accounts; nobody else does. */
 const ac = createAccessControl(defaultStatements)
 const ROLES = {

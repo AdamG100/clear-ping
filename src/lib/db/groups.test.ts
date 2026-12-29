@@ -17,7 +17,7 @@ const {
   saveGroupOrders,
   updateTargetSortOrders,
   moveGroup,
-  setGroupProbeAgent,
+  setGroupProbes,
   getGroups,
   createGroup,
   deleteGroup,
@@ -227,7 +227,7 @@ describe('deleteEmptyGroups', () => {
   })
 })
 
-describe('setGroupProbeAgent', () => {
+describe('setGroupProbes', () => {
   it('points a group, and the groups inside it, at one probe agent', async () => {
     const { probeAgent } = await createProbeAgent({
       name: 'Frankfurt',
@@ -250,7 +250,7 @@ describe('setGroupProbeAgent', () => {
       )
     })
 
-    expect(await setGroupProbeAgent('Probe', probeAgent.id)).toBe(2)
+    expect(await setGroupProbes('Probe', [probeAgent.id])).toBe(2)
 
     const probes = Object.fromEntries((await getAllTargets()).map(target => [target.id, target.probeAgentId ?? null]))
     expect(probes['probe-a']).toBe(probeAgent.id)
@@ -268,15 +268,15 @@ describe('setGroupProbeAgent', () => {
     })
     expect(cleared.resolved_address).toBeNull()
 
-    expect(await setGroupProbeAgent('Probe', probeAgent.id)).toBe(0)
-    expect(await setGroupProbeAgent('Probe', null)).toBe(2)
+    expect(await setGroupProbes('Probe', [probeAgent.id])).toBe(0)
+    expect(await setGroupProbes('Probe', ['local'])).toBe(2)
     const back = Object.fromEntries((await getAllTargets()).map(target => [target.id, target.probeAgentId ?? null]))
     expect(back['probe-a']).toBeNull()
     expect(back['probe-b']).toBeNull()
     expect(back['probe-c']).toBe(probeAgent.id)
 
-    expect(await setGroupProbeAgent('', probeAgent.id)).toBe(0)
-    expect(await setGroupProbeAgent('Missing', null)).toBe(0)
+    expect(await setGroupProbes('', [probeAgent.id])).toBe(0)
+    expect(await setGroupProbes('Missing', ['local'])).toBe(0)
   })
 })
 

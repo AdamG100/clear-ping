@@ -178,22 +178,6 @@ export async function findProbeAgent(idOrName: string): Promise<ProbeAgentSummar
   return row ? summaryOf(row) : null;
 }
 
-/**
- * Where a target is to be probed from, as a request said it: null, empty or
- * "local" for this server, or a probe agent's id (or, from an assistant, its
- * name). Undefined when the request did not say.
- */
-export async function readProbeAgentChoice(
-  raw: unknown
-): Promise<{ ok: true; probeAgentId: string | null | undefined } | { ok: false; error: string }> {
-  if (raw === undefined) return { ok: true, probeAgentId: undefined };
-  if (raw === null || raw === '' || raw === 'local') return { ok: true, probeAgentId: null };
-  if (typeof raw !== 'string') return { ok: false, error: 'probeAgentId is a probe agent id, or null for this server' };
-  const agent = await findProbeAgent(raw);
-  if (!agent) return { ok: false, error: `No probe agent called ${raw}` };
-  return { ok: true, probeAgentId: agent.id };
-}
-
 export async function probeAgentNameTaken(name: string, exceptId?: string): Promise<boolean> {
   const rows = await all(
     await getDatabase(),

@@ -19,8 +19,6 @@ import { findHeartbeatByToken, HEARTBEAT_TOKEN_PREFIX, noteHeartbeat } from './s
 
 export type HeartbeatEvent = 'ping' | 'start' | 'fail';
 
-export const HEARTBEAT_EVENTS: readonly string[] = ['start', 'fail'];
-
 /** What a token looks like: the prefix and 43 characters. A shorter or longer string is no one's. */
 const TOKEN_SHAPE = /^hb_[A-Za-z0-9_-]{43}$/;
 

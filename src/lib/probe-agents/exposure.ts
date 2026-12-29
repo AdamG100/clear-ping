@@ -37,9 +37,3 @@ export function exposureOfAddress(address: string): ProbeAgentExposure {
   if (classifyHost(host) !== 'hostname') return isPrivateAddress(host) ? 'private' : 'public';
   return isLocalHost(host) ? 'private' : 'public';
 }
-
-export const EXPOSURE_LABEL: Record<ProbeAgentExposure, string> = {
-  tailnet: 'Tailnet',
-  private: 'Private network',
-  public: 'Internet',
-};
