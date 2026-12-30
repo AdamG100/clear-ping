@@ -175,7 +175,10 @@ This installs one program for x64 or ARM64 (Node.js is built in), at
 - the only privilege it gets is the one ping needs, `CAP_NET_RAW`;
 - its settings are kept in `/etc/clearping-probe-agent/env`, which only root
   can read;
-- its certificate is kept in `/var/lib/clearping-probe-agent`.
+- its certificate is kept in `/var/lib/clearping-probe-agent`;
+- it [updates itself](#updating-itself) when ClearPing is updated, with a timer
+  called `clearping-probe-agent-update`, which runs as root because the agent
+  itself may not replace its own program.
 
 It also installs whatever else it needs that the machine does not have,
 with the machine's package manager (apt, dnf, yum, zypper or pacman), and
@@ -207,6 +210,7 @@ Each probe agent's **Details** shows both commands.
 | `CLEARPING_PROBE_AGENT_TOKEN` | required | The token ClearPing gave when the agent was added. The agent will not start without one |
 | `CLEARPING_PROBE_AGENT_LISTEN` | `0.0.0.0:7380` | The address and port to listen on. Give a tailnet address to stay off every other interface. `[::]:7380` listens on IPv6 as well |
 | `CLEARPING_PROBE_AGENT_DATA` | `/data` in Docker, `/var/lib/clearping-probe-agent` from the installer | Where the certificate is kept |
+| `CLEARPING_PROBE_AGENT_AUTO_UPDATE` | `on` from the installer | `off` to only [update it by hand](#updating-it). Not for Docker |
 | `CLEARPING_LOG_READINGS` | unset | `1` logs every reading; otherwise only those that lost something are logged |
 
 `clearping-probe-agent --version` prints its version.
@@ -349,8 +353,39 @@ checks, an SSL certificate monitor) that it has to be updated.
 
 - Docker: `docker pull ghcr.io/adamg100/clear-ping-probe-agent:latest` and
   recreate the container (with Compose: `docker compose pull && docker compose up -d`).
-- Linux: run the install line again. You can leave out the token, because the
-  one already set up is kept.
+- Linux, without Docker: it updates itself. Once an hour it looks whether the
+  dashboard has been updated, and if so installs the same version.
+
+### Updating itself
+
+This is for a probe agent installed on Linux without Docker. It follows the
+dashboard: update ClearPing, and its probe agents are on the same version within
+about an hour. Readings from the agent stop for a few seconds while it restarts.
+
+- It only installs releases of ClearPing from GitHub, and never an older version
+  than it has.
+- If the new version does not start, the one before is put back and that
+  version is not tried again.
+- Its token, address, certificate and other settings are kept.
+
+A probe agent installed before version 2.1 does not have this yet. Run the install
+line once more on its machine, without a token, because the one already set up is
+kept:
+
+```bash
+curl -fsSL https://github.com/adamg100/clear-ping/releases/latest/download/install-probe-agent.sh | sudo sh
+```
+
+The same line updates one by hand at any time. To only ever update by hand, run it
+with `CLEARPING_PROBE_AGENT_AUTO_UPDATE=off` (and with `on` to go back):
+
+```bash
+curl -fsSL https://github.com/adamg100/clear-ping/releases/latest/download/install-probe-agent.sh \
+  | sudo CLEARPING_PROBE_AGENT_AUTO_UPDATE=off sh
+```
+
+What it did is in `journalctl -u clearping-probe-agent-update`. To have it look
+now, run `sudo systemctl start clearping-probe-agent-update`.
 
 ## Troubleshooting
 

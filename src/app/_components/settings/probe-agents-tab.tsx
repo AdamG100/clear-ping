@@ -367,8 +367,8 @@ export function ProbeAgentsTab({ onShowTargets, onProbesChanged }: { onShowTarge
               <div className="space-y-2 text-foreground">
                 <CodeBlock code={commands.linux} filename="On the probe agent's machine" language="bash" />
                 <p className={HINT}>
-                  Installs a single program for x64 or ARM64 and runs it as a service, under a user of its own. Run it
-                  again to update. It needs <span className="font-mono">ping</span> and{' '}
+                  Installs a single program for x64 or ARM64 and runs it as a service, under a user of its own. It
+                  updates itself when ClearPing is updated. It needs <span className="font-mono">ping</span> and{' '}
                   <span className="font-mono">traceroute</span> on the machine, and says if they are missing.
                 </p>
                 <p className={HINT}>To take it all off the machine again, the same script uninstalls it:</p>

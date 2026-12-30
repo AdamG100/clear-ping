@@ -5,6 +5,8 @@ import type { ProbeIpVersion, ProbeResult, Traceroute } from '@/types/probe';
 import { readingWorthLogging } from '@/lib/probes/log';
 import { executeProbes, type ProbeTarget } from '@/lib/probes/probe';
 import {
+  DASHBOARD_VERSION_HEADER,
+  isReleaseVersion,
   PROBE_AGENT_MAX_BODY_BYTES,
   PROBE_AGENT_PROTOCOL,
   readProbeRequest,
@@ -47,6 +49,8 @@ export interface ProbeAgentOptions {
   /** What actually runs. The real probes unless a test says otherwise. */
   work?: ProbeAgentWork;
   log?: (line: string) => void;
+  /** The dashboard, by its token, said which release it is: once for each it has been. */
+  onDashboardVersion?: (version: string) => void;
 }
 
 const REAL_WORK: ProbeAgentWork = {
@@ -109,6 +113,7 @@ export function createProbeAgentServer(options: ProbeAgentOptions): Server {
   const log = options.log ?? (() => {});
   const failures = new Map<string, { count: number; until: number }>();
   let inFlight = 0;
+  let dashboardVersion: string | undefined;
 
   const info = (): ProbeAgentInfo => ({
     version: options.version,
@@ -171,6 +176,12 @@ export function createProbeAgentServer(options: ProbeAgentOptions): Server {
       return;
     }
     failures.delete(address);
+
+    const said = request.headers[DASHBOARD_VERSION_HEADER];
+    if (isReleaseVersion(said) && said !== dashboardVersion) {
+      dashboardVersion = said;
+      options.onDashboardVersion?.(said);
+    }
 
     if (path === '/v1/info' && request.method === 'GET') {
       send(response, 200, info());

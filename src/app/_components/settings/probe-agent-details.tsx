@@ -353,8 +353,9 @@ export function ProbeAgentDetails({
               label="Version"
               below={outdated ? (
                 <p className={HINT}>
-                  This dashboard is on <span className="font-mono">{dashboardVersion}</span>. Update it with{' '}
-                  <span className="font-mono">docker compose pull</span>, or by running the install line again.
+                  This dashboard is on <span className="font-mono">{dashboardVersion}</span>. With Docker, update it
+                  with <span className="font-mono">docker compose pull</span>. On Linux without Docker it updates itself
+                  within about an hour; one installed before 2.1 needs its install line run once more first.
                 </p>
               ) : undefined}
             >

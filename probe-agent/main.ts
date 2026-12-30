@@ -1,4 +1,4 @@
-import { accessSync, constants } from 'node:fs';
+import { accessSync, constants, readFileSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { delimiter, join } from 'node:path';
 import {
@@ -20,6 +20,8 @@ import { createProbeAgentServer } from './server';
  *                                 tailnet address to stay off every other
  *                                 interface.
  *   CLEARPING_PROBE_AGENT_DATA    where the certificate is kept
+ *   CLEARPING_PROBE_AGENT_AUTO_UPDATE  on where the installer's updater is
+ *                                 there to follow the dashboard's version
  *   CLEARPING_LOG_READINGS        1 logs every reading, not only those that
  *                                 lost something
  */
@@ -53,6 +55,24 @@ function certificateIn(directory: string): ReturnType<typeof loadOrCreateCertifi
       (uid === undefined ? '' : ` It runs as uid ${uid}, so give that folder to it, for a Docker bind mount on the host:` +
         `\n\n  sudo chown -R ${uid}:${uid} ./data\n\nor use a named volume, as compose.probe-agent.example.yaml does.`)
     );
+  }
+}
+
+/**
+ * Leave the dashboard's version where the updater looks for it (install.sh).
+ * This program may not replace itself, so it only says what it was told.
+ */
+function noteDashboardVersion(directory: string, version: string): void {
+  const file = join(directory, 'dashboard-version');
+  try {
+    if (readFileSync(file, 'utf8').trim() === version) return;
+  } catch {
+    // Not said before.
+  }
+  try {
+    writeFileSync(file, `${version}\n`);
+  } catch (error) {
+    log(`Could not note the dashboard's version, so updates will not happen by themselves: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 
@@ -113,7 +133,10 @@ function main(): void {
   // Only ARP monitors need it, so its absence is said but is not a warning.
   if (!tools.arping) log('arping is not installed, so ARP monitors cannot be measured from here. Install iputils-arping to use them.');
 
-  const server = createProbeAgentServer({ token, key: certificate.key, cert: certificate.cert, version: VERSION, tools, log });
+  const server = createProbeAgentServer({
+    token, key: certificate.key, cert: certificate.cert, version: VERSION, tools, log,
+    onDashboardVersion: process.env.CLEARPING_PROBE_AGENT_AUTO_UPDATE === 'on' ? version => noteDashboardVersion(dataDirectory, version) : undefined,
+  });
 
   server.on('error', error => fail(`Could not listen on ${host}:${port}: ${error.message}`));
   server.listen(port, host, () => {
