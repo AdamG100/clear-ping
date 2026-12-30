@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { analyzeLoss, type Neighbour } from './loss'
+import { analyzeLoss as analyze, type LossReadings, type Neighbour } from './loss'
 import type { ProbeReading } from './outages'
 
 const MINUTE = 60_000
@@ -30,10 +30,25 @@ function neighbour(name: string, affectedMinutes: number[], local = false): Neig
     host: local ? '192.168.1.1' : '1.1.1.1',
     local,
     intervalMs: MINUTE,
-    probes: 1440,
+    measured: true,
     affected: affectedMinutes.map(minute => START + minute * MINUTE),
   }
 }
+
+/** Every reading of a period, as it is read when a lot of them lost something. */
+function every(readings: ProbeReading[]): LossReadings {
+  const hours = Map.groupBy(readings, reading => Math.floor(reading.timestamp / (60 * MINUTE)) * 60 * MINUTE)
+  return {
+    period: {
+      readings: readings.length,
+      first: readings.at(0)?.timestamp ?? null,
+      last: readings.at(-1)?.timestamp ?? null,
+      hours: [...hours].map(([at, inIt]) => ({ at, readings: inIt.length })),
+    },
+    told: readings,
+  }
+}
+const analyzeLoss = (readings: ProbeReading[], how: Parameters<typeof analyze>[1]) => analyze(every(readings), how)
 
 /** Minutes spread through the day, far enough apart never to make a spell. */
 const scattered = [30, 200, 410, 655, 900, 1100, 1300]
@@ -137,7 +152,7 @@ describe('analyzeLoss', () => {
     })
 
     it('leaves out a target that was not probed in the period', () => {
-      const idle = { ...neighbour('Paused', []), probes: 0 }
+      const idle = { ...neighbour('Paused', []), measured: false }
       expect(analyzeLoss(day(lossy), options([idle])).sameMoments).toEqual([])
     })
   })

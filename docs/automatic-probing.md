@@ -567,7 +567,7 @@ a newer version; see [Upgrading](./running.md#upgrading).
 The scheduler runs retention at startup and every six hours, keeping 90 days by
 default. Set `CLEARPING_RETENTION_DAYS` to change it, or `0` to keep everything
 ([How long readings are kept](database.md#how-long-readings-are-kept)). With
-`CLEARPING_SUMMARY_DAYS` it leaves a summary of each hour behind.
+`CLEARPING_SUMMARY_DAYS` it leaves a summary of each hour and day behind.
 
 This matters more than it sounds: six monitors on a five-minute interval produce
 roughly 630,000 rows a year.

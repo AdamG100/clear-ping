@@ -1,6 +1,6 @@
 import type { BucketedMeasurement, DnsResolver, DnsResolverReading, TargetStatistics } from '@/types/probe'
 import { resolverLabel, resolverOfReading } from '../probes/dns/resolvers'
-import { mean, median, percentile } from '../probes/metrics'
+import { highest, lowest, mean, median, percentile } from '../probes/metrics'
 import { lossBandIndex, PACKET_LOSS_BANDS } from './packet-loss-colors'
 
 /**
@@ -77,8 +77,8 @@ export function resolverSeries(
         timestamp: new Date(start + width / 2),
         sampleCount: readings.length,
         latency: mean(answered),
-        minLatency: answered.length > 0 ? Math.min(...answered) : null,
-        maxLatency: answered.length > 0 ? Math.max(...answered) : null,
+        minLatency: lowest(answered),
+        maxLatency: highest(answered),
         // Only each round's mean is kept for a resolver, so there is no
         // spread within a round to draw: the middle of the rounds is all
         // there is, and it is what a comparison chart draws.
@@ -88,7 +88,7 @@ export function resolverSeries(
         p75Latency: null,
         p90Latency: null,
         packetLoss: mean(losses) ?? 0,
-        maxPacketLoss: Math.max(...losses),
+        maxPacketLoss: highest(losses) ?? 0,
         jitter: null,
         isOnline: answered.length > 0,
       }
@@ -106,14 +106,14 @@ export function resolverSeries(
         targetId,
         sampleCount: seen.length,
         avgLatency: mean(latencies),
-        minLatency: latencies.length > 0 ? Math.min(...latencies) : null,
-        maxLatency: latencies.length > 0 ? Math.max(...latencies) : null,
+        minLatency: lowest(latencies),
+        maxLatency: highest(latencies),
         medianLatency: median(latencies),
         latencyP10: percentile(latencies, 10),
         latencyP90: percentile(latencies, 90),
         packetLoss: mean(losses) ?? 0,
-        minPacketLoss: Math.min(...losses),
-        maxPacketLoss: Math.max(...losses),
+        minPacketLoss: lowest(losses) ?? 0,
+        maxPacketLoss: highest(losses) ?? 0,
         uptime: (latencies.length / seen.length) * 100,
         lossyProbes: seen.filter(({ reading }) => reading.latency !== null && reading.loss > 0).length,
         failedProbes: seen.length - latencies.length,

@@ -127,35 +127,52 @@ one probe:
 
 A monitor measured every 5 minutes takes a fifth of that.
 
+### Why long periods are quick to open
+
+Ninety days of a monitor measured once a minute is 130,000 readings. So that a
+chart of them does not go through every one, ClearPing summarises each day once,
+shortly after it ends (midnight UTC): what every hour and the day as a whole
+came to. Charts and comparisons of more than a few days are drawn from those.
+
+Nothing you see is out of date for it. The day that is still going is always
+read from the readings themselves, and so is anything not summarised yet.
+
+The first start after updating to a version that does this summarises the
+history you already have, in the background. It takes a few minutes, longer on
+a Raspberry Pi, and ClearPing works as usual while it does; long periods get
+quicker as it goes. The summaries add about 4% to the space the readings take.
+
+Over more than two weeks, the median and where most readings are come from the
+summaries too, and are within about 1% of the exact figure. Averages, the
+lowest and highest, loss and uptime are always exact.
+
 ### Keeping years of history in little space
 
-Set `CLEARPING_SUMMARY_DAYS` to keep a summary of every hour after the readings
-themselves are gone. It is off unless you set it.
+The summaries are deleted with their readings unless you set
+`CLEARPING_SUMMARY_DAYS`, which keeps them after the readings are gone.
 
 ```yaml
 environment:
   CLEARPING_RETENTION_DAYS: 90     # every reading, for 90 days
-  CLEARPING_SUMMARY_DAYS: 1825     # then one summary an hour, up to 5 years back
+  CLEARPING_SUMMARY_DAYS: 1825     # then the summaries, up to 5 years back
 ```
 
 `0` keeps the summaries for good. One monitor's take about 2.5 MB a year, a
 hundredth of what its readings would, and each is written once.
 
-| | Every reading | Hourly summaries |
+| | Every reading | Summaries |
 |---|---|---|
 | Charts and comparisons | yes | yes, with a point an hour at most |
 | Average, lowest and highest, loss, uptime | exact | exact |
-| Median, and where most readings are | exact | close |
+| Median, and where most readings are | exact up to two weeks, then within about 1% | within about 1% |
 | Outages, the loss analysis, reports and what an assistant reads | yes | no |
 
 Where more than 90 days are kept, either way, the charts offer 180 days, 1, 2
 and 5 years as well, as far as there is history to show.
-Summaries also keep those quick: years of every reading, for many monitors on one
-chart, take the server a while to go through.
 
-Summaries are made as readings reach their age, so they start from the readings
-you have when you turn this on. Turning it off keeps those already made. To
-delete some, set a smaller number.
+They start from the readings you have when you turn this on. Turning it off
+keeps those whose readings are already gone. To delete some, set a smaller
+number.
 
 ## Wear on the disk
 
