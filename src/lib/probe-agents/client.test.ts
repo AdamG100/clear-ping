@@ -32,10 +32,11 @@ const work: ProbeAgentWork = {
 }
 
 const servers: Server[] = []
+const told: string[] = []
 
 /** A probe agent on a free port, or on `port`, with a certificate of its own unless given one. */
 async function startAgent(token: string, port = 0, certificate = createCertificate('test agent')): Promise<{ port: number; certificate: typeof certificate }> {
-  const server = createProbeAgentServer({ token, ...certificate, version: '1.0.0', tools: { ping: true, traceroute: true }, work })
+  const server = createProbeAgentServer({ token, ...certificate, version: '1.0.0', tools: { ping: true, traceroute: true }, work, onDashboardVersion: said => told.push(said) })
   servers.push(server)
   await new Promise<void>(resolve => server.listen(port, '127.0.0.1', resolve))
   return { port: (server.address() as AddressInfo).port, certificate }
@@ -83,6 +84,23 @@ describe('pairing with a probe agent', () => {
 
     // Connecting again is a test, and pins nothing new.
     expect(await connectProbeAgent(probeAgent.id)).toMatchObject({ ok: true, pinned: false })
+  })
+
+  it('says which release the dashboard is, and nothing when it is none', async () => {
+    const { probeAgent, token } = await newAgent('Told', 1)
+    const running = await startAgent(token)
+    await agents.updateProbeAgent(probeAgent.id, { port: running.port })
+
+    told.length = 0
+    await connectProbeAgent(probeAgent.id)
+    expect(told).toEqual([])
+    vi.stubEnv('CLEARPING_VERSION', '2.1.0')
+    try {
+      await connectProbeAgent(probeAgent.id)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+    expect(told).toEqual(['2.1.0'])
   })
 
   it('forgets a certificate it pinned when that agent refuses the token', async () => {

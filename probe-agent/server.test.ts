@@ -24,7 +24,8 @@ const work: ProbeAgentWork = {
 }
 
 const logged: string[] = []
-const server = createProbeAgentServer({ token: TOKEN, key, cert, version: '9.9.9', tools: { ping: true, traceroute: true }, work, log: line => logged.push(line) })
+const told: string[] = []
+const server = createProbeAgentServer({ token: TOKEN, key, cert, version: '9.9.9', tools: { ping: true, traceroute: true }, work, log: line => logged.push(line), onDashboardVersion: version => told.push(version) })
 let port = 0
 
 beforeAll(async () => {
@@ -39,7 +40,7 @@ afterAll(async () => {
 function ask(
   method: string,
   path: string,
-  options: { token?: string | null; body?: string } = {}
+  options: { token?: string | null; body?: string; version?: string } = {}
 ): Promise<{ status: number; body: unknown }> {
   const token = options.token === undefined ? TOKEN : options.token
   return new Promise((resolve, reject) => {
@@ -54,6 +55,7 @@ function ask(
         agent: false,
         headers: {
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(options.version ? { 'X-ClearPing-Version': options.version } : {}),
           ...(options.body ? { 'Content-Type': 'application/json' } : {}),
         },
       },
@@ -76,6 +78,26 @@ function ask(
     request.end(options.body)
   })
 }
+
+describe('the version the dashboard says it is', () => {
+  it('is taken once for each release, and only from who has the token', async () => {
+    told.length = 0
+    await ask('GET', '/v1/info', { version: '9.0.0', token: 'cpa_' + 'b'.repeat(43) })
+    expect(told).toEqual([])
+
+    for (const version of ['2.1.0', '2.1.0', '2.2.0']) expect((await ask('GET', '/v1/info', { version })).status).toBe(200)
+    expect(told).toEqual(['2.1.0', '2.2.0'])
+  })
+
+  it('is not taken when it is no numbered release', async () => {
+    told.length = 0
+    for (const version of ['2.1.0-dev', 'v2.1.0', '../../x', '1.2.3; reboot', '1.2', '999999.0.0']) {
+      expect((await ask('GET', '/v1/info', { version })).status).toBe(200)
+    }
+    expect((await ask('GET', '/v1/info')).status).toBe(200)
+    expect(told).toEqual([])
+  })
+})
 
 describe('the probe agent’s server', () => {
   it('can be reached over TLS with its own certificate pinned', async () => {

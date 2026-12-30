@@ -46,6 +46,18 @@ export function protocolNeededBy(target: Pick<ProbeTarget, 'probeType' | 'probeC
 
 export const PROBE_AGENT_DEFAULT_PORT = 7380;
 
+/**
+ * The header the dashboard says its version in, which a probe agent installed
+ * without Docker updates itself to (probe-agent/install.sh). An agent from
+ * before it takes no notice, so it is no new protocol.
+ */
+export const DASHBOARD_VERSION_HEADER = 'x-clearping-version';
+
+/** A numbered release, and nothing else: what the header may say, and what an agent takes from it. */
+export function isReleaseVersion(value: unknown): value is string {
+  return typeof value === 'string' && /^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(value);
+}
+
 /** Tokens look like `cpa_` and 43 characters, so one can be recognised wherever it ends up. */
 export const PROBE_AGENT_TOKEN_PREFIX = 'cpa_';
 

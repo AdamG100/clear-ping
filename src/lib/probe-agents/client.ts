@@ -13,9 +13,11 @@ import { configForProbe } from '../targets/resolver-probes';
 import { primaryProbeOf } from '../targets/probes';
 import { exposureOfAddress, isTailnetAddress } from './exposure';
 import {
+  DASHBOARD_VERSION_HEADER,
   MIN_PROBE_AGENT_PROTOCOL,
   PROBE_AGENT_PROTOCOL,
   isProbeAgentInfo,
+  isReleaseVersion,
   protocolNeededBy,
   reviveResults,
   reviveTrace,
@@ -30,6 +32,7 @@ import {
 } from './store';
 import { isPrivateAddress } from '../probes/host';
 import { runTraceroute } from '../traceroute/run';
+import { currentBuild } from '../version';
 
 /**
  * Talking to probe agents.
@@ -181,6 +184,8 @@ function callProbeAgent(
     return Promise.reject(new ProbeAgentUnavailableError(agent.name, 'Not connected yet', 'unpaired'));
   }
   const payload = body === undefined ? undefined : JSON.stringify(body);
+  // Not said by a build that is no release: there is nothing to update to.
+  const { version } = currentBuild();
 
   const attempt = (): Promise<AgentReply> => new Promise((resolve, reject) => {
     const request = https.request({
@@ -192,6 +197,7 @@ function callProbeAgent(
       headers: {
         Authorization: `Bearer ${agent.token}`,
         Accept: 'application/json',
+        ...(isReleaseVersion(version) ? { [DASHBOARD_VERSION_HEADER]: version } : {}),
         ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } : {}),
       },
     });
