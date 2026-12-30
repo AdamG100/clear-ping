@@ -11,6 +11,8 @@ import { rangesFor, shownHistoryDays } from '@/lib/charts/history'
 interface TimeRangeSelectorProps {
   value: TimeRange
   onChange: (value: TimeRange) => void
+  /** A range is pointed at, or reached with the keyboard: it may be chosen next. */
+  onConsider?: (value: TimeRange) => void
   /** A range change is still loading; shown on the control that triggered it. */
   busy?: boolean
   /** The shortest range offered: a monitor with a reading a day has nothing in the last hour. */
@@ -31,7 +33,7 @@ const USUAL_DAYS = 90
  * sideways and keeps the chosen one in view. Those past 90 days are there only
  * where history is kept for that long.
  */
-export function TimeRangeSelector({ value, onChange, busy = false, shortest }: TimeRangeSelectorProps) {
+export function TimeRangeSelector({ value, onChange, onConsider, busy = false, shortest }: TimeRangeSelectorProps) {
   const days = useSyncExternalStore(subscribe, shownHistoryDays, () => USUAL_DAYS)
   const ranges = useMemo(() => {
     const offered = rangesFor(days)
@@ -53,6 +55,7 @@ export function TimeRangeSelector({ value, onChange, busy = false, shortest }: T
           label="Time range"
           value={value}
           onValueChange={range => onChange(range as TimeRange)}
+          onOptionIntent={onConsider && (range => onConsider(range as TimeRange))}
           options={ranges.map(range => ({ value: range, label: range }))}
         />
       </div>

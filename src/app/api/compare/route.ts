@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { finestBucket, getAllTargets, getBucketedMeasurements, getResolverRounds, getTargetStatistics } from '@/lib/db/database';
-import { resolverSeries } from '@/lib/charts/dns-resolver-series';
+import { finestBucket, getAllTargets, getLineBuckets, getLineStatistics, getResolverSeries } from '@/lib/db/database';
 import { isDualStack } from '@/lib/probes/host';
 import { initializeServer } from '@/lib/init';
 import { MAX_COMPARED_TARGETS, windowFromQuery } from '@/lib/charts/series';
@@ -90,8 +89,8 @@ async function handleGET(request: NextRequest) {
       const resolvers = target.probeType === 'dns' ? target.probeConfig?.resolvers ?? [] : [];
       if (byResolver && resolvers.length > 0) {
         resolverLines.push(
-          getResolverRounds(targetId, startTime, endTime, { family: ofFamily ?? undefined, probe }).then(rounds =>
-            resolverSeries(targetId, rounds, bucketMs, resolvers).map(line => ({
+          getResolverSeries(target, startTime, endTime, bucketMs, { family: ofFamily ?? undefined, probe }).then(series =>
+            series.map(line => ({
               targetId,
               probe,
               family: ofFamily,
@@ -108,18 +107,15 @@ async function handleGET(request: NextRequest) {
       }
     }
 
+    const read = wanted.map(({ targetId, probe, family }) => ({ targetId, probe, family: family ?? undefined }));
+    const [buckets, statistics, resolved] = await Promise.all([
+      getLineBuckets(read, startTime, endTime, bucketMs),
+      getLineStatistics(read, startTime, endTime),
+      Promise.all(resolverLines),
+    ]);
     const series: ComparisonSeries[] = [
-      ...(await Promise.all(
-        wanted.map(async ({ targetId, probe, family }) => {
-          const scope = { probe, family: family ?? undefined };
-          const [buckets, statistics] = await Promise.all([
-            getBucketedMeasurements(targetId, startTime, endTime, bucketMs, scope),
-            getTargetStatistics(targetId, startTime, endTime, scope),
-          ]);
-          return { targetId, probe, family, buckets, statistics };
-        })
-      )),
-      ...(await Promise.all(resolverLines)).flat(),
+      ...wanted.map((line, at) => ({ ...line, buckets: buckets[at], statistics: statistics[at] })),
+      ...resolved.flat(),
     ];
 
     return NextResponse.json({

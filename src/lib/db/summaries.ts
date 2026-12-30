@@ -1,262 +1,341 @@
 import { PACKET_LOSS_BANDS } from '../charts/packet-loss-colors';
 import type { Database } from './connection';
-import type { ReadingScope } from './database';
 
 /**
- * Hourly summaries: what is kept of readings too old to be kept in full, when
- * CLEARPING_SUMMARY_DAYS asks for it (retention.ts).
+ * Summaries: an hour, and a day, of readings from one probe as one row each.
  *
- * An hour of readings from one probe becomes one row of `hourly_readings` in
- * the same step that deletes them, so it is written once, when it is needed,
- * and an hour is always in one table or the other. There can be more than one
- * row for an hour (two monitors merged into one), so what reads them adds up
+ * Ninety days of a monitor measured every minute is 130,000 readings, and a
+ * chart of them has 400 points. So every day that is over is summarised once,
+ * in `hourly_readings` and `daily_readings`, and a long period is read from
+ * those (history.ts). The day that is still going is always read as it is, so
+ * nothing shown is ever behind. They are also what is left of readings too old
+ * to be kept in full, where CLEARPING_SUMMARY_DAYS asks for that (retention.ts).
+ *
+ * All of a day is written at once, a probe's hours beside each other: a few
+ * pages once a day, for a disk that wears, and few of them to read back.
+ * `summary_state` says how far it has got. There can be more than one row for
+ * an hour or a day (two monitors merged into one), so what reads them adds up
  * and weighs by how many readings each one stands for.
+ *
+ * `resolver` is empty for a monitor's own readings. A DNS monitor's resolvers
+ * have rows of their own, under what says which resolver it was (as JSON).
  */
 
-export const SUMMARY_MS = 60 * 60 * 1000;
-const DAY_MS = 24 * SUMMARY_MS;
+export const HOUR_MS = 60 * 60 * 1000;
+export const DAY_MS = 24 * HOUR_MS;
 
-/** How much is summarised at a time: little enough to be worked out in memory. */
-const STRETCH_MS = 6 * SUMMARY_MS;
+/**
+ * How long after a day is over it is summarised. A reading is stamped when it
+ * starts and stored when it ends, a couple of minutes later through a probe agent.
+ */
+const SETTLE_MS = 10 * 60 * 1000;
 
 /** What a reading lost: one that got nothing back lost everything it sent. */
 const LOST = 'CASE WHEN success = 1 THEN COALESCE(packet_loss, 0) ELSE 100 END';
 /** How many readings had at most as much loss as each of PACKET_LOSS_BANDS but the last. */
 export const WITHIN_BANDS = PACKET_LOSS_BANDS.slice(0, -1).map(band => `COUNT(*) FILTER (WHERE ${LOST} <= ${band.maxLoss})::int`).join(', ');
 
-const PERCENTILES = ['p10', 'p25', 'p50', 'p75', 'p90'] as const;
+export const PERCENTILES = ['p10', 'p25', 'p50', 'p75', 'p90'] as const;
+const MIDDLES = PERCENTILES.map(p => `latency_${p}`);
 
-/** Turn every reading from before `cutoff` into hourly summaries. Returns how many readings that was. */
-export async function summariseBefore(database: Database, cutoff: number): Promise<number> {
-  const end = Math.floor(cutoff / SUMMARY_MS) * SUMMARY_MS;
-  let summarised = 0;
-  for (;;) {
-    const oldest = await database.get<{ at: number | null }>('SELECT MIN(timestamp) AS at FROM measurements WHERE timestamp < ?', [end]);
-    if (oldest?.at === null || oldest?.at === undefined) return summarised;
+// ─── How often each value came up ───────────────────────────────────────────
 
-    const until = Math.min(end, Math.floor(oldest.at / SUMMARY_MS) * SUMMARY_MS + STRETCH_MS);
-    // One statement, so it all happens or none does, and a reading deleted by
-    // two of these at once is only summarised by the one that deleted it.
-    const done = await database.get<{ readings: number }>(
-      `WITH gone AS (
-         DELETE FROM measurements WHERE timestamp < ?
-         RETURNING target_id, timestamp, probe, family, success, packet_loss, latency, latency_min, latency_max,
-           ${PERCENTILES.map(p => `latency_${p}`).join(', ')}, jitter
-       ), kept AS (
-         INSERT INTO hourly_readings (target_id, hour, probe, family, readings, answered, failures, lossy, within,
-           latency, latency_min, latency_max, ${PERCENTILES.map(p => `latency_${p}`).join(', ')}, latency_spread,
-           packet_loss, packet_loss_min, packet_loss_max, jitter, jitter_min, jitter_max, jitter_spread)
-         SELECT target_id, timestamp / ${SUMMARY_MS} * ${SUMMARY_MS}, probe, family, COUNT(*), COUNT(latency),
-           COUNT(*) FILTER (WHERE success = 0), COUNT(*) FILTER (WHERE success = 1 AND packet_loss > 0), ARRAY[${WITHIN_BANDS}],
-           AVG(latency), MIN(COALESCE(latency_min, latency)), MAX(COALESCE(latency_max, latency)),
-           ${PERCENTILES.map(p => `AVG(latency_${p})`).join(', ')},
-           percentile_cont(ARRAY[0.1, 0.5, 0.9]) WITHIN GROUP (ORDER BY latency),
-           AVG(COALESCE(packet_loss, 0)), MIN(COALESCE(packet_loss, 0)), MAX(COALESCE(packet_loss, 0)),
-           AVG(jitter), MIN(jitter), MAX(jitter),
-           percentile_cont(ARRAY[0.1, 0.5, 0.9]) WITHIN GROUP (ORDER BY jitter)
-         FROM gone GROUP BY 1, 2, 3, 4
-       )
-       SELECT COUNT(*) AS readings FROM gone`,
-      [until]
+/**
+ * A median cannot be had from other medians, so a day also keeps how many of
+ * its readings fell in each step of a scale, where every step is a little
+ * wider than the one before. Those add up over any number of days, and give
+ * the median of them to within half a step: half a percent of a latency.
+ * Jitter is spread much wider, and its steps are too, or it would be most of
+ * what there is to read.
+ */
+const LOWEST = 0.01;
+const WIDER = { latency: Math.log(1.01), jitter: Math.log(1.03) };
+export type Stepped = keyof typeof WIDER;
+
+/** The step a time in milliseconds is in. */
+export const stepOf = (of: Stepped, value: string = of) => `(CASE WHEN ${value} > ${LOWEST} THEN ceil(ln(${value} / ${LOWEST}) / ${WIDER[of]}) ELSE 0 END)::int`;
+
+/** The same, for one that is not in the database. */
+export const stepFor = (of: Stepped, value: number) => (value > LOWEST ? Math.ceil(Math.log(value / LOWEST) / WIDER[of]) : 0);
+
+/** Where a step ends, in milliseconds. It begins where the one before it does. */
+const endOf = (of: Stepped, step: number) => (step < 0 ? 0 : LOWEST * Math.exp(step * WIDER[of]));
+
+/** How many values there were in each step. */
+export type Steps = Map<number, number>;
+
+/** The values that so many of a hundred are at or below, as percentile_cont gives them; null with nothing to take them from. */
+export function percentilesOf(of: Stepped, steps: Steps, wanted: readonly number[]): Array<number | null> {
+  const sorted = [...steps].sort((a, b) => a[0] - b[0]);
+  const total = sorted.reduce((sum, [, count]) => sum + count, 0);
+  if (total === 0) return wanted.map(() => null);
+  return wanted.map(share => {
+    const place = share * (total - 1);
+    let before = 0;
+    for (const [step, count] of sorted) {
+      // Taken to be spread evenly over the step it is in.
+      if (place < before + count) return endOf(of, step - 1) + (endOf(of, step) - endOf(of, step - 1)) * ((place - before + 0.5) / count);
+      before += count;
+    }
+    return endOf(of, sorted[sorted.length - 1][0]);
+  });
+}
+
+// ─── Making them ────────────────────────────────────────────────────────────
+
+/** What a row of either table says, apart from what it is of. The columns a chart is drawn from come first. */
+const FIGURES = [
+  'readings', 'answered', 'failures', 'latency', 'latency_min', 'latency_max', ...MIDDLES, 'packet_loss', 'packet_loss_max', 'jitter',
+  'lossy', 'within', 'latency_spread', 'packet_loss_min', 'jitter_min', 'jitter_max', 'jitter_spread',
+];
+
+const SPREAD = 'percentile_cont(ARRAY[0.1, 0.5, 0.9]) WITHIN GROUP';
+
+/** FIGURES, worked out from readings. `middles` is for readings that have no percentiles of their own. */
+const figuresOf = (middles = MIDDLES.map(column => `AVG(${column})`)) => `
+  COUNT(*), COUNT(latency), COUNT(*) FILTER (WHERE success = 0),
+  AVG(latency), MIN(COALESCE(latency_min, latency)), MAX(COALESCE(latency_max, latency)), ${middles.join(', ')},
+  AVG(COALESCE(packet_loss, 0)), MAX(COALESCE(packet_loss, 0)), AVG(jitter),
+  COUNT(*) FILTER (WHERE success = 1 AND packet_loss > 0), ARRAY[${WITHIN_BANDS}], ${SPREAD} (ORDER BY latency),
+  MIN(COALESCE(packet_loss, 0)), MIN(jitter), MAX(jitter), ${SPREAD} (ORDER BY jitter)`;
+
+/** Each reading of a stretch of time, given as two values. */
+const READINGS = `
+  SELECT target_id, probe, family, ''::text AS resolver, timestamp, success, packet_loss, latency, latency_min, latency_max, ${MIDDLES.join(', ')}, jitter
+  FROM measurements WHERE timestamp >= ? AND timestamp < ?`;
+
+/**
+ * What each resolver of a DNS monitor did in each of its readings, in the same
+ * shape. `clearping_json` gives nothing for text that is not JSON, so that one
+ * damaged reading does not stop a day from being summarised.
+ */
+const number = (field: string) => `CASE WHEN jsonb_typeof(r -> '${field}') = 'number' THEN (r ->> '${field}')::float8 END`;
+const RESOLVERS = `
+  SELECT target_id, probe, family, resolver, timestamp, (latency IS NOT NULL)::int AS success, COALESCE(loss, 0) AS packet_loss, latency,
+    NULL::float8 AS latency_min, NULL::float8 AS latency_max, NULL::float8 AS jitter
+  FROM (
+    SELECT target_id, probe, family, timestamp, ${number('latency')} AS latency, ${number('loss')} AS loss,
+      jsonb_strip_nulls(jsonb_build_object('label', r -> 'label', 'protocol', r -> 'protocol', 'server', r -> 'server'))::text AS resolver
+    FROM (
+      SELECT target_id, probe, family, timestamp, clearping_json(details) -> 'resolvers' AS resolvers
+      FROM measurements WHERE timestamp >= ? AND timestamp < ? AND details LIKE '%"resolvers"%'
+      OFFSET 0 -- So that the text is read once, and not each time it is named above.
+    ) told CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(resolvers) = 'array' THEN resolvers END) r
+  ) each`;
+/** A resolver keeps one time a reading, so the middle of them is all there is to draw. */
+const ONLY_THE_MIDDLE = PERCENTILES.map(p => (p === 'p50' ? 'percentile_cont(0.5) WITHIN GROUP (ORDER BY latency)' : 'NULL::float8'));
+
+const OF = ['target_id', 'probe', 'resolver', 'family'];
+const same = (a: string, b: string) => OF.map(column => (column === 'family' ? `COALESCE(${a}.family, 0) = COALESCE(${b}.family, 0)` : `${a}.${column} = ${b}.${column}`)).join(' AND ');
+
+/** How many of `source` fell in each step, as two arrays for each thing they are of. */
+const stepsOf = (column: Stepped) => `
+  SELECT ${OF.join(', ')}, array_agg(step ORDER BY step)::smallint[] AS steps, array_agg(count ORDER BY step)::int[] AS counts
+  FROM (SELECT ${OF.join(', ')}, ${stepOf(column)} AS step, COUNT(*) AS count FROM source WHERE ${column} IS NOT NULL GROUP BY ${OF.join(', ')}, step) counted
+  GROUP BY ${OF.join(', ')}`;
+
+const STEPS = 'latency_steps, latency_counts, jitter_steps, jitter_counts';
+
+/**
+ * The day of the hours whose readings are gone, which there are from before
+ * days were kept: made from the hours, so its median is close and no more.
+ */
+function summariseHours(tx: Database, day: number): Promise<number> {
+  const columns = FIGURES.filter(column => !column.endsWith('_spread'));
+  const steps = (column: Stepped) => `
+    SELECT ${OF.join(', ')}, array_agg(step ORDER BY step)::smallint[] AS steps, array_agg(count ORDER BY step)::int[] AS counts
+    FROM (
+      SELECT ${OF.join(', ')}, ${stepOf(column, 'value::float8')} AS step, SUM(${pointWeight})::int AS count
+      FROM hours CROSS JOIN LATERAL unnest(${column}_spread) WITH ORDINALITY AS point(value, place)
+      WHERE value IS NOT NULL GROUP BY ${OF.join(', ')}, step
+    ) counted GROUP BY ${OF.join(', ')}`;
+  return tx.run(
+    `WITH hours AS MATERIALIZED (SELECT * FROM hourly_readings WHERE hour >= ? AND hour < ?),
+       figures AS (SELECT ${OF.join(', ')}, MAX(hour), ${columns.map(summed).join(', ')} FROM hours GROUP BY ${OF.join(', ')}),
+       latencies AS (${steps('latency')}), jitters AS (${steps('jitter')})
+     INSERT INTO daily_readings (${OF.join(', ')}, last_at, ${columns.join(', ')}, day, ${STEPS})
+     SELECT f.*, ?::bigint, l.steps, l.counts, j.steps, j.counts
+     FROM figures f LEFT JOIN latencies l ON ${same('l', 'f')} LEFT JOIN jitters j ON ${same('j', 'f')}`,
+    [day, day + DAY_MS, day]
+  );
+}
+
+/** Returns whether there was anything in it. */
+async function summariseDay(tx: Database, day: number): Promise<boolean> {
+  let made = await summariseHours(tx, day);
+  for (const [source, figures] of [[READINGS, figuresOf()], [RESOLVERS, figuresOf(ONLY_THE_MIDDLE)]]) {
+    // The readings are gone through once, for the hours and the day both.
+    made += await tx.run(
+      `WITH source AS MATERIALIZED (${source}),
+         hours AS (
+           INSERT INTO hourly_readings (${OF.join(', ')}, hour, ${FIGURES.join(', ')})
+           SELECT ${OF.join(', ')}, timestamp / ${HOUR_MS} * ${HOUR_MS} AS hour, ${figures} FROM source
+           GROUP BY ${OF.join(', ')}, hour ORDER BY ${OF.join(', ')}, hour
+         ),
+         figures AS (SELECT ${OF.join(', ')}, MAX(timestamp), ${figures} FROM source GROUP BY ${OF.join(', ')}),
+         latencies AS (${stepsOf('latency')}), jitters AS (${stepsOf('jitter')})
+       INSERT INTO daily_readings (${OF.join(', ')}, last_at, ${FIGURES.join(', ')}, day, ${STEPS})
+       SELECT f.*, ?::bigint, l.steps, l.counts, j.steps, j.counts
+       FROM figures f LEFT JOIN latencies l ON ${same('l', 'f')} LEFT JOIN jitters j ON ${same('j', 'f')}`,
+      [day, day + DAY_MS, day]
     );
-    summarised += done?.readings ?? 0;
+    // With no reading at all there is none of a resolver either.
+    if (made === 0) return false;
   }
+  return true;
 }
 
 /**
- * Whether a period reaches into what is only kept by the hour, for any of
- * these monitors. Then a chart of it is drawn no finer than that.
+ * How far the summaries have got: every day before `until` has them. Readings
+ * from before `readingsFrom` may have been deleted. Both are 0 to begin with.
  */
-export async function reachesSummaries(database: Database, targetIds: readonly string[], start: number, end: number): Promise<boolean> {
-  // Nothing from the last day has been summarised, and that is what is asked for most.
-  if (targetIds.length === 0 || start > Date.now() - DAY_MS) return false;
-  const found = await database.get(
-    'SELECT 1 FROM hourly_readings WHERE target_id = ANY(?::text[]) AND hour >= ? AND hour <= ? LIMIT 1',
-    [targetIds, start, end]
+export interface SummaryState {
+  until: number;
+  readingsFrom: number;
+}
+
+async function savedState(database: Database, lock = false): Promise<SummaryState> {
+  const row = await database.get<SummaryState>(`SELECT until, readings_from AS "readingsFrom" FROM summary_state${lock ? ' FOR UPDATE' : ''}`);
+  return row ?? { until: 0, readingsFrom: 0 };
+}
+
+/** What to read by. Never past today, whatever a clock that was wrong left there: today is read as it is. */
+export async function summaryState(database: Database): Promise<SummaryState> {
+  const { until, readingsFrom } = await savedState(database);
+  return { until: Math.min(until, startOf(Date.now(), DAY_MS)), readingsFrom };
+}
+
+const startOf = (at: number, width: number) => Math.floor(at / width) * width;
+
+/**
+ * Summarise the next day that is over and has none, if there is one. Returns
+ * whether there was. Two processes can ask at once: the second waits for the
+ * first, and goes on from where it got to.
+ */
+export async function summariseNextDay(database: Database, now = Date.now()): Promise<boolean> {
+  const today = startOf(now - SETTLE_MS, DAY_MS);
+  const isUpToDate = (until: number) => until === today || until === today + DAY_MS;
+  if (isUpToDate((await savedState(database)).until)) return false;
+  return database.transaction(async tx => {
+    await tx.run('INSERT INTO summary_state (only_row) VALUES (1) ON CONFLICT DO NOTHING');
+    let { until } = await savedState(tx, true);
+    if (isUpToDate(until)) return false;
+    if (until > today) until = await backTo(tx, today);
+    if (until > 0 && (await summariseDay(tx, until))) {
+      await tx.run('UPDATE summary_state SET until = ?', [until + DAY_MS]);
+      return true;
+    }
+    // Over any stretch there is nothing from, such as all the time before the first reading.
+    const next = await tx.get<{ at: number | null }>(
+      `SELECT LEAST((SELECT MIN(timestamp) FROM measurements WHERE timestamp >= ? AND timestamp < ?),
+                    (SELECT MIN(hour) FROM hourly_readings WHERE hour >= ? AND hour < ?)) AS at`,
+      [until, today, until, today]
+    );
+    const day = next?.at === null || next?.at === undefined ? null : startOf(next.at, DAY_MS);
+    if (day !== null) await summariseDay(tx, day);
+    await tx.run('UPDATE summary_state SET until = ?', [day === null ? today : day + DAY_MS]);
+    return day !== null;
+  });
+}
+
+/**
+ * The clock was ahead when days were last summarised, as a machine that keeps
+ * no time while it is off can start: days still to come were taken to be over.
+ * Goes back to the last one that was, and forgets what was made after it.
+ */
+async function backTo(tx: Database, today: number): Promise<number> {
+  const last = await tx.get<{ day: number | null }>('SELECT MAX(day) AS day FROM daily_readings WHERE day <= ?', [today]);
+  const until = last?.day === null || last?.day === undefined ? 0 : last.day + DAY_MS;
+  await tx.run('DELETE FROM hourly_readings WHERE hour >= ?', [until]);
+  await tx.run('DELETE FROM daily_readings WHERE day >= ?', [until]);
+  await tx.run('UPDATE summary_state SET readings_from = LEAST(readings_from, COALESCE((SELECT MIN(timestamp) FROM measurements), 0))');
+  return until;
+}
+
+/** Summarise every day that is over. `pause` is between one and the next, where nobody waits for it and others want the disk. */
+export async function summariseDays(database: Database, pause = 0): Promise<number> {
+  let days = 0;
+  while (await summariseNextDay(database)) {
+    days++;
+    if (pause > 0) await new Promise(resolve => setTimeout(resolve, pause));
+  }
+  return days;
+}
+
+/** Make a note that readings from before a time are gone. */
+export async function readingsGoneBefore(database: Database, at: number): Promise<void> {
+  await database.run(
+    `INSERT INTO summary_state (readings_from) VALUES (?)
+     ON CONFLICT (only_row) DO UPDATE SET readings_from = GREATEST(summary_state.readings_from, excluded.readings_from)`,
+    [at]
   );
-  return found !== undefined;
 }
 
-function scoped(scope: ReadingScope): { clause: string; params: unknown[] } {
-  return {
-    clause: `${scope.probe ? 'AND probe = ?' : ''} ${scope.family ? 'AND family = ?' : ''}`,
-    params: [...(scope.probe ? [scope.probe] : []), ...(scope.family ? [scope.family] : [])],
-  };
+// ─── The tables ─────────────────────────────────────────────────────────────
+
+/** The change that brought the days, to a database that had hours only of what was too old to keep (schema.ts). */
+export async function addDailySummaries(tx: Database): Promise<void> {
+  await tx.run(`
+    CREATE FUNCTION clearping_json(given TEXT) RETURNS jsonb LANGUAGE plpgsql IMMUTABLE AS $$
+    BEGIN
+      RETURN given::jsonb;
+    EXCEPTION WHEN others THEN
+      RETURN NULL;
+    END $$;
+
+    ALTER TABLE hourly_readings ADD COLUMN resolver TEXT NOT NULL DEFAULT '';
+    ALTER TABLE hourly_readings SET (autovacuum_vacuum_insert_scale_factor = 0, autovacuum_vacuum_insert_threshold = 10000);
+    DROP INDEX idx_hourly_readings;
+    CREATE INDEX idx_hourly_readings ON hourly_readings(target_id, probe, resolver, hour);
+    -- For a day of every monitor, and what is past its time: a few kilobytes, as they are stored in the order of the days.
+    CREATE INDEX idx_hourly_readings_hour ON hourly_readings USING brin (hour) WITH (pages_per_range = 16, autosummarize = on);
+
+    CREATE TABLE daily_readings (LIKE hourly_readings INCLUDING DEFAULTS INCLUDING CONSTRAINTS,
+      last_at BIGINT NOT NULL,
+      latency_steps SMALLINT[],
+      latency_counts INTEGER[],
+      jitter_steps SMALLINT[],
+      jitter_counts INTEGER[]
+    ) WITH (autovacuum_vacuum_insert_scale_factor = 0, autovacuum_vacuum_insert_threshold = 1000);
+    ALTER TABLE daily_readings RENAME COLUMN hour TO day;
+    ALTER TABLE daily_readings ADD FOREIGN KEY (target_id) REFERENCES targets(id) ON DELETE CASCADE;
+    CREATE INDEX idx_daily_readings ON daily_readings(target_id, probe, resolver, day);
+    CREATE INDEX idx_daily_readings_day ON daily_readings USING brin (day) WITH (pages_per_range = 16, autosummarize = on);
+
+    CREATE TABLE summary_state (
+      only_row SMALLINT PRIMARY KEY DEFAULT 1 CHECK (only_row = 1),
+      until BIGINT NOT NULL DEFAULT 0,
+      readings_from BIGINT NOT NULL DEFAULT 0
+    );
+  `);
+
+  // The hours there are already are of readings that have gone. Their days are made with the rest.
+  const kept = await tx.get<{ newest: number | null }>('SELECT MAX(hour) AS newest FROM hourly_readings');
+  if (kept?.newest === null || kept?.newest === undefined) return;
+  await tx.run('INSERT INTO summary_state (readings_from) SELECT COALESCE(MIN(timestamp), ?) FROM measurements', [kept.newest + HOUR_MS]);
 }
 
-/** A mean over the summaries, each counting for as many readings as it stands for. */
-const mean = (column: string, weight = 'answered') =>
+// ─── Adding rows up ─────────────────────────────────────────────────────────
+
+/** An hour's 10th, 50th and 90th of a hundred stand for its readings: this many each. */
+const pointWeight = 'GREATEST(1, round(answered * (ARRAY[0.3, 0.4, 0.3])[place]))';
+
+/** A mean over rows, each counting for as many readings as it stands for. */
+const mean = (column: string, weight: string) =>
   `SUM(${column}::float8 * ${weight}) / NULLIF(SUM(${weight}) FILTER (WHERE ${column} IS NOT NULL), 0)`;
 
-export interface BucketRow {
-  bucket_start: number;
-  samples: number;
-  answered: number;
-  successes: number;
-  avg_latency: number | null;
-  min_latency: number | null;
-  max_latency: number | null;
-  p10_latency: number | null;
-  p25_latency: number | null;
-  p50_latency: number | null;
-  p75_latency: number | null;
-  p90_latency: number | null;
-  avg_loss: number | null;
-  max_loss: number | null;
-  avg_jitter: number | null;
+/** One column of FIGURES over several rows. */
+export function summed(column: string): string {
+  if (['readings', 'answered', 'failures', 'lossy'].includes(column)) return `COALESCE(SUM(${column}), 0)`;
+  if (column === 'within') return `ARRAY[${PACKET_LOSS_BANDS.slice(0, -1).map((_, at) => `COALESCE(SUM(within[${at + 1}]), 0)::int`).join(', ')}]`;
+  if (column.endsWith('_min')) return `MIN(${column})::float8`;
+  if (column.endsWith('_max')) return `MAX(${column})::float8`;
+  return mean(column, column === 'packet_loss' ? 'readings' : 'answered');
 }
 
-/** The summaries of a period in buckets, as getBucketedMeasurements asks for the readings of one. */
-export function summaryBuckets(database: Database, targetId: string, start: number, end: number, width: number, scope: ReadingScope): Promise<BucketRow[]> {
-  const only = scoped(scope);
-  return database.all<BucketRow>(
-    `SELECT hour / ?::bigint * ?::bigint AS bucket_start,
-       SUM(readings) AS samples, SUM(answered) AS answered, SUM(readings - failures) AS successes,
-       ${mean('latency')} AS avg_latency, MIN(latency_min)::float8 AS min_latency, MAX(latency_max)::float8 AS max_latency,
-       ${PERCENTILES.map(p => `${mean(`latency_${p}`)} AS ${p}_latency`).join(', ')},
-       ${mean('packet_loss', 'readings')} AS avg_loss, MAX(packet_loss_max)::float8 AS max_loss, ${mean('jitter')} AS avg_jitter
-     FROM hourly_readings
-     WHERE target_id = ? AND hour >= ? AND hour <= ? ${only.clause}
-     GROUP BY bucket_start`,
-    [width, width, targetId, start, end, ...only.params]
-  );
-}
-
-export interface StatisticsRow {
-  total: number;
-  /** How many of them have a latency. */
-  answered: number;
-  avg_latency: number | null;
-  min_latency: number | null;
-  max_latency: number | null;
-  avg_jitter: number | null;
-  min_jitter: number | null;
-  max_jitter: number | null;
-  avg_loss: number | null;
-  min_loss: number | null;
-  max_loss: number | null;
-  failures: number;
-  lossy: number;
-  last_probe: number | null;
-  /** The 10th, 50th and 90th of a hundred, or null with nothing to take them from. */
-  latency_spread: Array<number | null> | null;
-  jitter_spread: Array<number | null> | null;
-  /** How many readings had at most as much loss as each of PACKET_LOSS_BANDS but the last. */
-  within: number[];
-}
-
-/** The figures of a period's summaries, but for the median and what is around it: those are not to be had from the summaries alone (`spreads`). */
-export type SummedRow = Omit<StatisticsRow, 'latency_spread' | 'jitter_spread'>;
-
-export function summaryStatistics(database: Database, targetId: string, start: number, end: number, scope: ReadingScope): Promise<SummedRow | undefined> {
-  const only = scoped(scope);
-  return database.get<SummedRow>(
-    `SELECT COALESCE(SUM(readings), 0) AS total, COALESCE(SUM(answered), 0) AS answered,
-       ${mean('latency')} AS avg_latency, MIN(latency_min)::float8 AS min_latency, MAX(latency_max)::float8 AS max_latency,
-       ${mean('jitter')} AS avg_jitter, MIN(jitter_min)::float8 AS min_jitter, MAX(jitter_max)::float8 AS max_jitter,
-       ${mean('packet_loss', 'readings')} AS avg_loss, MIN(packet_loss_min)::float8 AS min_loss, MAX(packet_loss_max)::float8 AS max_loss,
-       COALESCE(SUM(failures), 0) AS failures, COALESCE(SUM(lossy), 0) AS lossy, MAX(hour) AS last_probe,
-       ARRAY[${PACKET_LOSS_BANDS.slice(0, -1).map((_, at) => `COALESCE(SUM(within[${at + 1}]), 0)::int`).join(', ')}] AS within
-     FROM hourly_readings
-     WHERE target_id = ? AND hour >= ? AND hour <= ? ${only.clause}`,
-    [targetId, start, end, ...only.params]
-  );
-}
-
-type Spreads = Pick<StatisticsRow, 'latency_spread' | 'jitter_spread'>;
-
-/**
- * The median of a period that is partly summaries, and where most of it is.
- *
- * Each hour stands as three readings: its 10th, 50th and 90th of a hundred.
- * Taken over all of those, the spread takes in how the hours differ from each
- * other, as well as what each varied by. The hours that are still readings are
- * brought down to the same three first, or each would count for many times as
- * much as one that is not.
- */
-export async function spreads(
-  database: Database,
-  targetId: string,
-  start: number,
-  end: number,
-  scope: ReadingScope,
-  /** What picks out the readings of the scope. */
-  readings: { clause: string; params: readonly unknown[] }
-): Promise<Spreads> {
-  const only = scoped(scope);
-  const at = 'percentile_cont(ARRAY[0.1, 0.5, 0.9]) WITHIN GROUP';
-  const row = await database.get<Spreads>(
-    `SELECT ${at} (ORDER BY latency) AS latency_spread, ${at} (ORDER BY jitter) AS jitter_spread FROM (
-       SELECT unnest(latency_spread)::float8 AS latency, unnest(jitter_spread)::float8 AS jitter FROM (
-         SELECT latency_spread, jitter_spread FROM hourly_readings
-         WHERE target_id = ? AND hour >= ? AND hour <= ? ${only.clause}
-         UNION ALL
-         SELECT (${at} (ORDER BY latency))::real[], (${at} (ORDER BY jitter))::real[] FROM measurements
-         WHERE target_id = ? AND timestamp >= ? AND timestamp <= ? ${readings.clause}
-         GROUP BY timestamp / ${SUMMARY_MS}
-       ) hours
-     ) points`,
-    [targetId, start, end, ...only.params, targetId, start, end, ...readings.params]
-  );
-  return row!;
-}
-
-// ─── Putting the two together ───────────────────────────────────────────────
-
-type Maybe = number | null;
-
-const together = (a: Maybe, ofA: number, b: Maybe, ofB: number): Maybe =>
-  a === null || ofA === 0 ? b : b === null || ofB === 0 ? a : (a * ofA + b * ofB) / (ofA + ofB);
-const least = (a: Maybe, b: Maybe): Maybe => (a === null ? b : b === null ? a : Math.min(a, b));
-const most = (a: Maybe, b: Maybe): Maybe => (a === null ? b : b === null ? a : Math.max(a, b));
-
-/** One set of buckets from the readings and the summaries, oldest first. The two share at most the one where they meet. */
-export function joinBuckets(readings: BucketRow[], summaries: BucketRow[]): BucketRow[] {
-  const joined = new Map(summaries.map(row => [row.bucket_start, row]));
-  for (const row of readings) {
-    const other = joined.get(row.bucket_start);
-    const answered = (of: 'avg_latency' | 'avg_jitter' | `${(typeof PERCENTILES)[number]}_latency`) => together(row[of], row.answered, other![of], other!.answered);
-    joined.set(row.bucket_start, !other ? row : {
-      bucket_start: row.bucket_start,
-      samples: row.samples + other.samples,
-      answered: row.answered + other.answered,
-      successes: row.successes + other.successes,
-      avg_latency: answered('avg_latency'),
-      min_latency: least(row.min_latency, other.min_latency),
-      max_latency: most(row.max_latency, other.max_latency),
-      p10_latency: answered('p10_latency'),
-      p25_latency: answered('p25_latency'),
-      p50_latency: answered('p50_latency'),
-      p75_latency: answered('p75_latency'),
-      p90_latency: answered('p90_latency'),
-      avg_loss: together(row.avg_loss, row.samples, other.avg_loss, other.samples),
-      max_loss: most(row.max_loss, other.max_loss),
-      avg_jitter: answered('avg_jitter'),
-    });
-  }
-  return [...joined.values()].sort((a, b) => a.bucket_start - b.bucket_start);
-}
-
-/** The figures of the readings and of the summaries as one, with the spread of both. */
-export function joinStatistics(a: SummedRow | undefined, b: SummedRow | undefined, spread: Spreads): StatisticsRow | undefined {
-  if (!a || a.total === 0) return b && { ...b, ...spread };
-  if (!b || b.total === 0) return { ...a, ...spread };
-  return {
-    ...spread,
-    total: a.total + b.total,
-    answered: a.answered + b.answered,
-    avg_latency: together(a.avg_latency, a.answered, b.avg_latency, b.answered),
-    min_latency: least(a.min_latency, b.min_latency),
-    max_latency: most(a.max_latency, b.max_latency),
-    avg_jitter: together(a.avg_jitter, a.answered, b.avg_jitter, b.answered),
-    min_jitter: least(a.min_jitter, b.min_jitter),
-    max_jitter: most(a.max_jitter, b.max_jitter),
-    avg_loss: together(a.avg_loss, a.total, b.avg_loss, b.total),
-    min_loss: least(a.min_loss, b.min_loss),
-    max_loss: most(a.max_loss, b.max_loss),
-    failures: a.failures + b.failures,
-    lossy: a.lossy + b.lossy,
-    last_probe: most(a.last_probe, b.last_probe),
-    within: a.within.map((within, at) => within + (b.within[at] ?? 0)),
-  };
-}
+/** How many readings there were in each step, from rows of either table: `step` and `count`. */
+export const stepsFrom = (table: 'hourly_readings' | 'daily_readings', column: Stepped, where: string) =>
+  table === 'daily_readings'
+    ? `SELECT step, SUM(count) AS count FROM daily_readings CROSS JOIN LATERAL unnest(${column}_steps, ${column}_counts) AS kept(step, count) WHERE ${where} GROUP BY step`
+    : `SELECT ${stepOf(column, 'value::float8')} AS step, SUM(${pointWeight}) AS count FROM hourly_readings
+       CROSS JOIN LATERAL unnest(${column}_spread) WITH ORDINALITY AS point(value, place) WHERE value IS NOT NULL AND ${where} GROUP BY step`;

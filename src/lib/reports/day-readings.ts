@@ -19,6 +19,8 @@ const FULL_READ_EVERY_MS = 15 * 60 * 1000
  * probe agent, so one can appear behind a newer one.
  */
 const SETTLE_MS = 5 * 60 * 1000
+/** How many lines are read at once. */
+const TOGETHER = 4
 /** Let go of it this long after the last time it was asked for. */
 const KEPT_MS = 5 * 60 * 1000
 
@@ -59,13 +61,18 @@ export function forgetDay(): void {
 async function refresh(state: Held, lines: readonly DayLine[], start: number, end: number, read: ReadLine): Promise<Map<string, StoredReading[]>> {
   const full = end - state.fullAt >= FULL_READ_EVERY_MS || start < state.start
   const next = new Map<string, StoredReading[]>()
-  for (const line of lines) {
+  const readOne = async (line: DayLine) => {
     const kept = full ? undefined : state.lines.get(line.key)
     const newest = kept?.at(-1)?.timestamp
     const from = newest === undefined ? start : Math.max(start, newest - SETTLE_MS)
     const fresh = await read(line.monitor, new Date(from), new Date(end), { probe: line.probe })
     next.set(line.key, [...(kept ?? []).filter(reading => reading.timestamp >= start && reading.timestamp < from), ...fresh])
   }
+  // A few at a time: together they are quicker, and all of them would leave no connection for anything else.
+  const waiting = [...lines]
+  await Promise.all(Array.from({ length: TOGETHER }, async () => {
+    for (let line = waiting.shift(); line; line = waiting.shift()) await readOne(line)
+  }))
   state.lines = next
   if (full) {
     state.fullAt = end

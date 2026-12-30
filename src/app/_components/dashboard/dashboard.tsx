@@ -547,7 +547,7 @@ function useTargetMeasurements(
   // IPv4's history must not sit under the IPv6 tab while IPv6 loads.
   const ownerFor = useCallback((forProbe: string | undefined) => (targetId ? `${targetId}:${family ?? 'all'}:${forProbe ?? ''}` : null), [targetId, family])
   const keyFor = useCallback(
-    (forProbe: string | undefined) => `${ownerFor(forProbe)}:${timeRange}:${zoom ? `${zoom.start}-${zoom.end}` : 'all'}`,
+    (forProbe: string | undefined, ahead?: TimeRange) => `${ownerFor(forProbe)}:${ahead ?? timeRange}:${zoom && !ahead ? `${zoom.start}-${zoom.end}` : 'all'}`,
     [ownerFor, timeRange, zoom]
   )
   const owner = ownerFor(probe)
@@ -564,10 +564,11 @@ function useTargetMeasurements(
   const requestIdRef = useRef(0)
 
   /** One view's readings from the server, cached; null when it could not be read. */
-  const fetchView = useCallback(async (forProbe: string | undefined): Promise<RangeSnapshot | null> => {
-    const period = zoom
-      ? `start=${zoom.start}&end=${zoom.end}`
-      : `hours=${TIME_RANGE_CONFIG[timeRange].hours}`
+  const fetchView = useCallback(async (forProbe: string | undefined, ahead?: TimeRange): Promise<RangeSnapshot | null> => {
+    const zoomed = ahead ? null : zoom
+    const period = zoomed
+      ? `start=${zoomed.start}&end=${zoomed.end}`
+      : `hours=${TIME_RANGE_CONFIG[ahead ?? timeRange].hours}`
     const query = `${period}${family ? `&family=${family}` : ''}${forProbe ? `&probe=${encodeURIComponent(forProbe)}` : ''}`
     const response = await fetch(`/api/targets/${targetId}/measurements?${query}`)
     if (!response.ok) throw new Error(`Server responded ${response.status}`)
@@ -582,7 +583,7 @@ function useTargetMeasurements(
             lastProbe: result.statistics.lastProbe ? new Date(result.statistics.lastProbe) : null,
           }
         : null,
-      window: zoom,
+      window: zoomed,
       span: typeof result.start === 'number' && typeof result.end === 'number' ? { start: result.start, end: result.end } : null,
       outages: Array.isArray(result.probeAgentOutages) ? result.probeAgentOutages : [],
     }
@@ -592,19 +593,20 @@ function useTargetMeasurements(
     if (cache.size >= 40) {
       cache.delete(cache.keys().next().value!)
     }
-    cache.set(keyFor(forProbe), next)
+    cache.set(keyFor(forProbe, ahead), next)
     return next
   }, [targetId, family, timeRange, zoom, cache, keyFor, probeIntervalSeconds])
 
   // Readings asked for before they are shown, so switching to them shows them
   // at once: another probe's, when the pointer reaches its tab or once this
-  // view has loaded. Each is asked for once at a time.
+  // view has loaded, and another range's (`ahead`), when it is pointed at. Each
+  // is asked for once at a time, and read again when it is shown.
   const prefetching = useRef(new Set<string>())
-  const prefetch = useCallback((forProbe: string) => {
-    const key = keyFor(forProbe)
+  const prefetch = useCallback((forProbe: string | undefined, ahead?: TimeRange) => {
+    const key = keyFor(forProbe, ahead)
     if (!targetId || cache.has(key) || prefetching.current.has(key)) return
     prefetching.current.add(key)
-    void fetchView(forProbe).catch(() => null).finally(() => prefetching.current.delete(key))
+    void fetchView(forProbe, ahead).catch(() => null).finally(() => prefetching.current.delete(key))
   }, [targetId, cache, keyFor, fetchView])
 
   const loadMeasurements = useCallback(async () => {
@@ -1159,6 +1161,18 @@ export function Dashboard() {
     if (pending || initialLoad || !otherProbes) return
     for (const id of otherProbes.split(',')) prefetch(id)
   }, [pending, initialLoad, otherProbes, prefetch])
+
+  // A range the pointer has rested on, read before it is pressed. Not one it only passes over on its way to another.
+  const [nextRange, setNextRange] = useState<TimeRange | null>(null)
+  const considering = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const handleConsiderRange = useCallback((range: TimeRange) => {
+    clearTimeout(considering.current)
+    considering.current = setTimeout(() => {
+      setNextRange(range)
+      prefetch(multiProbe ? shownProbe : undefined, range)
+    }, 80)
+  }, [prefetch, multiProbe, shownProbe])
+  useEffect(() => () => clearTimeout(considering.current), [])
 
   const handleTimeRangeChange = useCallback((range: TimeRange) => {
     setTimeRange(range)
@@ -2088,7 +2102,7 @@ export function Dashboard() {
                 </p>
               </div>
               <div className={PANE_ACTIONS}>
-                <TimeRangeSelector value={timeRange} onChange={handleTimeRangeChange} />
+                <TimeRangeSelector value={timeRange} onChange={handleTimeRangeChange} onConsider={handleConsiderRange} />
                 {!readOnly && (
                   <span className={PANE_ACTION}>
                     <Button variant="secondary" size="sm" className="w-full" onClick={() => openAddTarget({ group: selectedGroup ?? undefined })}>
@@ -2114,6 +2128,7 @@ export function Dashboard() {
             <ComparePanel
               targets={groupTargets}
               timeRange={timeRange}
+              nextRange={nextRange}
               zoom={zoom}
               onZoom={handleZoom}
               onResetZoom={handleResetZoom}
@@ -2165,7 +2180,7 @@ export function Dashboard() {
               </div>
               <div className={PANE_ACTIONS}>
                 {selectedTarget.probeType !== 'domainExpiry' && selectedTarget.probeType !== 'blacklist' && (
-                  <TimeRangeSelector value={timeRange} onChange={handleTimeRangeChange} busy={pending} shortest={shortestRange} />
+                  <TimeRangeSelector value={timeRange} onChange={handleTimeRangeChange} onConsider={handleConsiderRange} busy={pending} shortest={shortestRange} />
                 )}
                 {!readOnly && selectedTarget.probeType !== 'heartbeat' && (
                   <span className={PANE_ACTION}>
@@ -2309,6 +2324,7 @@ export function Dashboard() {
                 <ComparePanel
                   targets={[selectedTarget]}
                   timeRange={timeRange}
+                  nextRange={nextRange}
                   zoom={zoom}
                   onZoom={handleZoom}
                   onResetZoom={handleResetZoom}
@@ -2332,6 +2348,7 @@ export function Dashboard() {
                   <ComparePanel
                     targets={[selectedTarget]}
                     timeRange={timeRange}
+                    nextRange={nextRange}
                     zoom={zoom}
                     onZoom={handleZoom}
                     onResetZoom={handleResetZoom}
@@ -2388,6 +2405,7 @@ export function Dashboard() {
                           split="resolver"
                           splitFamily={family}
                           timeRange={timeRange}
+                          nextRange={nextRange}
                           zoom={zoom}
                           onZoom={handleZoom}
                           onResetZoom={handleResetZoom}
@@ -2590,6 +2608,7 @@ export function Dashboard() {
                     split="resolver"
                     splitFamily={shownFamily ?? undefined}
                     timeRange={timeRange}
+                    nextRange={nextRange}
                     zoom={zoom}
                     onZoom={handleZoom}
                     onResetZoom={handleResetZoom}

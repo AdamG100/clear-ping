@@ -151,6 +151,27 @@ export interface HourOfDay {
   medianLatencyMs: number | null
 }
 
+export const QUARTER_MS = 900_000
+
+/**
+ * Which hour of the day a moment is in, on the clock of a zone. The clock is
+ * asked once for each quarter of an hour, not once a reading: no time zone is
+ * offset from another by less.
+ */
+export function hourClock(timeZone: string): (timestamp: number) => number {
+  const known = new Map<number, number>()
+  const formatter = formatterFor(timeZone)
+  return timestamp => {
+    const slot = Math.floor(timestamp / QUARTER_MS)
+    let hour = known.get(slot)
+    if (hour === undefined) {
+      hour = Number(formatter.formatToParts(new Date(timestamp)).find(part => part.type === 'hour')?.value ?? 0) % 24
+      known.set(slot, hour)
+    }
+    return hour
+  }
+}
+
 /**
  * The period folded into one day: every probe taken between six and seven in
  * the evening together, whichever evening it was. A line that is fine all
@@ -160,21 +181,7 @@ export interface HourOfDay {
  */
 export function hoursOfDay(readings: readonly ProbeReading[], timeZone: string): HourOfDay[] {
   const hours = Array.from({ length: 24 }, () => ({ probes: 0, failed: 0, affected: 0, loss: 0, latencies: [] as number[] }))
-
-  // The clock is asked once for each quarter of an hour, not once a reading:
-  // no time zone is offset from another by less.
-  const QUARTER = 900_000
-  const known = new Map<number, number>()
-  const formatter = formatterFor(timeZone)
-  const hourOf = (timestamp: number) => {
-    const slot = Math.floor(timestamp / QUARTER)
-    let hour = known.get(slot)
-    if (hour === undefined) {
-      hour = Number(formatter.formatToParts(new Date(timestamp)).find(part => part.type === 'hour')?.value ?? 0) % 24
-      known.set(slot, hour)
-    }
-    return hour
-  }
+  const hourOf = hourClock(timeZone)
 
   for (const reading of readings) {
     const hour = hours[hourOf(reading.timestamp)]

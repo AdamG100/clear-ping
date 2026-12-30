@@ -9,6 +9,8 @@
  * Pure: the readings are handed in, whatever they were read from.
  */
 
+import { highest } from '../probes/metrics'
+
 /** One probe, as far as an incident is concerned. */
 export interface ProbeReading {
   /** Epoch milliseconds. */
@@ -118,7 +120,7 @@ export function findIncidents(readings: readonly ProbeReading[], options: Incide
       probes: span.length,
       affectedProbes: affected.length,
       failedProbes: failed.length,
-      worstLoss: Math.max(...span.map(reading => (reading.success ? reading.packetLoss : 100))),
+      worstLoss: highest(span.map(reading => (reading.success ? reading.packetLoss : 100))) ?? 0,
       meanLoss: span.reduce((sum, reading) => sum + (reading.success ? reading.packetLoss : 100), 0) / span.length,
       reasons: [...said.entries()].sort((a, b) => b[1] - a[1]).slice(0, MAX_REASONS).map(([reason]) => reason),
       ongoing,

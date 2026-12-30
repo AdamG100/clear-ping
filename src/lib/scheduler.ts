@@ -7,6 +7,8 @@
  */
 
 import { getAllTargets, storeMeasurements, getNeverAnswered, cleanOldMeasurements } from './db/database';
+import { getDatabase } from './db/open';
+import { summariseDays } from './db/summaries';
 import { countsPackets, isClosedPortCheck } from './probes/config';
 import { checkProbeAgent, ProbeAgentUnavailableError, runProbes } from './probe-agents/client';
 import { cleanOldProbeAgentOutages, pairedProbeAgentConnections } from './probe-agents/store';
@@ -53,6 +55,11 @@ const AGENT_CHECK_INTERVAL_MS = 60_000;
  * enough for each target to be probed close to its own moment.
  */
 const CHECK_INTERVAL_MS = 1000;
+
+/** How often to look for a day that is over and not summarised yet. */
+const SUMMARY_CHECK_INTERVAL_MS = 10 * 60_000;
+/** Rest between one day and the next, when there are many to go through: readings are still to be taken and charts drawn. */
+const SUMMARY_PAUSE_MS = 250;
 
 /** What PostgreSQL calls a row that belongs to something which is not there. */
 const FOREIGN_KEY_BROKEN = '23503';
@@ -177,6 +184,8 @@ class ProbeScheduler {
   private intervalId: NodeJS.Timeout | null = null;
   private reloadIntervalId: NodeJS.Timeout | null = null;
   private retentionIntervalId: NodeJS.Timeout | null = null;
+  private summaryIntervalId: NodeJS.Timeout | null = null;
+  private summarising = false;
   private agentCheckIntervalId: NodeJS.Timeout | null = null;
   private agentCheckInFlight: boolean = false;
   private heartbeatCheckIntervalId: NodeJS.Timeout | null = null;
@@ -221,7 +230,12 @@ class ProbeScheduler {
 
     // Retention. Without this the measurements table grows without bound —
     // six targets on a five-minute interval is about 630,000 rows a year.
-    void this.runRetention();
+    // The days that are over are summarised first, which for a history that has
+    // none yet takes a while, and long periods are quick to read as it goes.
+    void this.summarise().then(() => this.runRetention());
+    this.summaryIntervalId = setInterval(() => {
+      void this.summarise();
+    }, SUMMARY_CHECK_INTERVAL_MS);
     this.retentionIntervalId = setInterval(() => {
       void this.runRetention();
     }, 6 * 60 * 60 * 1000);
@@ -260,6 +274,10 @@ class ProbeScheduler {
     if (this.reloadIntervalId) {
       clearInterval(this.reloadIntervalId);
       this.reloadIntervalId = null;
+    }
+    if (this.summaryIntervalId) {
+      clearInterval(this.summaryIntervalId);
+      this.summaryIntervalId = null;
     }
     if (this.retentionIntervalId) {
       clearInterval(this.retentionIntervalId);
@@ -662,6 +680,21 @@ class ProbeScheduler {
    */
   async reloadTargets(): Promise<void> {
     await this.loadTargets();
+  }
+
+  /** Summarise the days that are over and have not been. Nothing to do but once a day, after midnight UTC. */
+  private async summarise(): Promise<void> {
+    if (this.summarising) return;
+    this.summarising = true;
+    try {
+      const started = Date.now();
+      const days = await summariseDays(await getDatabase(), SUMMARY_PAUSE_MS);
+      if (days > 1) console.log(`[Scheduler] Summarised ${days} days of readings in ${((Date.now() - started) / 1000).toFixed(1)}s`);
+    } catch (error) {
+      console.error('[Scheduler] Summarising readings failed:', error);
+    } finally {
+      this.summarising = false;
+    }
   }
 
   /**

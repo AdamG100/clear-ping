@@ -21,8 +21,9 @@ import type { DropdownItem } from '@/components/arc/dropdown-menu/dropdown-menu'
 import { Tooltip } from '@/components/arc/tooltip/tooltip'
 import { ErrorBoundary } from '@/components/error-boundary'
 import { cn } from '@/lib/utils'
-import { FAMILY_LABEL } from '@/lib/probes/host'
+import { FAMILY_LABEL, isDualStack } from '@/lib/probes/host'
 import { targetAddressLabel } from '@/lib/probes/config'
+import { probeIdsOf } from '@/lib/targets/probes'
 import { buildSeries, comparisonPointsPer, MAX_COMPARED_TARGETS } from '@/lib/charts/series'
 import { formatWindowEdge } from './chart-brush'
 import { CompareTrace, type CompareLine } from './compare-trace'
@@ -110,12 +111,18 @@ function useComparison(
   /** 'all' draws a line for each probe of each monitor; a probe id moves every monitor to that probe. */
   probes?: string,
   /** Exactly these lines, as `monitor:probe,…`, in place of one for each monitor: a saved comparison's. */
-  drawn?: string
+  drawn?: string,
+  /** A range about to be chosen: read before it is, so that it shows at once. */
+  nextRange?: TimeRange | null
 ) {
   // Which targets, and how often each is probed: everything about them that
   // the result depends on, as a value that only changes when one of those does.
   const owner = targets.map(target => `${target.id}:${target.interval}`).join(',')
   const view = `${owner}|${split ?? ''}|${splitFamily ?? ''}|${probes ?? ''}|${drawn ?? ''}`
+  // How many lines that comes to: the points are shared out between them.
+  const lines = drawn
+    ? drawn.split(',').length
+    : targets.reduce((sum, target) => sum + (probes === 'all' ? probeIdsOf(target).length : 1) * (isDualStack(target.host, target.ipVersion) ? 2 : 1), 0)
   // Resolvers' lines are named by the server from the target's list as it is
   // now, so a resolver renamed or taken off is a reason to ask again.
   const named = split ? JSON.stringify(targets.map(target => target.probeConfig?.resolvers ?? [])) : ''
@@ -126,6 +133,55 @@ function useComparison(
   // Only the newest request may write state.
   const requestIdRef = useRef(0)
 
+  const keyFor = useCallback(
+    (range: TimeRange, zoomed: TimeWindow | null) =>
+      `${owner}|${split ?? ''}${splitFamily ?? ''}${named}|${probes ?? ''}|${drawn ?? ''}|${range}|${zoomed ? `${zoomed.start}-${zoomed.end}` : 'all'}`,
+    [owner, split, splitFamily, named, probes, drawn]
+  )
+
+  /** One period from the server, cached. */
+  const read = useCallback(async (range: TimeRange, zoomed: TimeWindow | null): Promise<Snapshot> => {
+    const intervals = new Map(
+      owner.split(',').map(entry => {
+        const [id, seconds] = entry.split(':')
+        return [id, Number(seconds)] as const
+      })
+    )
+    const period = zoomed
+      ? `start=${zoomed.start}&end=${zoomed.end}`
+      : `hours=${TIME_RANGE_CONFIG[range].hours}`
+    const by =
+      (split ? `&split=${split}${splitFamily ? `&family=${splitFamily}` : ''}` : '') +
+      (probes === 'all' ? '&probes=all' : probes ? `&probe=${encodeURIComponent(probes)}` : '')
+    const ids = [...intervals.keys()].slice(0, MAX_COMPARED_TARGETS)
+    const asked = drawn ? `series=${encodeURIComponent(drawn)}` : `targets=${ids.join(',')}`
+    const response = await fetch(`/api/compare?${asked}&${period}${by}&maxPoints=${comparisonPointsPer(Math.min(lines, MAX_COMPARED_TARGETS))}`)
+    if (!response.ok) throw new Error(`Server responded ${response.status}`)
+
+    const result: ComparisonResponse = await response.json()
+    const next: Snapshot = {
+      owner: view,
+      start: result.start,
+      end: result.end,
+      window: zoomed,
+      series: result.series.map(item => ({
+        key: `${item.targetId}:${item.probe ?? ''}:${item.family ?? 'all'}:${item.resolver ?? ''}`,
+        targetId: item.targetId,
+        probe: item.probe,
+        family: item.family,
+        resolver: item.resolver,
+        points: buildSeries(item.buckets, intervals.get(item.targetId) ?? 300, result.bucketMs),
+        statistics: item.statistics,
+      })),
+    }
+
+    if (cacheRef.current.size >= 20) {
+      cacheRef.current.delete(cacheRef.current.keys().next().value!)
+    }
+    cacheRef.current.set(keyFor(range, zoomed), next)
+    return next
+  }, [owner, view, split, splitFamily, probes, drawn, lines, keyFor])
+
   const load = useCallback(async () => {
     if (!owner) {
       setSnapshot(null)
@@ -133,8 +189,7 @@ function useComparison(
     }
 
     const requestId = ++requestIdRef.current
-    const cacheKey = `${owner}|${split ?? ''}${splitFamily ?? ''}${named}|${probes ?? ''}|${drawn ?? ''}|${timeRange}|${zoom ? `${zoom.start}-${zoom.end}` : 'all'}`
-    const cached = cacheRef.current.get(cacheKey)
+    const cached = cacheRef.current.get(keyFor(timeRange, zoom))
 
     if (cached) {
       setSnapshot(cached)
@@ -144,54 +199,20 @@ function useComparison(
     }
 
     try {
-      const intervals = new Map(
-        owner.split(',').map(entry => {
-          const [id, seconds] = entry.split(':')
-          return [id, Number(seconds)] as const
-        })
-      )
-      const period = zoom
-        ? `start=${zoom.start}&end=${zoom.end}`
-        : `hours=${TIME_RANGE_CONFIG[timeRange].hours}`
-      const by =
-        (split ? `&split=${split}${splitFamily ? `&family=${splitFamily}` : ''}` : '') +
-        (probes === 'all' ? '&probes=all' : probes ? `&probe=${encodeURIComponent(probes)}` : '')
-      const ids = [...intervals.keys()].slice(0, MAX_COMPARED_TARGETS)
-      const asked = drawn ? `series=${encodeURIComponent(drawn)}` : `targets=${ids.join(',')}`
-      const response = await fetch(`/api/compare?${asked}&${period}${by}&maxPoints=${comparisonPointsPer(drawn ? drawn.split(',').length : ids.length)}`)
-      if (!response.ok) {
-        reportError('Could not load the comparison', `Server responded ${response.status}`)
-        return
-      }
-
-      const result: ComparisonResponse = await response.json()
-      const next: Snapshot = {
-        owner: view,
-        start: result.start,
-        end: result.end,
-        window: zoom,
-        series: result.series.map(item => ({
-          key: `${item.targetId}:${item.probe ?? ''}:${item.family ?? 'all'}:${item.resolver ?? ''}`,
-          targetId: item.targetId,
-          probe: item.probe,
-          family: item.family,
-          resolver: item.resolver,
-          points: buildSeries(item.buckets, intervals.get(item.targetId) ?? 300, result.bucketMs),
-          statistics: item.statistics,
-        })),
-      }
-
-      if (cacheRef.current.size >= 20) {
-        cacheRef.current.delete(cacheRef.current.keys().next().value!)
-      }
-      cacheRef.current.set(cacheKey, next)
+      const next = await read(timeRange, zoom)
       if (requestId === requestIdRef.current) setSnapshot(next)
     } catch (error) {
       reportError('Could not load the comparison', error)
     } finally {
       if (requestId === requestIdRef.current) setPending(false)
     }
-  }, [owner, view, timeRange, zoom, reportError, split, splitFamily, named, probes, drawn])
+  }, [owner, timeRange, zoom, reportError, keyFor, read])
+
+  useEffect(() => {
+    if (!owner || !nextRange || cacheRef.current.has(keyFor(nextRange, null))) return
+    // Not said when it fails: it is asked for again, and said then, if the range is chosen.
+    void read(nextRange, null).catch(() => {})
+  }, [owner, nextRange, keyFor, read])
 
   const loadRef = useRef(load)
   useEffect(() => {
@@ -228,6 +249,8 @@ interface ComparePanelProps {
   /** The targets to compare, in the order their lines are listed. */
   targets: Target[]
   timeRange: TimeRange
+  /** A range about to be chosen, read ahead of that. */
+  nextRange?: TimeRange | null
   zoom: TimeWindow | null
   onZoom: (start: number, end: number) => void
   onResetZoom: () => void
@@ -302,6 +325,7 @@ const defaultName = (target: Target, family: AddressFamily | null, resolver?: st
 export function ComparePanel({
   targets,
   timeRange,
+  nextRange,
   zoom,
   onZoom,
   onResetZoom,
@@ -324,7 +348,7 @@ export function ComparePanel({
   menuFor,
   reportError,
 }: ComparePanelProps) {
-  const { snapshot, pending, initialLoad } = useComparison(targets, timeRange, zoom, refreshKey, reportError, split, splitFamily, probes, drawn)
+  const { snapshot, pending, initialLoad } = useComparison(targets, timeRange, zoom, refreshKey, reportError, split, splitFamily, probes, drawn, nextRange)
   const [highlighted, setHighlighted] = useState<string | null>(null)
   const mask = useMask()
 

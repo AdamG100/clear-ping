@@ -4,7 +4,10 @@ import { groupWithAncestors, isWithinGroup, normalizeGroupPath, parentGroup, reb
 import type { Database } from './connection';
 import { getDatabase } from './open';
 import { retention } from './retention';
-import { joinBuckets, joinStatistics, reachesSummaries, spreads, summariseBefore, summaryBuckets, summaryStatistics, SUMMARY_MS, WITHIN_BANDS, type BucketRow, type StatisticsRow } from './summaries';
+import { resolverSeries, type ResolverSeries } from '../charts/dns-resolver-series';
+import { bucketFrom, isLong, readBuckets, readFigures, statisticsFrom, type Line } from './history';
+import { readResolverSeries } from './resolver-history';
+import { DAY_MS, HOUR_MS, readingsGoneBefore, summariseDays, summaryState } from './summaries';
 import { LOCAL_PROBE, type ProbeId } from '@/types/probe-agent';
 import { agentIdOf, probeIdsOf, probeOf } from '../targets/probes';
 import { splitSecrets, type SplitConfig } from '../targets/secrets';
@@ -565,7 +568,7 @@ export async function getNeverAnswered(targetIds: string[], probe?: ProbeId): Pr
 }
 
 /**
- * For each of some targets over a period, how many probes it had and when it
+ * For each of some targets over a period, whether it was measured and when it
  * lost anything: what one target's loss is held against, to see whether the
  * others lost packets at the same moments. Only the moments of loss are read.
  */
@@ -574,30 +577,28 @@ export async function getLossMoments(
   startTime: Date,
   endTime: Date,
   /** Only readings taken from this probe: the others' losses are a different path's. */
-  probe?: ProbeId
-): Promise<Map<string, { probes: number; affected: number[] }>> {
-  const moments = new Map(targetIds.map(id => [id, { probes: 0, affected: [] as number[] }]));
+  probe: ProbeId
+): Promise<Map<string, { measured: boolean; affected: number[] }>> {
+  const moments = new Map(targetIds.map(id => [id, { measured: false, affected: [] as number[] }]));
   if (targetIds.length === 0) return moments;
 
   const database = await getDatabase();
-  const ids = targetIds.map(() => '?').join(', ');
-  const only = readingFilter({ probe });
-  const window = [...targetIds, startTime.getTime(), endTime.getTime(), ...only.params];
-
-  const [counts, lost] = await Promise.all([
-    database.all<{ target_id: string; probes: number }>(`SELECT target_id, COUNT(*) AS probes FROM measurements
-       WHERE target_id IN (${ids}) AND timestamp >= ? AND timestamp <= ? ${only.clause}
-       GROUP BY target_id`,
-      window
+  const window = [startTime.getTime(), endTime.getTime()];
+  const [measured, lost] = await Promise.all([
+    database.all<{ id: string }>(
+      `SELECT id FROM unnest(?::text[]) AS asked(id)
+       WHERE EXISTS (SELECT 1 FROM measurements WHERE target_id = asked.id AND probe = ? AND timestamp >= ? AND timestamp <= ?)`,
+      [targetIds, probe, ...window]
     ),
-    database.all<{ target_id: string; timestamp: number }>(`SELECT target_id, timestamp FROM measurements
-       WHERE target_id IN (${ids}) AND timestamp >= ? AND timestamp <= ? ${only.clause} AND (success = 0 OR packet_loss > 0)
+    database.all<{ target_id: string; timestamp: number }>(
+      `SELECT target_id, timestamp FROM measurements
+       WHERE probe = ? AND timestamp >= ? AND timestamp <= ? AND target_id = ANY(?::text[]) AND (success = 0 OR packet_loss > 0)
        ORDER BY timestamp ASC`,
-      window
+      [probe, ...window, targetIds]
     ),
   ]);
 
-  for (const row of counts) moments.get(row.target_id)!.probes = row.probes;
+  for (const { id } of measured) moments.get(id)!.measured = true;
   for (const row of lost) moments.get(row.target_id)!.affected.push(row.timestamp);
   return moments;
 }
@@ -621,72 +622,13 @@ export async function getTargetStatistics(
   endTime: Date,
   scope: ReadingScope = {}
 ): Promise<TargetStatistics | null> {
-  const database = await getDatabase();
-  const only = readingFilter(scope);
-  const window = [targetId, startTime.getTime(), endTime.getTime(), ...only.params];
+  return (await getLineStatistics([{ targetId, ...scope }], startTime, endTime))[0];
+}
 
-  const start = startTime.getTime();
-  const end = endTime.getTime();
-  const ofReadings = database.get<StatisticsRow>(
-    `SELECT
-       COUNT(*) as total,
-       COUNT(latency) as answered,
-       AVG(latency) as avg_latency,
-       MIN(COALESCE(latency_min, latency)) as min_latency,
-       MAX(COALESCE(latency_max, latency)) as max_latency,
-       AVG(jitter) as avg_jitter,
-       MIN(jitter) as min_jitter,
-       MAX(jitter) as max_jitter,
-       AVG(COALESCE(packet_loss, 0)) as avg_loss,
-       MIN(COALESCE(packet_loss, 0)) as min_loss,
-       MAX(COALESCE(packet_loss, 0)) as max_loss,
-       COUNT(*) FILTER (WHERE success = 0) as failures,
-       COUNT(*) FILTER (WHERE success = 1 AND packet_loss > 0) as lossy,
-       MAX(timestamp) as last_probe,
-       -- Worked out where the readings are: a long period has too many of them to send over and sort here.
-       percentile_cont(ARRAY[0.1, 0.5, 0.9]) WITHIN GROUP (ORDER BY latency) as latency_spread,
-       percentile_cont(ARRAY[0.1, 0.5, 0.9]) WITHIN GROUP (ORDER BY jitter) as jitter_spread,
-       ARRAY[${WITHIN_BANDS}] as within
-     FROM measurements
-     WHERE target_id = ? AND timestamp >= ? AND timestamp <= ? ${only.clause}`,
-    window
-  );
-  const [found, further] = await Promise.all([ofReadings, reachesSummaries(database, [targetId], start, end)]);
-  const aggregates = further
-    ? joinStatistics(found, ...(await Promise.all([summaryStatistics(database, targetId, start, end, scope), spreads(database, targetId, start, end, scope, only)])))
-    : found;
-
-  if (!aggregates || aggregates.total === 0) return null;
-
-  const total = aggregates.total;
-  const [latencyP10, medianLatency, latencyP90] = aggregates.latency_spread ?? [null, null, null];
-  const [jitterP10, medianJitter, jitterP90] = aggregates.jitter_spread ?? [null, null, null];
-  const lossBands = [...aggregates.within, total].map((within, band, all) => within - (all[band - 1] ?? 0));
-
-  return {
-    targetId,
-    sampleCount: total,
-    avgLatency: aggregates.avg_latency,
-    minLatency: aggregates.min_latency,
-    maxLatency: aggregates.max_latency,
-    medianLatency,
-    latencyP10,
-    latencyP90,
-    packetLoss: aggregates.avg_loss ?? 0,
-    minPacketLoss: aggregates.min_loss ?? 0,
-    maxPacketLoss: aggregates.max_loss ?? 0,
-    uptime: ((total - aggregates.failures) / total) * 100,
-    lossyProbes: aggregates.lossy,
-    failedProbes: aggregates.failures,
-    lossBands,
-    lastProbe: aggregates.last_probe !== null ? new Date(aggregates.last_probe) : null,
-    jitter: aggregates.avg_jitter,
-    minJitter: aggregates.min_jitter,
-    maxJitter: aggregates.max_jitter,
-    medianJitter,
-    jitterP10,
-    jitterP90,
-  };
+/** The same for several monitors, or several probes of one, in the order they are given. */
+export async function getLineStatistics(lines: readonly Line[], startTime: Date, endTime: Date): Promise<Array<TargetStatistics | null>> {
+  const figures = await readFigures(await getDatabase(), lines, startTime.getTime(), endTime.getTime() + 1);
+  return figures.map((each, at) => (each ? statisticsFrom(lines[at].targetId, each) : null));
 }
 
 interface LatestRow {
@@ -1293,10 +1235,23 @@ export async function updateTargetSortOrders(updates: { id: string; sortOrder: n
   }
 }
 
-/** The width to draw a period in: the one wanted, or an hour where part of it is only kept by the hour. */
+/**
+ * The width to draw a period in: near the one wanted, as whole hours or days
+ * once it is that wide, which the summaries can be read in. An hour at least
+ * where part of the period is only kept by the hour.
+ */
 export async function finestBucket(targetIds: readonly string[], startTime: Date, endTime: Date, wantedMs: number): Promise<number> {
-  if (wantedMs >= SUMMARY_MS) return wantedMs;
-  return (await reachesSummaries(await getDatabase(), targetIds, startTime.getTime(), endTime.getTime())) ? SUMMARY_MS : wantedMs;
+  if (wantedMs >= 0.75 * DAY_MS) return Math.max(1, Math.round(wantedMs / DAY_MS)) * DAY_MS;
+  if (wantedMs >= HOUR_MS) return Math.round(wantedMs / HOUR_MS) * HOUR_MS;
+
+  const database = await getDatabase();
+  const { readingsFrom } = await summaryState(database);
+  if (startTime.getTime() >= readingsFrom) return wantedMs;
+  const gone = await database.get(
+    'SELECT 1 FROM hourly_readings WHERE target_id = ANY(?::text[]) AND hour >= ? AND hour < ? LIMIT 1',
+    [targetIds, startTime.getTime(), Math.min(readingsFrom, endTime.getTime())]
+  );
+  return gone ? HOUR_MS : wantedMs;
 }
 
 /**
@@ -1314,9 +1269,8 @@ export async function finestBucket(targetIds: readonly string[], startTime: Date
  * Pass a `family` to read one side of a target probed over both, and a
  * `probe` to read one of the probes that measure it.
  *
- * Where the period reaches back to what is only kept by the hour, that is part
- * of it. Take `bucketMs` from `finestBucket`, or those hours are drawn as
- * points with gaps between them.
+ * Take `bucketMs` from `finestBucket`: a period in whole hours or days is read
+ * from the summaries (history.ts), and any other width from every reading.
  */
 export async function getBucketedMeasurements(
   targetId: string,
@@ -1325,59 +1279,14 @@ export async function getBucketedMeasurements(
   bucketMs: number,
   scope: ReadingScope = {}
 ): Promise<BucketedMeasurement[]> {
-  const database = await getDatabase();
+  return (await getLineBuckets([{ targetId, ...scope }], startTime, endTime, bucketMs))[0];
+}
+
+/** The same for several monitors, or several probes of one, in the order they are given. */
+export async function getLineBuckets(lines: readonly Line[], startTime: Date, endTime: Date, bucketMs: number): Promise<BucketedMeasurement[][]> {
   const width = Math.max(1000, Math.floor(bucketMs));
-  const only = readingFilter(scope);
-
-  const start = startTime.getTime();
-  const end = endTime.getTime();
-  const ofReadings = database.all<BucketRow>(
-    `SELECT
-       (timestamp / ?) * ? AS bucket_start,
-       COUNT(*)            AS samples,
-       COUNT(latency)      AS answered,
-       AVG(latency)        AS avg_latency,
-       MIN(COALESCE(latency_min, latency)) AS min_latency,
-       MAX(COALESCE(latency_max, latency)) AS max_latency,
-       -- Averaging each percentile across the probes in a bucket is an
-       -- approximation, but a faithful one for drawing: the alternative is
-       -- shipping every raw sample to recompute quantiles in the browser.
-       AVG(latency_p10) AS p10_latency,
-       AVG(latency_p25) AS p25_latency,
-       AVG(latency_p50) AS p50_latency,
-       AVG(latency_p75) AS p75_latency,
-       AVG(latency_p90) AS p90_latency,
-       AVG(COALESCE(packet_loss, 0)) AS avg_loss,
-       MAX(COALESCE(packet_loss, 0)) AS max_loss,
-       AVG(jitter)         AS avg_jitter,
-       SUM(success)        AS successes
-     FROM measurements
-     WHERE target_id = ? AND timestamp >= ? AND timestamp <= ? ${only.clause}
-     GROUP BY bucket_start
-     ORDER BY bucket_start ASC`,
-    [width, width, targetId, start, end, ...only.params]
-  );
-  const [found, further] = await Promise.all([ofReadings, reachesSummaries(database, [targetId], start, end)]);
-  const rows = further ? joinBuckets(found, await summaryBuckets(database, targetId, start, end, width, scope)) : found;
-
-  return rows.map(r => ({
-    // Centre of the bucket: a point drawn at the left edge implies the
-    // reading happened at a moment no measurement was taken.
-    timestamp: new Date(r.bucket_start + width / 2),
-    sampleCount: r.samples,
-    latency: r.avg_latency,
-    minLatency: r.min_latency,
-    maxLatency: r.max_latency,
-    p10Latency: r.p10_latency,
-    p25Latency: r.p25_latency,
-    p50Latency: r.p50_latency,
-    p75Latency: r.p75_latency,
-    p90Latency: r.p90_latency,
-    packetLoss: r.avg_loss ?? 0,
-    maxPacketLoss: r.max_loss ?? 0,
-    jitter: r.avg_jitter,
-    isOnline: r.successes > 0,
-  }));
+  const rows = await readBuckets(await getDatabase(), lines, startTime.getTime(), endTime.getTime() + 1, width);
+  return rows.map(ofLine => ofLine.map(row => bucketFrom(row, width)));
 }
 
 /**
@@ -1410,6 +1319,16 @@ export async function getResolverRounds(
   });
 }
 
+/** A line for each resolver of a DNS target over a period, in buckets of `bucketMs` (from `finestBucket`). */
+export async function getResolverSeries(target: Target, startTime: Date, endTime: Date, bucketMs: number, scope: ReadingScope = {}): Promise<ResolverSeries[]> {
+  const resolvers = target.probeConfig?.resolvers ?? [];
+  const width = Math.max(1000, Math.floor(bucketMs));
+  const read = (from: number, to: number) => getResolverRounds(target.id, new Date(from), new Date(to - 1), scope);
+  const period = { from: startTime.getTime(), to: endTime.getTime() + 1, width };
+  if (!isLong(period.from, period.to) || width % HOUR_MS !== 0) return resolverSeries(target.id, await read(period.from, period.to), width, resolvers);
+  return readResolverSeries(await getDatabase(), { targetId: target.id, ...scope }, resolvers, period, read);
+}
+
 /**
  * The blacklist readings of a check since a time, oldest first: what each said
  * of every list, for the week of listings on the check's page. Only checks that
@@ -1429,27 +1348,36 @@ export async function getBlacklistReadings(targetId: string, since: number): Pro
 }
 
 /**
- * Delete measurements older than the retention window, keeping a summary of
- * each hour of them for as long as `summaryDays` says: null for good, or
- * undefined for no summaries. Ones made before that was turned off are left.
+ * Delete measurements older than the retention window, and their summaries as
+ * well unless `summaryDays` says how long to keep those: null for good, or
+ * undefined for no longer than the readings. Ones kept from before that was
+ * turned off are left.
  *
  * Returns the number of rows removed so the caller can log it; a retention job
  * that silently does nothing is indistinguishable from one that is not running.
  */
 export async function cleanOldMeasurements(daysToKeep: number = 90, summaryDays: number | null | undefined = retention().summaries): Promise<number> {
   const database = await getDatabase();
-  const daysAgo = (days: number) => Math.floor(Date.now() - days * 24 * 60 * 60 * 1000);
-  const cutoffTime = daysAgo(daysToKeep);
+  const daysAgo = (days: number) => Math.floor(Date.now() - days * DAY_MS);
 
-  let removed = 0;
-  if (summaryDays === undefined) {
-    removed = await database.run('DELETE FROM measurements WHERE timestamp < ?', [cutoffTime]);
-  } else {
-    if (summaryDays !== null) {
-      removed = await database.run('DELETE FROM measurements WHERE timestamp < ?', [Math.min(cutoffTime, daysAgo(summaryDays))]);
-      await database.run('DELETE FROM hourly_readings WHERE hour < ?', [daysAgo(summaryDays)]);
-    }
-    removed += await summariseBefore(database, cutoffTime);
+  // Nothing goes before it has been summarised, where the summaries are kept.
+  // Where they go with the readings, a day that cannot be is no reason to keep
+  // readings that are due to go: the disk would fill.
+  await summariseDays(database).catch(error => {
+    if (summaryDays !== undefined) throw error;
+    console.error('[Database] Summarising readings failed:', error);
+  });
+  const { until, readingsFrom } = await summaryState(database);
+  const cutoff = Math.min(daysAgo(daysToKeep), summaryDays === undefined ? Infinity : until);
+  const removed = await database.run('DELETE FROM measurements WHERE timestamp < ?', [cutoff]);
+  await readingsGoneBefore(database, cutoff);
+
+  const forget = summaryDays === undefined ? { from: Math.floor(readingsFrom / DAY_MS) * DAY_MS, to: cutoff } : summaryDays === null ? null : { from: 0, to: daysAgo(summaryDays) };
+  if (forget) {
+    // By whole days, so that the hours and the days there are always agree.
+    const to = Math.floor(forget.to / DAY_MS) * DAY_MS;
+    await database.run('DELETE FROM hourly_readings WHERE hour >= ? AND hour < ?', [forget.from, to]);
+    await database.run('DELETE FROM daily_readings WHERE day >= ? AND day < ?', [forget.from, to]);
   }
 
   // A probe taken off a monitor is listed only while readings of it remain.

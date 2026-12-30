@@ -27,7 +27,7 @@ export async function readNeighbours(
     host: other.host,
     local: classifyHost(other.host) === 'hostname' ? isLocalHost(other.host) : isPrivateAddress(other.host),
     intervalMs: other.interval * 1000,
-    probes: moments.get(other.id)?.probes ?? 0,
+    measured: moments.get(other.id)?.measured ?? false,
     affected: moments.get(other.id)?.affected ?? [],
   }))
 }

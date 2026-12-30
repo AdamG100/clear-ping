@@ -12,6 +12,16 @@ export function mean(values: number[]): number | null {
   return values.reduce((sum, v) => sum + v, 0) / values.length;
 }
 
+/** The lowest of any number of values. Math.min(...values) runs out of room at about a hundred thousand. */
+export function lowest(values: readonly number[]): number | null {
+  return values.length === 0 ? null : values.reduce((low, value) => (value < low ? value : low));
+}
+
+/** The highest of any number of values. */
+export function highest(values: readonly number[]): number | null {
+  return values.length === 0 ? null : values.reduce((high, value) => (value > high ? value : high));
+}
+
 /** True median (average of the middle two for an even-sized sample). */
 export function median(values: number[]): number | null {
   if (values.length === 0) return null;

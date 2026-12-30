@@ -1,4 +1,5 @@
 import type { Database } from './connection';
+import { addDailySummaries } from './summaries';
 import { noteVersions, stepDone, stepStarted } from './upgrade-progress';
 
 /**
@@ -386,6 +387,7 @@ const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  { name: 'daily summaries', up: addDailySummaries },
 ];
 
 export const SCHEMA_VERSION = LAST_SQLITE_VERSION + MIGRATIONS.length;

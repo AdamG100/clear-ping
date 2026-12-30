@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getProbeReadings, getTargetById } from '@/lib/db/database';
+import { getTargetById } from '@/lib/db/database';
+import { getLossReadings } from '@/lib/db/loss-readings';
 import { LOSS_ANALYSIS_DAYS } from '@/lib/charts/history';
 import { windowFromQuery } from '@/lib/charts/series';
 import { initializeServer } from '@/lib/init';
@@ -27,7 +28,7 @@ export async function GET(
 
     const { searchParams } = new URL(request.url);
     const window = windowFromQuery(searchParams);
-    // Every reading is gone through one by one, so of a long period it is the newest part.
+    // One reading is looked at after another, so of a long period it is the newest part.
     const startTime = new Date(Math.max(window.start, window.end - LOSS_ANALYSIS_DAYS * 24 * 60 * 60 * 1000));
     const endTime = new Date(window.end);
     const requestedFamily = Number(searchParams.get('family'));
@@ -37,12 +38,12 @@ export async function GET(
     // Of the probe asked for; the primary one when it is not said.
     const probe = chosenProbe(target, searchParams.get('probe'));
     const [readings, neighbours] = await Promise.all([
-      getProbeReadings(id, startTime, endTime, { probe }),
+      getLossReadings(id, startTime, endTime, { probe, family }),
       readNeighbours(target, startTime, endTime, probe),
     ]);
 
     return NextResponse.json(
-      analyzeLoss(family ? readings.filter(reading => reading.family === family) : readings, {
+      analyzeLoss(readings, {
         intervalMs: target.interval * 1000,
         timeZone: isTimeZone(timeZone) ? timeZone : 'UTC',
         packetsPerProbe: countsPackets(target.probeType) ? target.probeConfig?.packets ?? DEFAULT_PING_PACKETS : null,
