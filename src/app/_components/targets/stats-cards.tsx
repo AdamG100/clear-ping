@@ -63,10 +63,14 @@ interface Figure {
   loss?: number | null
 }
 
-/** The figures along the bottom of a card, each under its label. */
+/**
+ * The figures along the bottom of a card, each under its label. Three are as
+ * wide as what they say, since a count of readings is twice as long as a
+ * percentage, and go onto a second line rather than be cut off.
+ */
 function Figures({ figures }: { figures: Figure[] }) {
   return (
-    <dl className={cn("grid grid-cols-2 gap-3", figures.length === 4 ? "@2xs/card:grid-cols-4" : figures.length === 3 ? "@2xs/card:grid-cols-3" : "@2xs/card:grid-cols-2")}>
+    <dl className={figures.length === 3 ? "flex flex-wrap justify-between gap-3" : cn("grid grid-cols-2 gap-3", figures.length === 4 && "@2xs/card:grid-cols-4")}>
       {figures.map(figure => (
         <div key={figure.label} className="flex min-w-0 flex-col gap-1">
           <dt className="text-xs text-muted-foreground">{figure.label}</dt>
