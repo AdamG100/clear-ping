@@ -20,8 +20,9 @@ import { renderTemplate, type TemplateValues } from './template';
  * Discord is told the same thing as a card (an embed with fields and a time
  * of its own), which Apprise is handed whole: see apprise.ts.
  *
- * The title is plain text. Apprise escapes it for whichever service it is
- * going to, and folds it into the body of one that has no titles.
+ * The title is plain text. Apprise folds it into the body of a service that has
+ * no titles, and there it is read as HTML (Telegram), so it goes through
+ * plainTitle first.
  */
 export interface AlertNotification {
   title: string;
@@ -68,14 +69,29 @@ const PROBES_SHOWN = 12;
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
+/** Longest a monitor's name and address are written in a message. Nothing stops an old one from being longer. */
+const NAME_MAX = 200;
+const ADDRESS_MAX = 300;
+/** Longest a message in the alert's own words comes to, once its placeholders are filled in. */
+const CUSTOM_MAX = 10_000;
+
 /**
- * `@everyone` and `@here`, broken so that they are only text.
+ * `@everyone` and `@here`, broken so that they are only text, and Mattermost's
+ * and Rocket.Chat's `@channel` and `@all`.
  *
  * Discord and others notify a whole channel for those wherever they appear in
  * a message, and a monitor is named by whoever added it. A zero-width space
  * after the `@` reads the same and pings nobody.
  */
-const defuse = (text: string) => text.replace(/@(?=everyone|here)/gi, '@​');
+const defuse = (text: string) => text.replace(/@(?=everyone|here|(?:channel|all)\b)/gi, '@​');
+
+/**
+ * A title as Apprise is handed it: with no `<` for a service that reads titles
+ * as HTML to take for the start of a tag, as in a monitor called
+ * `<a href="…">`. A look-alike and not `&lt;`, which an email's subject would
+ * show as it is written.
+ */
+const plainTitle = (text: string) => clip(defuse(text).replace(/</g, '‹'), TITLE_MAX);
 
 /** Text from a monitor or an alert, made safe to put in the HTML body. */
 const html = (text: string) =>
@@ -269,7 +285,7 @@ function single(event: AlertEvent, options: NotificationOptions): AlertNotificat
   ];
 
   return {
-    title: clip(defuse(title), TITLE_MAX),
+    title: plainTitle(title),
     body,
     type: event.transition === 'firing' ? 'failure' : 'success',
     card: card(title, description, fields, event.at),
@@ -308,7 +324,7 @@ function many(events: AlertEvent[], options: NotificationOptions): AlertNotifica
   ];
 
   return {
-    title: clip(defuse(title), TITLE_MAX),
+    title: plainTitle(title),
     body,
     type: first.transition === 'firing' ? 'failure' : 'success',
     card: card(title, `**${md(condition)}**${rest}`, fields, at),
@@ -322,7 +338,9 @@ function many(events: AlertEvent[], options: NotificationOptions): AlertNotifica
  */
 export function alertNotification(events: AlertEvent[], options: NotificationOptions = {}): AlertNotification {
   if (events.length === 0) throw new Error('A notification needs at least one event');
-  const sorted = [...events].sort((a, b) => a.targetName.localeCompare(b.targetName));
+  const sorted = events
+    .map(event => ({ ...event, targetName: clip(event.targetName, NAME_MAX), targetHost: clip(event.targetHost, ADDRESS_MAX) }))
+    .sort((a, b) => a.targetName.localeCompare(b.targetName));
   const standard = sorted.length === 1 ? single(sorted[0], options) : many(sorted, options);
   return withCustomMessage(standard, sorted, options);
 }
@@ -348,9 +366,9 @@ function withCustomMessage(standard: AlertNotification, events: AlertEvent[], op
   if (!custom) return standard;
   const values = templateValues(events, options);
   const test = options.test ? 'Test: ' : '';
-  const title = custom.title ? clip(defuse(`${test}${renderTemplate(custom.title, values)}`), TITLE_MAX) : standard.title;
+  const title = custom.title ? plainTitle(`${test}${renderTemplate(custom.title, values)}`) : standard.title;
   if (!custom.body) return { ...standard, title, ...(standard.card ? { card: { ...standard.card, title: clip(title, CARD_TITLE_MAX) } } : {}) };
-  const text = renderTemplate(custom.body, values);
+  const text = clip(renderTemplate(custom.body, values), CUSTOM_MAX);
   return {
     ...standard,
     title,
@@ -385,7 +403,7 @@ export function probeAgentNotification(
   ];
 
   return {
-    title: clip(defuse(title), TITLE_MAX),
+    title: plainTitle(title),
     body: `<p>${text}</p><ul>${listItems(details)}</ul>`,
     type: offline ? 'failure' : 'success',
     card: card(
@@ -413,7 +431,7 @@ export function plainNotification(
   type: AlertNotification['type']
 ): AlertNotification {
   return {
-    title: clip(defuse(title), TITLE_MAX),
+    title: plainTitle(title),
     body: `<p>${html(text)}</p>` + (details.length > 0 ? `<ul>${listItems(details)}</ul>` : ''),
     type,
     card: card(title, md(text), details.map(([name, value]) => ({ name: defuse(name), value: md(value) })), new Date()),

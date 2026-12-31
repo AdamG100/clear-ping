@@ -104,8 +104,8 @@ describe('a notification for one monitor', () => {
     const notification = notificationFor(
       event({ targetName: '<b>Core</b> & edge', targetHost: 'a&b.example' }, { name: '*bold* <script>x</script>' })
     )
-    // The title is plain text: Apprise escapes it for whichever service it goes to.
-    expect(notification.title).toBe('<b>Core</b> & edge: packet loss is too high')
+    // The title is plain text, but Telegram reads it as HTML: nothing in it can start a tag.
+    expect(notification.title).toBe('‹b>Core‹/b> & edge: packet loss is too high')
     expect(notification.body).toContain('<li><b>Address:</b> a&amp;b.example</li>')
     expect(notification.body).toContain('<li><b>Alert:</b> *bold* &lt;script&gt;x&lt;/script&gt;</li>')
     expect(notification.card?.fields).toContainEqual({ name: 'Alert', value: '\\*bold\\* <script\\>x</script\\>', inline: true })
@@ -116,6 +116,18 @@ describe('a notification for one monitor', () => {
     const notification = notificationFor(event({ targetName: '@everyone' }, { name: 'tell @here' }))
     expect(notification.title).toBe('@​everyone: packet loss is too high')
     expect(JSON.stringify(notification)).not.toMatch(/@(everyone|here)/)
+
+    const mattermost = notificationFor(event({ targetName: '@channel @ALL' }))
+    expect(JSON.stringify(mattermost)).not.toMatch(/@(channel|all)/i)
+    // Only the whole word is a mention.
+    expect(notificationFor(event({ targetName: 'ops@allied.example' })).title).toContain('ops@allied.example')
+  })
+
+  it('keeps a message to a size a service will take, however long a name or its own words are', () => {
+    const long = 'x'.repeat(100_000)
+    expect(JSON.stringify(notificationFor(event({ targetName: long, targetHost: long }))).length).toBeLessThan(10_000)
+    const custom = alertNotification([event({ targetName: long }, { actions: [{ type: 'message', body: '{monitor} '.repeat(150) }] })])
+    expect(custom.body.length).toBeLessThan(25_000)
   })
 
   it('keeps the title within what a service will take', () => {

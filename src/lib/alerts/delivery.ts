@@ -102,6 +102,44 @@ export function redactNotifyUrl(url: string): string {
 /** Several URLs run together, which Apprise takes apart itself: `discord://a/b,json://c`. */
 const NEXT_URL = /[\s,;]+(?=[a-z0-9]+:\/\/)/i;
 
+/**
+ * Services whose `template=` is the name of a message kept with the service.
+ * For every other it is a file, or a web address, that Apprise opens from the
+ * machine ClearPing runs on and sends on: whoever writes an alert's URL would
+ * be choosing files on the server to read.
+ */
+const TEMPLATE_IS_AN_ID = new Set(['awswhatsapp', 'notifyre', 'onesignal', 'pushplus', 'wecom', 'sendgrid', 'sendpulse', 'whatsapp'])
+
+/** The name of a setting in a URL as Apprise reads it: decoded, and whatever its case. */
+function settingName(pair: string): string {
+  // A `+` is a space, but for one in front, which says what kind of setting it is.
+  const name = pair.split('=', 1)[0].replace(/(?!^)\+/g, ' ')
+  // Spaces and control characters go: Apprise drops more kinds of them than trim() does.
+  const bare = (text: string) => text.replace(/[\p{C}\p{Z}]+/gu, '').toLowerCase()
+  try {
+    return bare(decodeURIComponent(name))
+  } catch {
+    return bare(name)
+  }
+}
+
+/** The URLs one by one, each without a `template=` that would have Apprise read a file or fetch an address. */
+export function withoutTemplateFiles(urls: string): string[] {
+  return urls.split(NEXT_URL).map(url => {
+    const query = url.indexOf('?')
+    if (query === -1 || TEMPLATE_IS_AN_ID.has(url.slice(0, Math.max(0, url.indexOf('://'))).toLowerCase())) return url
+    // `;` parts settings as `&` does.
+    const settings = url.slice(query + 1).split(/[&;]/)
+    const kept = settings.filter(pair => settingName(pair) !== 'template')
+    return kept.length === settings.length ? url : `${url.slice(0, query)}${kept.length > 0 ? `?${kept.join('&')}` : ''}`
+  })
+}
+
+/** Whether a URL has such a `template=`. */
+export function readsTemplateFile(urls: string): boolean {
+  return withoutTemplateFiles(urls).join('') !== urls.split(NEXT_URL).join('')
+}
+
 /** A host as a browser reads it, whatever way it was written: `2852039166` is `169.254.169.254`. Null if it is not one. */
 function readHost(text: string): string | null {
   try {

@@ -75,6 +75,10 @@ These close what that leaves:
   request on to another address (a redirect) is followed, so only send alerts to
   servers you trust. With sign-in off, anyone who can reach ClearPing can still
   point an alert at another machine on your network: another reason to turn it on.
+- **Monitors do not connect to those addresses either,** whether over HTTP, SSL,
+  TCP, a game's query, DNS over HTTPS or DNS over TLS.
+- **An alert's URL cannot name a file on the server** for the message to be made
+  from (Apprise's `template=`).
 - **Pages cannot be framed by other sites,** and run only the scripts ClearPing
   wrote for them. Over HTTPS, browsers are told to keep using it.
 

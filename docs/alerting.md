@@ -258,9 +258,14 @@ Two examples of what that is for:
   address, group and alert side by side, the probes on lines of their own,
   and the time shown in each reader's own zone. It is posted with the name and
   picture set under **Settings → Notifications**; left empty, the webhook's own
-  name and Apprise's icons are used. A URL with a `template=` of its own keeps
-  it. Slack and Teams get a coloured attachment or card from Apprise whatever
-  the format.
+  name and Apprise's icons are used. Slack and Teams get a coloured attachment or
+  card from Apprise whatever the format.
+- **A URL cannot bring a file of its own.** Apprise can lay a message out from a
+  file named in the URL (`template=`), which it would read from the machine
+  ClearPing runs on. ClearPing refuses such a URL when an alert is saved, and
+  leaves that part out of one saved before. For wording of your own, give the
+  alert its own title and message. Services where `template=` is the name of a
+  message kept with the service, such as SendGrid, are not affected.
 - **A JSON endpoint that wants plain text.** `jsons://host/path?format=text`.
   The body it receives is Apprise's:
 

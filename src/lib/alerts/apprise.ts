@@ -4,7 +4,7 @@ import { tmpdir } from 'os';
 import path from 'path';
 import { isMachineOnlyAddress } from '@/lib/probes/host';
 import { resolveHost } from '@/lib/probes/resolve';
-import { isDiscordUrl, notifyHosts, reachesMachineOnly, withEmbeds } from './delivery';
+import { isDiscordUrl, notifyHosts, reachesMachineOnly, readsTemplateFile, withEmbeds, withoutTemplateFiles } from './delivery';
 import type { AlertNotification, NotificationCard } from './message';
 import type { NotificationSender } from './sender';
 
@@ -225,12 +225,12 @@ export function asciiJson(value: unknown): string {
 /**
  * The URLs as Apprise is handed them, each Discord one with its message
  * written to a file for Apprise's `template=`, which posts it as it stands.
- * A URL that names a template of its own keeps it. Returns the folder the
- * files are in, for it to be removed once Apprise is done.
+ * No URL names a template of its own by now: see withoutTemplateFiles. Returns
+ * the folder the files are in, for it to be removed once Apprise is done.
  */
 async function prepareUrls(urls: string[], notification: AlertNotification, sender: NotificationSender): Promise<{ urls: string[]; folder: string | null }> {
   const card = notification.card;
-  const discord = (url: string) => !!card && isDiscordUrl(url) && !paramOf(url, 'template');
+  const discord = (url: string) => !!card && isDiscordUrl(url);
   if (!urls.some(discord)) return { urls: urls.map(withEmbeds), folder: null };
 
   const folder = await mkdtemp(path.join(tmpdir(), 'clearping-notify-'));
@@ -289,7 +289,7 @@ export async function sendNotification(
 ): Promise<DeliveryResult> {
   // One saved before these were refused is not sent to either.
   const refused = await Promise.all(urls.map(leadsToMachineOnly));
-  const usable = urls.filter((_, index) => !refused[index]);
+  const usable = urls.filter((_, index) => !refused[index]).flatMap(withoutTemplateFiles);
   if (usable.length === 0 && urls.length > 0) return { ok: false, detail: 'ClearPing will not send to a link-local or cloud metadata address' };
 
   const prepared = await prepareUrls(usable, notification, sender);
@@ -326,6 +326,10 @@ export async function checkNotifyUrls(urls: string[]): Promise<DeliveryResult> {
   if (urls.length === 0) return { ok: true };
   if ((await Promise.all(urls.map(leadsToMachineOnly))).includes(true)) {
     return { ok: false, detail: 'A notification URL points at a link-local or cloud metadata address, which ClearPing will not send to' };
+  }
+
+  if (urls.some(readsTemplateFile)) {
+    return { ok: false, detail: 'A notification URL has a template= in it, which would have ClearPing read a file or fetch an address of its own. Take it out: ClearPing lays the message out itself' };
   }
 
   const run = await runApprise(['--dry-run', '-v'], urls);

@@ -81,6 +81,13 @@ describe('without Apprise installed', () => {
     process.env.CLEARPING_APPRISE_BIN = '/nowhere/apprise-is-not-here'
     expect(await checkNotifyUrls(['pigeon://coop'])).toEqual({ ok: true })
   })
+
+  it('does not let one be saved that names a file for the message', async () => {
+    process.env.CLEARPING_APPRISE_BIN = '/nowhere/apprise-is-not-here'
+    const checked = await checkNotifyUrls(['discord://1/a?template=/etc/hostname'])
+    expect(checked.ok).toBe(false)
+    expect(checked.detail).toContain('template=')
+  })
 })
 
 /**
