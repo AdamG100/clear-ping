@@ -241,13 +241,31 @@ function isPostgres(pid: number): boolean {
   }
 }
 
+/**
+ * Whether what is at the place a pid file names can only be the server that
+ * wrote it. The file outlives a server that was killed, and its socket was in
+ * the temporary folder, where anyone on the machine could put something else by
+ * that name since. The password is only for a folder that belongs to whoever
+ * the database does and that nobody else can open. On Windows, where it is a
+ * port, the process has to be there still.
+ */
+export function placeIsOurs(dir: string, found: { pid: number; socketDir: string }): boolean {
+  if (WINDOWS || !found.socketDir) return isPostgres(found.pid);
+  try {
+    const place = fs.lstatSync(found.socketDir);
+    return place.isDirectory() && place.uid === fs.statSync(dir).uid && (place.mode & 0o077) === 0;
+  } catch {
+    return false;
+  }
+}
+
 /** A server already running on these files, once it answers. */
 async function alreadyRunning(dir: string, patience: number): Promise<Connection | null> {
   const until = Date.now() + patience;
   for (;;) {
     const file = readPidFile(dir);
     if (!file) return null;
-    const connection = connectionTo(dir);
+    const connection = placeIsOurs(dir, file) ? connectionTo(dir) : null;
     if (connection && (await answers(connection))) return connection;
     if (!isPostgres(file.pid) || Date.now() >= until) return null;
     await wait(250);
