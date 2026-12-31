@@ -3,6 +3,7 @@ import http from 'http';
 import http2 from 'http2';
 import https from 'https';
 import net, { isIP } from 'net';
+import type { Readable } from 'stream';
 import tls from 'tls';
 import type { DnsRecordType, DnsResolver } from '@/types/probe';
 import { parseDohServer, parseDotServer } from './resolvers';
@@ -230,6 +231,9 @@ async function dotSession(
   };
 }
 
+/** The longest framed reply there can be: two bytes of length and what they can count to. */
+const MAX_DOT_REPLY_BYTES = 2 + 65_535;
+
 async function openDotLink(where: { host: string; port: number }, timeout: number): Promise<Link> {
   const socket = await new Promise<tls.TLSSocket>((resolve, reject) => {
     const connecting = tls.connect({
@@ -268,11 +272,17 @@ async function openDotLink(where: { host: string; port: number }, timeout: numbe
 
   socket.on('data', (chunk: Buffer) => {
     received = Buffer.concat([received, chunk]);
-    const framed = unframeMessage(received);
-    if (!framed || !waiting) return;
-    received = Buffer.from(framed.rest);
-    waiting.resolve(framed.message);
-    waiting = null;
+    const framed = waiting ? unframeMessage(received) : null;
+    if (framed && waiting) {
+      received = Buffer.from(framed.rest);
+      waiting.resolve(framed.message);
+      waiting = null;
+    }
+    // One question, one reply: a resolver that keeps sending is not kept listening to.
+    if (received.length > MAX_DOT_REPLY_BYTES) {
+      lost('Resolver sent more than a DNS reply holds');
+      socket.destroy();
+    }
   });
   socket.on('error', error => lost(error.message || CLOSED_BY_RESOLVER));
   socket.on('close', () => lost(CLOSED_BY_RESOLVER));
@@ -349,9 +359,9 @@ function connectDoh(url: URL, timeout: number): Promise<{ socket: net.Socket; ht
   });
 }
 
-/** Gather a reply's body, refusing one too long to be a DNS message. */
+/** Gather a reply's body, refusing one too long to be a DNS message as soon as it is. */
 function collectReply(
-  stream: NodeJS.ReadableStream,
+  stream: Readable,
   status: () => number | undefined,
   resolve: (reply: Buffer) => void,
   reject: (error: Error) => void
@@ -361,12 +371,16 @@ function collectReply(
 
   stream.on('data', (chunk: Buffer) => {
     size += chunk.length;
-    if (size <= MAX_DOH_REPLY_BYTES) chunks.push(chunk);
+    if (size <= MAX_DOH_REPLY_BYTES) {
+      chunks.push(chunk);
+      return;
+    }
+    reject(new Error('Resolver sent more than a DNS reply holds'));
+    stream.destroy();
   });
   stream.on('error', reject);
   stream.on('end', () => {
     if (status() !== 200) reject(new Error(`Resolver answered HTTP ${status() ?? 'nothing'}`));
-    else if (size > MAX_DOH_REPLY_BYTES) reject(new Error('Resolver sent more than a DNS reply holds'));
     else resolve(Buffer.concat(chunks));
   });
 }
@@ -433,10 +447,14 @@ async function openDohLink(url: URL, timeout: number): Promise<Link> {
           const stream = session.request({ ':method': 'POST', ':path': url.pathname + url.search, ...headersFor(body) });
           let status: number | undefined;
 
-          stream.setTimeout(timeout, () => {
-            stream.close(http2.constants.NGHTTP2_CANCEL);
+          // For the whole answer, not from one byte to the next: a resolver
+          // that sends a byte now and then is never quiet for long, and would
+          // keep the probe waiting for as long as it liked.
+          const timer = setTimeout(() => {
             reject(new Error(`No answer within ${timeout}ms`));
-          });
+            stream.close(http2.constants.NGHTTP2_CANCEL);
+          }, timeout);
+          stream.on('close', () => clearTimeout(timer));
           stream.on('response', responseHeaders => {
             status = Number(responseHeaders[':status']);
           });

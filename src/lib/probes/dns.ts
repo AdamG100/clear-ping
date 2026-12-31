@@ -28,6 +28,9 @@ const DEFAULTS = {
   interval: 50,
 } as const;
 
+/** Answers named in the reason a reading failed. */
+const ANSWERS_NAMED = 6;
+
 /** How much of an answer is kept for display: a TXT lookup can return dozens of long records. */
 const sample = (answers: string[], records = 6, letters = 120) =>
   answers.slice(0, records).map(answer => answer.slice(0, letters));
@@ -70,7 +73,8 @@ function failureOf(outcome: QueryOutcome, asking: Asking): string | null {
     return `No ${asking.recordType} record for ${asking.mustExist}`;
   }
   if (asking.expectedAnswer && !answersInclude(outcome.answers, asking.expectedAnswer, asking.recordType)) {
-    const got = outcome.answers.length > 0 ? outcome.answers.join(', ') : 'no records';
+    const more = outcome.answers.length > ANSWERS_NAMED ? ` and ${outcome.answers.length - ANSWERS_NAMED} more` : '';
+    const got = outcome.answers.length > 0 ? sample(outcome.answers, ANSWERS_NAMED).join(', ') + more : 'no records';
     return `Unexpected answer: got ${got}, expected ${asking.expectedAnswer}`;
   }
   return null;
