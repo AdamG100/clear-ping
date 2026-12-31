@@ -12,6 +12,7 @@ import { useToast } from '@/components/notifications'
 import { buildSidebarLayout, groupsInOrder } from '@/lib/targets/sidebar-layout'
 import { definitionOf, measurementKey } from '@/lib/targets/definition'
 import { probeIdsOf } from '@/lib/targets/probes'
+import { sendsSomething, whatItDoes } from '@/lib/targets/summary'
 import type { ProbeAgentSummary } from '@/types/probe-agent'
 import { probeSummaries } from '../targets/probe-checklist'
 import {
@@ -179,6 +180,7 @@ function ImportPreview({ decoding, existing, onImport }: ImportProps & { decodin
       group: target.group,
       sortOrder: index,
       note: monitored.has(measurementKey(target)) ? 'Already here' : undefined,
+      detail: whatItDoes(target),
     }))
   }, [decoded, monitored])
 
@@ -190,6 +192,7 @@ function ImportPreview({ decoding, existing, onImport }: ImportProps & { decodin
     return <Alert tone="danger" title="This cannot be imported">{decoded.error}</Alert>
   }
 
+  const sending = decoded.targets.filter(sendsSomething).length
   const alreadyHere = offered.filter(target => target.note).length
 
   const importTicked = async () => {
@@ -207,7 +210,13 @@ function ImportPreview({ decoding, existing, onImport }: ImportProps & { decodin
           {alreadyHere > 0 && ` ${alreadyHere} of them ${alreadyHere === 1 ? 'is' : 'are'} monitored here already, and start unticked.`}
           {decoded.skipped > 0 && ` ${decoded.skipped} more could not be read and ${decoded.skipped === 1 ? 'was' : 'were'} left out.`}
         </p>
-        <TargetChecklist targets={offered} groupOrders={[]} selected={selected} onChange={setSelected} />
+        {sending > 0 && (
+          <Alert tone="warning" title={`${plural(sending)} ${sending === 1 ? 'sends' : 'send'} something`}>
+            Under each name is what it does. {sending === 1 ? 'One sends' : 'These send'} headers, a body or a request that can change
+            something, every time a reading is taken. Import {sending === 1 ? 'it' : 'them'} only if you know what {sending === 1 ? 'it is' : 'they are'} for.
+          </Alert>
+        )}
+        <TargetChecklist targets={offered} groupOrders={[]} selected={selected} onChange={setSelected} maxHeight="20rem" />
       </div>
 
       <div className="space-y-2">

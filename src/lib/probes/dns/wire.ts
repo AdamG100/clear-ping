@@ -56,19 +56,28 @@ export function encodeQuery(name: string, type: DnsRecordType, id = 0): Buffer {
   return message
 }
 
+/** The longest a name can be, its label lengths counted, by the DNS standard. */
+const MAX_NAME_BYTES = 255
+/** More pointers than an honest name follows: each leads to at least one label, and a name holds 127 at most. */
+const MAX_POINTERS = 127
+
 /**
  * Read a name starting at `offset`. Names are compressed: any part of one may
  * be a pointer back to where the same letters already appear in the message.
  * Returns the name and the offset of whatever follows it.
+ *
+ * Held to the length a name can be. Thousands of records can point at one
+ * name, so a long one in a small reply would unpack into tens of megabytes and
+ * take seconds to read, with everything else in the process waiting.
  */
 function readName(message: Buffer, offset: number): { name: string; next: number } {
   const labels: string[] = []
   let position = offset
   let next = -1
+  let size = 0
+  let pointers = 0
 
-  // A message cannot hold more labels than it has bytes; more jumps than that
-  // is a pointer leading back to itself.
-  for (let steps = 0; steps <= message.length; steps++) {
+  for (;;) {
     const length = message[position]
     if (length === undefined) throw new Error('DNS reply ends in the middle of a name')
 
@@ -79,16 +88,19 @@ function readName(message: Buffer, offset: number): { name: string; next: number
     if ((length & 0xc0) === 0xc0) {
       if (position + 1 >= message.length) throw new Error('DNS reply ends in the middle of a name')
       if (next === -1) next = position + 2
+      // That many is a pointer leading back to itself, or as good as.
+      if (++pointers > MAX_POINTERS) throw new Error('DNS reply has a name that never ends')
       position = ((length & 0x3f) << 8) | message[position + 1]
       continue
     }
 
     const end = position + 1 + length
     if (end > message.length) throw new Error('DNS reply ends in the middle of a name')
+    size += 1 + length
+    if (size >= MAX_NAME_BYTES) throw new Error('DNS reply has a name longer than a name can be')
     labels.push(message.toString('ascii', position + 1, end))
     position = end
   }
-  throw new Error('DNS reply has a name that never ends')
 }
 
 /** An IPv6 address the way it is usually written: no leading zeros, the longest run of them folded. */

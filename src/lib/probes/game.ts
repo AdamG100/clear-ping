@@ -4,7 +4,7 @@ import { udpQueryFormat, type UdpQueryFormat } from './game/query';
 import { classifyHost, normalizeHost, type AddressFamily } from './host';
 import { minecraftPing } from './game/minecraft';
 import { elapsedSince, failedProbe, pause, summarizeProbe } from './result';
-import { resolveHost } from './resolve';
+import { machineOnlyProblem, resolveHost } from './resolve';
 import { logReading } from './log';
 
 /**
@@ -171,6 +171,9 @@ export async function executeGameProbe(
     );
   }
 
+  const refused = machineOnlyProblem(trimmedHost);
+  if (refused) return failedProbe(targetId, timestamp, refused);
+
   let address = trimmedHost;
   let family: AddressFamily = kind === 'ipv6' ? 6 : 4;
 
@@ -182,6 +185,8 @@ export async function executeGameProbe(
       console.log(`[Game] ${trimmedHost}:${port}: ${resolved.error}`);
       return failedProbe(targetId, timestamp, resolved.error);
     }
+    const refusedToo = machineOnlyProblem(trimmedHost, resolved.addresses);
+    if (refusedToo) return failedProbe(targetId, timestamp, refusedToo);
     address = resolved.address;
     family = resolved.family;
   }

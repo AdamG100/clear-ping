@@ -10,6 +10,9 @@ import type { CertificateReading } from '@/types/probe';
 
 const DAY_MS = 86_400_000;
 
+/** As long as a DNS name can be. A certificate can hold far longer names, and what is read here is kept with every reading. */
+const MAX_NAME = 255;
+
 /** The parts of a peer certificate Node gives that are read here. */
 export interface PeerCertificateLike {
   subject?: Record<string, string | string[] | undefined>;
@@ -21,7 +24,7 @@ export interface PeerCertificateLike {
 
 /** A name from a certificate's subject or issuer: its organisation if it has one, otherwise its common name. */
 function nameOf(entry: PeerCertificateLike['subject'], prefer: 'O' | 'CN'): string | undefined {
-  const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value)?.trim() || undefined;
+  const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value)?.trim().slice(0, MAX_NAME) || undefined;
   return prefer === 'O' ? first(entry?.O) ?? first(entry?.CN) : first(entry?.CN) ?? first(entry?.O);
 }
 
@@ -50,7 +53,7 @@ export function readCertificate(peer: PeerCertificateLike | undefined, now: numb
     issuer: nameOf(peer.issuer, 'O'),
     ...(validFrom !== undefined ? { validFrom } : {}),
     ...(validTo !== undefined ? { validTo, daysLeft: Math.round(((validTo - now) / DAY_MS) * 10) / 10 } : {}),
-    altNames: altNamesOf(peer.subjectaltname).slice(0, 20),
+    altNames: altNamesOf(peer.subjectaltname).slice(0, 20).map(name => name.slice(0, MAX_NAME)),
   };
 }
 

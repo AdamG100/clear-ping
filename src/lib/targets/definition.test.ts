@@ -12,6 +12,13 @@ describe('validateTargetDefinition', () => {
     })
   })
 
+  it('takes a name and a group of a length anyone would write, and no longer', () => {
+    const given = (change: object) => validateTargetDefinition({ name: 'a', host: 'example.com', probeType: 'ping', interval: 60, ...change })
+    expect(given({ name: 'n'.repeat(200), group: 'g'.repeat(200) }).ok).toBe(true)
+    expect(given({ name: 'n'.repeat(201) })).toEqual({ ok: false, error: "A monitor's name can be at most 200 characters" })
+    expect(given({ group: 'g'.repeat(201) })).toEqual({ ok: false, error: "A group's path can be at most 200 characters" })
+  })
+
   it('takes an ARP target over IPv4 only', () => {
     expect(validateTargetDefinition({ name: 'Printer', host: 'printer.lan', probeType: 'arp', interval: 60 }).ok).toBe(true)
     expect(validateTargetDefinition({ name: 'Printer', host: 'printer.lan', probeType: 'arp', interval: 60, ipVersion: 'ipv4' }).ok).toBe(true)

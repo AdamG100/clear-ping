@@ -5,9 +5,11 @@ import {
   describeCondition,
   notifyUrlLabel,
   parseNotifyUrls,
+  readsTemplateFile,
   redactNotifyUrl,
   restoreRedacted,
   withEmbeds,
+  withoutTemplateFiles,
 } from './delivery'
 
 describe('parseNotifyUrls', () => {
@@ -108,6 +110,29 @@ describe('withEmbeds', () => {
   it('leaves every other service as it is', () => {
     for (const url of ['slack://T/B/C', 'https://hooks.slack.com/services/T/B/X', 'tgram://bot/chat', 'jsons://example.com/discord/x']) {
       expect(withEmbeds(url)).toBe(url)
+    }
+  })
+})
+
+describe('withoutTemplateFiles', () => {
+  it('takes a template= out however it is written, and leaves the rest of the URL', () => {
+    expect(withoutTemplateFiles('discord://1/a?template=/etc/passwd')).toEqual(['discord://1/a'])
+    expect(withoutTemplateFiles('discord://1/a?ping=x&Template=http://localhost/x&format=text')).toEqual(['discord://1/a?ping=x&format=text'])
+    for (const name of ['TEMPLATE', '%74emplate', 'template%20', '+template', 'template+', 'template%1C', '%C2%85template']) {
+      const url = `slack://a/b/c?x=1;${name}=file.json`
+      // A plus in front makes it a header to send, which is not a file.
+      expect(readsTemplateFile(url), name).toBe(name !== '+template')
+    }
+  })
+
+  it('takes apart several URLs written as one', () => {
+    expect(withoutTemplateFiles('sendgrid://k:a@b.example?template=id, discord://1/a?template=x')).toEqual(['sendgrid://k:a@b.example?template=id', 'discord://1/a'])
+  })
+
+  it('leaves alone a URL with none, and one where it is the name of a message the service keeps', () => {
+    for (const url of ['discord://1/a', 'json://h.example/template?a=template', 'sendgrid://k:a@b.example?template=id']) {
+      expect(withoutTemplateFiles(url)).toEqual([url])
+      expect(readsTemplateFile(url)).toBe(false)
     }
   })
 })

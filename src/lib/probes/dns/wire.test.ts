@@ -87,6 +87,22 @@ describe('decodeReply', () => {
     const loop = Buffer.concat([whole.subarray(0, 12), pointer(12), whole.subarray(14)])
     expect(() => decodeReply(loop, 'A')).toThrow()
   })
+
+  it('reads a name as long as one can be, and refuses a longer one', () => {
+    const longest = [63, 63, 63, 61].map(length => 'a'.repeat(length)).join('.')
+    expect(decodeReply(reply('example.com', 'NS', [wireRecord('NS', name(longest))]), 'NS').answers).toEqual([longest])
+    expect(() => decodeReply(reply('example.com', 'NS', [wireRecord('NS', name(`${longest}a`))]), 'NS')).toThrow('longer than a name can be')
+  })
+
+  it('gives up at once on a reply made to unpack into something enormous', () => {
+    // One very long name, and thousands of records that each point at it.
+    const long = name(Array.from({ length: 200 }, () => 'a'.repeat(60)).join('.'))
+    const records = Array.from({ length: 3000 }, () => wireRecord('NS', pointer(12)))
+    const message = reply('example.com', 'NS', [wireRecord('NS', long), ...records])
+    const began = performance.now()
+    expect(() => decodeReply(message, 'NS')).toThrow()
+    expect(performance.now() - began).toBeLessThan(200)
+  })
 })
 
 describe('framing for DNS over TLS', () => {

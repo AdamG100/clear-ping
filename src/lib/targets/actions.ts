@@ -5,6 +5,7 @@ import { runProbes } from '../probe-agents/client';
 import { measurementFrom, worstOf } from '../probes/result';
 import { isNotRecorded } from '../probes/unrecorded';
 import { getScheduler } from '../scheduler';
+import { Slots } from '../slots';
 import { agentIdOf, primaryProbeOf, probeOf } from './probes';
 import { recordPairRound } from './store';
 import type { ProbeId } from '@/types/probe-agent';
@@ -104,12 +105,15 @@ export function probeNow(target: Target, probes: ProbeId[] = [primaryProbeOf(tar
   const key = `${target.id}:${[...probes].sort().join(',')}`;
   const running = roundsRunning.get(key);
   if (running) return running;
-  const round = takeRound(target, probes).finally(() => roundsRunning.delete(key));
+  const round = rounds.run(() => takeRound(target, probes)).finally(() => roundsRunning.delete(key));
   roundsRunning.set(key, round);
   return round;
 }
 
 const roundsRunning = new Map<string, Promise<ProbedNow>>();
+/** Readings asked for by hand that are taken at once; as many as the scheduler takes of a kind. */
+const MAX_ROUNDS = 8;
+const rounds = new Slots(MAX_ROUNDS);
 
 async function takeRound(target: Target, probes: ProbeId[]): Promise<ProbedNow> {
   // One round from each probe asked for, side by side; the first to fail

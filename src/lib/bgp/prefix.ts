@@ -181,6 +181,14 @@ export function isPublicAddress(address: string): boolean {
   return isAddress(address) && !NOT_PUBLIC.some(range => addressIn(address, range))
 }
 
+/** The ranges of NOT_PUBLIC that somebody's own network uses, rather than ones kept for writing examples with. */
+const PRIVATE_RANGES = NOT_PUBLIC.filter(range => !['192.0.2.0/24', '198.51.100.0/24', '203.0.113.0/24', '2001:db8::/32'].includes(range))
+
+/** Whether an address or prefix is inside a private range: one that only means something on the network it is on. */
+export function isPrivateRange(text: string): boolean {
+  return PRIVATE_RANGES.some(range => (isPrefix(text) ? prefixWithin(text, range) : addressIn(text, range)))
+}
+
 /** The first address in a prefix after its network address: somewhere in it to trace to. */
 export function firstHost(prefix: string): string | null {
   const parsed = parsePrefix(prefix)

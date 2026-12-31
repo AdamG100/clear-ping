@@ -1,5 +1,5 @@
 import type { IpVersion, ProbeConfig, ProbeType, Target, TargetDefinition } from '@/types/probe'
-import { normalizeGroupPath } from './group-path'
+import { MAX_GROUP_PATH_LENGTH, normalizeGroupPath } from './group-path'
 import { parseBlacklistTarget } from '../probes/blacklist/address'
 import { classifyHost, IP_VERSIONS, isIpVersion, isValidHost, normalizeHost } from '../probes/host'
 import { ipVersionProblem, isProbeType, PROBE_TYPES, validateProbeConfig } from '../probes/config'
@@ -14,6 +14,19 @@ import { hasOwnCadence, readingEvery } from './cadence'
  * Pure, with no Node imports: an import is checked in the browser before it is
  * offered, and again by the server before it is stored.
  */
+
+/** Longer than any name anyone would read, and short enough for a list and a notification. */
+export const MAX_NAME_LENGTH = 200
+
+/** Why a name is too long to be given to a monitor, or null when it is not. */
+export function nameProblem(name: string): string | null {
+  return name.length > MAX_NAME_LENGTH ? `A monitor's name can be at most ${MAX_NAME_LENGTH} characters` : null
+}
+
+/** The same for the group it is in, which is a path of names. */
+export function groupProblem(group: string): string | null {
+  return group.length > MAX_GROUP_PATH_LENGTH ? `A group's path can be at most ${MAX_GROUP_PATH_LENGTH} characters` : null
+}
 
 export type DefinitionValidation =
   | { ok: true; target: TargetDefinition }
@@ -36,6 +49,9 @@ export function validateTargetDefinition(raw: unknown): DefinitionValidation {
   if (!name || !host || !probeType || !(interval || hasOwnCadence(probeType as ProbeType))) {
     return { ok: false, error: 'Missing required fields' }
   }
+
+  const longName = nameProblem(name)
+  if (longName) return { ok: false, error: longName }
 
   if (!isProbeType(probeType)) {
     return { ok: false, error: `Invalid probe type. Expected one of: ${PROBE_TYPES.join(', ')}` }
@@ -68,6 +84,8 @@ export function validateTargetDefinition(raw: unknown): DefinitionValidation {
   if (!config.ok) return config
 
   const group = typeof input.group === 'string' ? normalizeGroupPath(input.group) : ''
+  const longGroup = groupProblem(group)
+  if (longGroup) return { ok: false, error: longGroup }
 
   return {
     ok: true,

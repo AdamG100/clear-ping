@@ -44,6 +44,12 @@ describe('readCertificate', () => {
     expect(altNamesOf('DNS:a.example.net, IP Address:192.0.2.1, email:x@example.net')).toEqual(['a.example.net', '192.0.2.1'])
     expect(altNamesOf(undefined)).toEqual([])
   })
+
+  it('keeps no name longer than a name can be, since it is kept with every reading', () => {
+    const long = 'a'.repeat(5000)
+    const certificate = readCertificate({ ...peerOf(LEAF), subject: { CN: long }, issuer: { O: long }, subjectaltname: Array(30).fill(`DNS:${long}`).join(', ') }, NOW)!
+    expect(JSON.stringify(certificate).length).toBeLessThan(6500)
+  })
 })
 
 describe('certificateProblem', () => {

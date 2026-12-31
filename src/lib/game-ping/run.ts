@@ -1,4 +1,5 @@
 import type { ProbeId } from '@/types/probe-agent'
+import { Slots } from '@/lib/slots'
 import { ProbeAgentUnavailableError, runProbes } from '../probe-agents/client'
 import { probeFor, type GameRegion, type RegionReading } from './catalogue'
 
@@ -27,26 +28,11 @@ export class GamePingBusyError extends Error {
   }
 }
 
-let running = 0
-const waiting: (() => void)[] = []
-
-async function withSlot<T>(work: () => Promise<T>): Promise<T> {
-  if (running >= MAX_RUNNING) {
-    if (waiting.length >= MAX_WAITING) throw new GamePingBusyError()
-    await new Promise<void>(resolve => waiting.push(resolve))
-  }
-  running++
-  try {
-    return await work()
-  } finally {
-    running--
-    waiting.shift()?.()
-  }
-}
+const slots = new Slots(MAX_RUNNING, MAX_WAITING, () => new GamePingBusyError())
 
 export function testRegion(gameId: string, region: GameRegion, probe: ProbeId): Promise<RegionReading> {
   const { probeType, probeConfig } = probeFor(region.method)
-  return withSlot(async () => {
+  return slots.run(async () => {
     try {
       const [result] = await runProbes(
         {
