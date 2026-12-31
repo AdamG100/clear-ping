@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getTargetById, updateTarget, deleteTarget, pruneEmptyGroups } from '@/lib/db/database';
 import { parseBlacklistTarget } from '@/lib/probes/blacklist/address';
 import { IP_VERSIONS, isIpVersion, isValidHost, normalizeHost } from '@/lib/probes/host';
+import { groupProblem, nameProblem } from '@/lib/targets/definition';
 import { ipVersionProblem, isProbeType, PROBE_TYPES, validateProbeConfig } from '@/lib/probes/config';
 import { getScheduler } from '@/lib/scheduler';
 import { initializeServer } from '@/lib/init';
@@ -59,6 +60,9 @@ export async function PATCH(
     if (body.name !== undefined) {
       const name = String(body.name).trim();
       if (!name) return NextResponse.json({ error: 'Name cannot be empty' }, { status: 400 });
+      // One that was given a longer name before keeps it while other things are changed.
+      const problem = nameProblem(name);
+      if (problem && (await getTargetById(id))?.name !== name) return NextResponse.json({ error: problem }, { status: 400 });
       updates.name = name;
     }
 
@@ -120,6 +124,8 @@ export async function PATCH(
       // An empty group is a real value here: it is how a target is taken out
       // of its group. Mapping it to undefined made the update skip the field.
       updates.group = body.group ? String(body.group).trim() : '';
+      const problem = groupProblem(updates.group);
+      if (problem && (await getTargetById(id))?.group !== updates.group) return NextResponse.json({ error: problem }, { status: 400 });
     }
 
     // Null moves it back to being probed from this server.
