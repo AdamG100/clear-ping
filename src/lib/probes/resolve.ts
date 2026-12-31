@@ -1,5 +1,8 @@
+import dns from 'dns'
 import { lookup } from 'dns/promises'
+import type { LookupFunction } from 'net'
 import type { AddressFamily, ProbeIpVersion } from '@/types/probe'
+import { isMachineOnlyAddress } from './host'
 
 /**
  * Name resolution for domain targets.
@@ -95,6 +98,32 @@ export async function resolveHost(
   } finally {
     clearTimeout(timer)
   }
+}
+
+/**
+ * Why a connection is not made to `host`, given what it resolved to, or null
+ * when it may be. See isMachineOnlyAddress: these are where a cloud provider
+ * hands out the machine's own credentials, and nothing worth monitoring.
+ */
+export function machineOnlyProblem(host: string, resolved: readonly string[] = []): string | null {
+  if (isMachineOnlyAddress(host)) return 'ClearPing does not make requests to link-local addresses'
+  if (resolved.some(isMachineOnlyAddress)) return `${host} resolves to a link-local address, which ClearPing does not make requests to`
+  return null
+}
+
+/**
+ * Looks a name up for a socket, which is not connected when the name leads to
+ * a link-local address. For the connections that are given a name and look it
+ * up themselves; one given an address does no lookup, so check that first.
+ */
+export const guardedLookup: LookupFunction = (hostname, options, callback) => {
+  dns.lookup(hostname, { ...options, all: true }, (error, addresses) => {
+    if (error) return callback(error, '', 0)
+    const problem = machineOnlyProblem(hostname, addresses.map(entry => entry.address))
+    if (problem) return callback(new Error(problem), '', 0)
+    if (options.all) return callback(null, addresses)
+    callback(null, addresses[0].address, addresses[0].family)
+  })
 }
 
 /** The same one of a set of addresses whatever order they arrive in. */

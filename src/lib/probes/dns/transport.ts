@@ -9,7 +9,7 @@ import type { DnsRecordType, DnsResolver } from '@/types/probe';
 import { parseDohServer, parseDotServer } from './resolvers';
 import { RCODE_NXDOMAIN, decodeReply, encodeQuery, frameMessage, rcodeName, unframeMessage } from './wire';
 import { elapsedSince } from '../result';
-import { resolveHost } from '../resolve';
+import { guardedLookup, machineOnlyProblem, resolveHost } from '../resolve';
 
 /**
  * Asking one resolver one question, over whichever way it is asked.
@@ -235,10 +235,14 @@ async function dotSession(
 const MAX_DOT_REPLY_BYTES = 2 + 65_535;
 
 async function openDotLink(where: { host: string; port: number }, timeout: number): Promise<Link> {
+  const refused = machineOnlyProblem(where.host);
+  if (refused) throw new Error(refused);
+
   const socket = await new Promise<tls.TLSSocket>((resolve, reject) => {
     const connecting = tls.connect({
       host: where.host,
       port: where.port,
+      lookup: guardedLookup,
       // A certificate is issued to a name. Reached by address, the address
       // itself is what the certificate has to cover.
       servername: isIP(where.host) ? undefined : where.host,
@@ -330,18 +334,21 @@ function connectDoh(url: URL, timeout: number): Promise<{ socket: net.Socket; ht
   const port = Number(url.port) || (secure ? 443 : 80);
   // `URL` keeps the brackets on an IPv6 host; a socket wants it bare.
   const host = url.hostname.replace(/^\[|\]$/g, '');
+  const refused = machineOnlyProblem(host);
+  if (refused) return Promise.reject(new Error(refused));
 
   return new Promise((resolve, reject) => {
     const socket = secure
       ? tls.connect({
           host,
           port,
+          lookup: guardedLookup,
           servername: isIP(host) ? undefined : host,
           // HTTP/2 first: it is what the standard asks for, and some resolvers
           // answer nothing else.
           ALPNProtocols: ['h2', 'http/1.1'],
         })
-      : net.connect({ host, port });
+      : net.connect({ host, port, lookup: guardedLookup });
 
     const timer = setTimeout(() => {
       socket.destroy();

@@ -150,4 +150,15 @@ describe('a resolver that does not behave', () => {
     await hungUp.promise
     dot.close()
   })
+
+  it('is not asked at a link-local address, by either way of writing one', async () => {
+    const connecting = vi.spyOn(net, 'connect')
+    const connectingTls = vi.spyOn(tls, 'connect')
+    for (const server of ['http://169.254.169.254/dns-query', 'http://2852039166/dns-query', 'https://[fe80::1]/dns-query', 'http://[::ffff:169.254.169.254]/dns-query']) {
+      await expect(openResolverSession({ protocol: 'doh', server }, 'example.com', 'A', 300), server).rejects.toThrow('link-local')
+    }
+    await expect(openResolverSession({ protocol: 'dot', server: '169.254.169.254' }, 'example.com', 'A', 300)).rejects.toThrow('link-local')
+    expect(connecting).not.toHaveBeenCalled()
+    expect(connectingTls).not.toHaveBeenCalled()
+  })
 })
