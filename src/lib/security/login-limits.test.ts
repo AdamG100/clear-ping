@@ -72,6 +72,18 @@ describe('wrong passwords from someone else', () => {
   })
 })
 
+describe('wrong passwords sent all at once', () => {
+  it('get no more tries than wrong passwords sent one after another', async () => {
+    await store.createUser('admin-five', PASSWORD, 'admin')
+    const oneByOne: number[] = []
+    for (let i = 0; i < 12; i++) oneByOne.push((await attempt('nobody-here', 'not the password')).status)
+    const atOnce = (await Promise.all(Array.from({ length: 12 }, () => attempt('admin-five', 'not the password')))).map(each => each.status)
+    const tried = (statuses: number[]) => statuses.filter(status => status === 401).length
+    expect(tried(atOnce)).toBe(tried(oneByOne))
+    expect(atOnce.filter(status => status === 429)).toHaveLength(12 - tried(atOnce))
+  })
+})
+
 describe('the count of failures', () => {
   it('keeps recent locks when flooded with made-up names, rather than emptying', () => {
     const victim = ['user:flood-victim']

@@ -12,6 +12,12 @@ if [ ! -r "$dir/postmaster.pid" ]; then
 fi
 PGPORT="$(sed -n 4p "$dir/postmaster.pid")"
 PGHOST="$(sed -n 5p "$dir/postmaster.pid")"
+# The socket's folder has to be the database owner's, and closed to everyone
+# else: a server that was killed leaves its name behind for anyone to use.
+if [ -L "$PGHOST" ] || [ ! -d "$PGHOST" ] || [ "$(stat -c '%u %a' "$PGHOST")" != "$(stat -c %u "$dir") 700" ]; then
+  echo "The built-in PostgreSQL is not running here ($dir)." >&2
+  exit 1
+fi
 PGPASSWORD="$(cat "$dir/clearping.password")"
 export PGHOST PGPORT PGPASSWORD PGUSER=clearping PGDATABASE=clearping
 [ "$#" -gt 0 ] || set -- psql

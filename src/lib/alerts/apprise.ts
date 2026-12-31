@@ -2,7 +2,9 @@ import { spawn } from 'child_process';
 import { mkdtemp, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import path from 'path';
-import { isDiscordUrl, reachesMachineOnly, withEmbeds } from './delivery';
+import { isMachineOnlyAddress } from '@/lib/probes/host';
+import { resolveHost } from '@/lib/probes/resolve';
+import { isDiscordUrl, notifyHosts, reachesMachineOnly, withEmbeds } from './delivery';
 import type { AlertNotification, NotificationCard } from './message';
 import type { NotificationSender } from './sender';
 
@@ -246,6 +248,37 @@ async function prepareUrls(urls: string[], notification: AlertNotification, send
   return { urls: prepared, folder };
 }
 
+// ─── Where it may go ────────────────────────────────────────────────────────
+
+/**
+ * The services that run at a host of the user's own, which the URL names; each
+ * also with an `s` on the end, for HTTPS. For any other, what stands where a
+ * host does is part of a token, and is not to be handed to a DNS server.
+ */
+const SELF_HOSTED = new Set([
+  'http', 'json', 'xml', 'form', 'mailto', 'amqp', 'apprise', 'bark', 'cups', 'deltachat', 'emby', 'enigma2', 'evolution', 'fluxer', 'goalert', 'gorush',
+  'gotify', 'hassio', 'humhub', 'ipp', 'irc', 'jellyfin', 'kodi', 'xbmc', 'lametric', 'mastodon', 'toot', 'matrix', 'mmost', 'misskey', 'ncloud',
+  'nctalk', 'notica', 'notifico', 'ntfy', 'onebot', 'opsimate', 'parsep', 'pinglet', 'pushdeer', 'pjet', 'stoat', 'revolt', 'rocket', 'rsyslog', 'signal',
+  'smseagle', 'sparetext', 'synology', 'teltonika', 'trigv', 'vikunja', 'waha', 'workflow', 'xmatters',
+]);
+
+const LOOKUP_TIMEOUT_MS = 3000;
+
+/**
+ * Whether a URL leads to an address only this machine can reach, by what it
+ * says or by what its host's name resolves to. A name that does not resolve is
+ * left for Apprise to say so.
+ */
+async function leadsToMachineOnly(url: string): Promise<boolean> {
+  if (reachesMachineOnly(url)) return true;
+  const names = notifyHosts(url)
+    // A name of one word is as likely a token or a topic (`ntfy://my-topic`).
+    .filter(({ service, host, login }) => !login && host.includes('.') && (SELF_HOSTED.has(service) || SELF_HOSTED.has(service.replace(/s$/, ''))))
+    .map(({ host }) => host);
+  const found = await Promise.all([...new Set(names)].map(name => resolveHost(name, 'auto', { timeoutMs: LOOKUP_TIMEOUT_MS })));
+  return found.some(outcome => outcome.ok && outcome.addresses.some(isMachineOnlyAddress));
+}
+
 // ─── Sending ────────────────────────────────────────────────────────────────
 
 /** Send one notification to every URL, and say how that went. */
@@ -255,7 +288,8 @@ export async function sendNotification(
   sender: NotificationSender = { name: null, avatarUrl: null }
 ): Promise<DeliveryResult> {
   // One saved before these were refused is not sent to either.
-  const usable = urls.filter(url => !reachesMachineOnly(url));
+  const refused = await Promise.all(urls.map(leadsToMachineOnly));
+  const usable = urls.filter((_, index) => !refused[index]);
   if (usable.length === 0 && urls.length > 0) return { ok: false, detail: 'ClearPing will not send to a link-local or cloud metadata address' };
 
   const prepared = await prepareUrls(usable, notification, sender);
@@ -290,7 +324,7 @@ export async function sendNotification(
  */
 export async function checkNotifyUrls(urls: string[]): Promise<DeliveryResult> {
   if (urls.length === 0) return { ok: true };
-  if (urls.some(reachesMachineOnly)) {
+  if ((await Promise.all(urls.map(leadsToMachineOnly))).includes(true)) {
     return { ok: false, detail: 'A notification URL points at a link-local or cloud metadata address, which ClearPing will not send to' };
   }
 

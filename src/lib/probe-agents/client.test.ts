@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import type { Server } from 'node:https'
+import https, { type Server } from 'node:https'
 import type { AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
@@ -320,6 +320,50 @@ describe('taking readings through a probe agent', () => {
 
     await updateTarget(created.id, { host: 'collector.example.net' })
     expect((await getHeaderSecrets(created.id)).size).toBe(0)
+  })
+
+  it('does not send a stored Spamhaus key to another DNS server unless it is given again', async () => {
+    const created = await createTarget({
+      id: 'lists', name: 'Lists', host: '192.0.2.10', probeType: 'blacklist', interval: 3600, status: 'active',
+      probeConfig: { resolver: '192.0.2.53', headers: [{ name: 'dqs-key', value: 'abcdef123456' }] },
+    })
+    await updateTarget(created.id, { probeConfig: { resolver: '192.0.2.53', checkHours: 12, headers: [{ name: 'dqs-key' }] } })
+    expect((await getHeaderSecrets(created.id)).size).toBe(1)
+
+    await updateTarget(created.id, { probeConfig: { resolver: '198.51.100.53', headers: [{ name: 'dqs-key' }] } })
+    expect((await getHeaderSecrets(created.id)).size).toBe(0)
+    const [reading] = await runProbes((await getTargetById(created.id))!)
+    expect(reading.errorMessage).toBe('The Spamhaus DQS key has no value. Edit the monitor and enter it')
+
+    await updateTarget(created.id, { probeConfig: { headers: [{ name: 'dqs-key', value: 'fedcba654321' }] } })
+    expect([...(await getHeaderSecrets(created.id))]).toEqual([['dqs-key', 'fedcba654321']])
+  })
+
+  it('stops reading a reply that is far too long, and says so', async () => {
+    const { probeAgent, token } = await newAgent('Endless', 1)
+    const running = await startAgent(token)
+    await agents.updateProbeAgent(probeAgent.id, { port: running.port })
+    await connectProbeAgent(probeAgent.id)
+
+    // The same certificate, with something else behind it that never stops talking.
+    await stopAgents()
+    let sent = 0
+    const endless = https.createServer({ key: running.certificate.key, cert: running.certificate.cert }, (_request, response) => {
+      const more = () => {
+        while (!response.destroyed && sent < 64 * 1024 * 1024) {
+          sent += 64 * 1024
+          if (!response.write(Buffer.alloc(64 * 1024, 0x20))) { response.once('drain', more); return }
+        }
+      }
+      response.on('error', () => {})
+      more()
+    })
+    servers.push(endless)
+    await new Promise<void>(resolve => endless.listen(running.port, '127.0.0.1', resolve))
+
+    await createTarget({ id: 'endless', name: 'Endless', host: '192.0.2.77', probeType: 'ping', interval: 60, status: 'active', probeAgentId: probeAgent.id })
+    await expect(runProbes((await getTargetById('endless'))!)).rejects.toThrow('Its reply was too long')
+    expect(sent).toBeLessThan(32 * 1024 * 1024)
   })
 
   it('stamps them with the dashboard’s clock and the target they are for', async () => {

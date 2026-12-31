@@ -211,7 +211,8 @@ Each assistant gets a key of its own, made under Settings → Keys: **read only*
 or **read and write**, lasting a set number of days or with no expiry. Revoke
 one and that assistant alone is cut off. Re-roll replaces it: the new key is
 shown once and the old one stops at once. What each one changes is recorded
-under its name. Send it with every request:
+under its name, without the values of request headers or a Spamhaus DQS key.
+Send the key with every request:
 
 ```bash
 claude mcp add --transport http clearping https://clearping.example.com/api/mcp \

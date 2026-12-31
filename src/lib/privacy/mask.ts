@@ -78,16 +78,24 @@ export function maskText(text: string, { names = false, known = [] }: { names?: 
 }
 
 /** The keys in what assistants are given whose values are addresses, hidden whole. */
-const ADDRESS_KEYS = new Set(['host', 'hostname', 'address', 'resolvedAddress', 'addresses', 'ip'])
+const ADDRESS_KEYS = new Set(['host', 'hostname', 'machine', 'address', 'resolvedAddress', 'addresses', 'ip'])
+
+/** The keys whose text has host names in it that no monitor is known by: the routers on a route, what a DNS server answered, what an error names. */
+const NAMING_KEYS = new Set(['hops', 'answers', 'resolver', 'error'])
+
+/** A router's name as a hop has it, in brackets after its address: the one place a name of a single word is known to be one. */
+const HOP_NAME = /\(([^()\s]+)\)/g
 
 /**
  * A tool's answer with its addresses hidden: every value under an address key
- * in full, and IP addresses and the `known` names wherever else they turn up
- * (an error message, a resolver's label, a summary).
+ * in full, every host name in the text of a naming key, and IP addresses and
+ * the `known` names wherever else they turn up (a summary, a note).
  */
 export function maskForAssistant<T>(value: T, known: readonly string[] = [], key?: string): T {
   if (typeof value === 'string') {
-    return (key && ADDRESS_KEYS.has(key) ? maskAddress(value) : maskText(value, { known })) as T
+    if (key && ADDRESS_KEYS.has(key)) return maskAddress(value) as T
+    const text = key === 'hops' ? value.replace(HOP_NAME, (_, name: string) => `(${maskAddress(name)})`) : value
+    return maskText(text, { known, names: key !== undefined && NAMING_KEYS.has(key) }) as T
   }
   if (Array.isArray(value)) return value.map(item => maskForAssistant(item, known, key)) as T
   if (value && typeof value === 'object') {

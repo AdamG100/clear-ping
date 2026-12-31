@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { safeNext } from '@/lib/dashboard-pages';
 import { identify } from '@/lib/security/access';
 import { getAuth, SSO_PROVIDER_ID, ssoReady } from '@/lib/security/auth';
+import { describeOwed } from '@/lib/security/factors';
 import { passCookies, refusal } from '@/lib/security/http';
 import { getSsoConfig, ssoUsable } from '@/lib/security/oidc';
 
@@ -24,8 +25,11 @@ export async function GET(request: NextRequest) {
   if (!(await ssoReady())) return failed(`${config.label} could not be reached. Try again in a minute.`);
 
   const link = request.nextUrl.searchParams.get('link') === '1';
-  if (link && (await identify(request)).actor?.kind !== 'user') {
-    return failed(`Sign in first, then link your ${config.label} account from Settings`);
+  if (link) {
+    const { actor } = await identify(request);
+    if (actor?.kind !== 'user') return failed(`Sign in first, then link your ${config.label} account from Settings`);
+    // A session through the provider owes no second factor, so linking one must not be a way round it.
+    if (actor.owes) return failed(`${describeOwed(actor.owes)} first: an admin requires it`);
   }
 
   const auth = await getAuth();

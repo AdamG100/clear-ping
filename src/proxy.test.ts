@@ -10,7 +10,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clearping-proxy-'))
 process.env.CLEARPING_DB_PATH = path.join(dir, 'test.db')
 
 const { initDatabase, closeDatabase } = await import('./lib/db/open')
-const { setSecuritySettings } = await import('./lib/security/settings-store')
+const { setCorsOrigins, setSecuritySettings } = await import('./lib/security/settings-store')
 const { proxy } = await import('./proxy')
 
 function asked(pathname: string, host: string, headers: Record<string, string> = {}) {
@@ -24,6 +24,7 @@ beforeAll(async () => {
 afterEach(async () => {
   vi.unstubAllEnvs()
   await setSecuritySettings({ loginRequired: false })
+  await setCorsOrigins([])
 })
 
 afterAll(async () => {
@@ -66,6 +67,30 @@ describe('with CLEARPING_ALLOWED_HOSTS set', () => {
     expect((await asked('/api/targets', 'ping.example')).status).toBe(200)
     expect((await asked('/api/targets', 'rebound.example')).status).toBe(421)
     expect((await asked('/api/targets', '192.0.2.10')).status).toBe(421)
+  })
+})
+
+describe('a website an admin listed', () => {
+  const site = 'https://home.example.com'
+
+  it('is let through without the visitor’s cookies, so that no route finds their session', async () => {
+    await setCorsOrigins([site])
+    const answer = await asked('/api/targets', 'localhost:3000', { origin: site, cookie: 'clearping.session_token=a-session', 'x-api-note': 'kept' })
+    expect(answer.status).toBe(200)
+    expect(answer.headers.get('access-control-allow-origin')).toBe(site)
+    // Next.js passes on the headers named here and drops every other.
+    const passedOn = answer.headers.get('x-middleware-override-headers')!.split(',')
+    expect(passedOn).toContain('x-api-note')
+    expect(passedOn).not.toContain('cookie')
+  })
+
+  it('is kept out of the security settings', async () => {
+    await setCorsOrigins([site])
+    const change = await proxy(
+      new NextRequest('http://localhost:3000/api/security', { method: 'PATCH', headers: { host: 'localhost:3000', origin: site, cookie: 'clearping.session_token=a-session' } })
+    )
+    expect(change.status).toBe(403)
+    expect((await asked('/api/security', 'localhost:3000', { origin: site })).headers.get('access-control-allow-origin')).toBeNull()
   })
 })
 

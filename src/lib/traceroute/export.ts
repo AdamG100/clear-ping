@@ -329,7 +329,7 @@ export function traceAsHtml(trace: Traceroute, subject: TraceSubject, generatedA
       const classes = [state === 'dead' && 'dead', nextDead && state !== 'dead' && 'before-dead'].filter(Boolean).join(' ')
       return (
         `<tr${classes ? ` class="${classes}"` : ''}>` +
-        `<td class="path"><div class="node ${state} mono"${state === 'lossy' ? ` style="--band:${lossColour(loss)}"` : ''}>${hop.hop}</div></td>` +
+        `<td class="path"><div class="node ${state} mono"${state === 'lossy' ? ` style="--band:${lossColour(loss)}"` : ''}>${escapeHtml(String(hop.hop))}</div></td>` +
         `<td class="router">${router}</td>` +
         `<td class="num">${lossCell}</td>` +
         `<td class="num">${average === null ? '<span class="faint">-</span>' : formatMs(average)}</td>` +
@@ -354,7 +354,7 @@ ${rows}
 </table>`
 
   const notice = dead === null ? '' : `
-<div class="notice"><strong>Nothing answered from hop ${dead} onwards</strong>${escapeHtml(deadHopAdvice(trace, dead))}</div>`
+<div class="notice"><strong>Nothing answered from hop ${escapeHtml(String(dead))} onwards</strong>${escapeHtml(deadHopAdvice(trace, dead))}</div>`
   const footnote = hops.some(reading => reading.limited) ? `\n<p class="footnote">${escapeHtml(LIMITED_NOTE)}</p>` : ''
 
   return `<!doctype html>

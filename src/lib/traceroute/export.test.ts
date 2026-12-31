@@ -35,6 +35,15 @@ const broken: Traceroute = {
 
 const subject = { name: 'Web server', host: 'example.com', zone: 'UTC' }
 
+describe('a trace stored with something else where a hop’s number goes', () => {
+  it('has it written out in the page, never run', () => {
+    const number = '<img src=x onerror=alert(1)>' as unknown as number
+    const page = traceAsHtml({ ...broken, hops: [{ hop: 1, address: '192.168.1.1', rtts: [0.6], sent: 3 }, { hop: number, address: null, rtts: [], sent: 3 }] }, subject)
+    expect(page).not.toContain('<img')
+    expect(page).toContain('&lt;img src=x')
+  })
+})
+
 describe('traceAsText', () => {
   it('says what was traced, when, and how it went, then every hop in columns', () => {
     const text = traceAsText(reached, subject)

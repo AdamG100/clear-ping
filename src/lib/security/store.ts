@@ -317,11 +317,13 @@ export async function deleteUser(userId: string): Promise<boolean> {
 
 // ─── Single sign-on ─────────────────────────────────────────────────────────
 
-/** Stop an account signing in through the provider. */
+/** Stop an account signing in through the provider, and end its sessions that came from there. */
 export async function unlinkSso(userId: string): Promise<void> {
   const database = await getDatabase()
-  await database.run('DELETE FROM account WHERE "userId" = ? AND "providerId" = ?', [userId, SSO_PROVIDER_ID])
-  await database.run('UPDATE session SET "viaSso" = false, "ssoSid" = NULL WHERE "userId" = ?', [userId])
+  await database.transaction(async tx => {
+    await tx.run('DELETE FROM account WHERE "userId" = ? AND "providerId" = ?', [userId, SSO_PROVIDER_ID])
+    await tx.run('DELETE FROM session WHERE "userId" = ? AND "viaSso"', [userId])
+  })
 }
 
 // ─── Sessions ───────────────────────────────────────────────────────────────

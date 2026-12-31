@@ -184,6 +184,18 @@ export function noteLoginFailure(keys: string[], now = Date.now()): void {
   }
 }
 
+/**
+ * Take one try: seconds to wait, or 0 with the try counted as a failure until
+ * `noteLoginSuccess` says otherwise. Counted before anything is checked, and
+ * in one go with the look at the lock, so that guesses sent all at once are
+ * held to the same few as guesses sent one after another.
+ */
+export function takeLoginAttempt(keys: string[], now = Date.now()): number {
+  const wait = loginLockedFor(keys, now)
+  if (wait === 0) noteLoginFailure(keys, now)
+  return wait
+}
+
 export function noteLoginSuccess(keys: string[]): void {
   for (const key of keys) attempts.delete(key)
 }
