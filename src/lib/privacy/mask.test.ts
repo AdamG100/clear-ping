@@ -46,4 +46,28 @@ describe('what an assistant is given', () => {
       note: 'Answered from •••.•••.•••.9',
     })
   })
+
+  it('hides the names of routers on a route, whatever they are called', () => {
+    expect(
+      maskForAssistant({
+        hops: [
+          '1  192.168.1.1 (router)  0.4 ms  loss 0%',
+          '2  100.64.0.1 (bng1.jhb.isp.example.net)  12.4 ms  loss 10% (router slow to answer probes; later hops answered in full)',
+          '3  *  no reply  loss 100%',
+        ],
+      })
+    ).toEqual({
+      hops: [
+        '1  •••.•••.•••.1 (r•••)  0.4 ms  loss 0%',
+        '2  •••.•••.•••.1 (b•••.•••.•••.•••.net)  12.4 ms  loss 10% (router slow to answer probes; later hops answered in full)',
+        '3  *  no reply  loss 100%',
+      ],
+    })
+  })
+
+  it('hides the names in DNS answers, a DNS server’s label and an error', () => {
+    expect(
+      maskForAssistant({ resolver: 'dns.office.example (DoT)', answers: ['10 mail.example.com', '192.0.2.4'], error: 'Unexpected answer: got a.example.org', machine: 'pi4' })
+    ).toEqual({ resolver: 'd•••.•••.example (DoT)', answers: ['10 m•••.•••.com', '•••.•••.•••.4'], error: 'Unexpected answer: got a•••.•••.org', machine: 'p•••' })
+  })
 })

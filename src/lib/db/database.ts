@@ -341,7 +341,9 @@ export async function updateTarget(id: string, updates: Partial<Target>): Promis
       movesAway =
         (updates.host !== undefined && updates.host !== before.host) ||
         (updates.probeType !== undefined && updates.probeType !== before.probe_type) ||
-        (next !== undefined && ((next.scheme ?? null) !== (was.scheme ?? null) || (next.port ?? null) !== (was.port ?? null)));
+        (next !== undefined && ((next.scheme ?? null) !== (was.scheme ?? null) || (next.port ?? null) !== (was.port ?? null))) ||
+        // A blacklist monitor's key is part of the name it asks the DNS server for, so another server is somewhere else too.
+        (next !== undefined && (next.resolver ?? null) !== (was.resolver ?? null));
     }
   }
 

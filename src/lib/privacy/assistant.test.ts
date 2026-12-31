@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('../db/database', () => ({
-  getAllTargets: vi.fn(async () => [{ host: 'office.example.com', resolvedAddress: '198.51.100.20' }]),
+  getAllTargets: vi.fn(async () => [{ host: 'office.example.com', resolvedAddress: '198.51.100.20', probeConfig: { resolvers: [{ protocol: 'dot', server: 'resolver-box:853' }] } }]),
 }))
 vi.mock('../probe-agents/store', () => ({
   listProbeAgents: vi.fn(async () => [{ address: '203.0.113.5', hostname: 'vps-berlin' }]),
@@ -25,6 +25,11 @@ describe('what an assistant is given, with addresses hidden', () => {
   it('hides known names and IP addresses in a plain answer', async () => {
     const [answer] = await withAddressesHidden([answerWith('There is no target at office.example.com (198.51.100.20).')])
     expect(answer.result.content[0].text).toBe('There is no target at o•••.•••.com (•••.•••.•••.20).')
+  })
+
+  it('hides the name of a DNS server a monitor asks', async () => {
+    const [answer] = await withAddressesHidden([answerWith(JSON.stringify({ resolvers: [{ resolver: 'resolver-box (DoT)' }] }))])
+    expect(answer.result.content[0].text).not.toContain('resolver-box')
   })
 
   it('leaves an answer without content as it is', async () => {

@@ -23,6 +23,8 @@ export interface BlacklistDraft {
   /** Ids of the lists ticked, of both kinds: the form shows the ones that fit the address. */
   lists: string[]
   resolver: string
+  /** The DNS server a stored key was given for: it is dropped, not sent to another. */
+  resolverStored: string
   dqsKey: string
   /** A key is stored already, which stays unless one is typed or it is removed. */
   dqsStored: boolean
@@ -34,6 +36,7 @@ export function blacklistDraftFrom(config: ProbeConfig = {}): BlacklistDraft {
     checkHours: config.checkHours ?? DEFAULT_BLACKLIST_HOURS,
     lists: config.lists ?? [...DEFAULT_BLACKLIST_IDS],
     resolver: config.resolver ?? '',
+    resolverStored: config.resolver ?? '',
     dqsKey: '',
     dqsStored: hasDqsKey(config),
     dqsRemoved: false,
@@ -67,6 +70,8 @@ export function BlacklistFields({
   onChange: (changes: Partial<BlacklistDraft>) => void
 }) {
   const lists = BLACKLISTS.filter(list => kinds.includes(list.kind))
+  const keyKept = draft.dqsStored && !draft.dqsRemoved
+  const keyLeftBehind = keyKept && draft.resolver.trim() !== draft.resolverStored
   const snds = useSndsSetup()
   // Lists that need a key can be ticked; they read as not answering until it is added.
   const needsKey = (list: Pick<BlacklistList, 'source'>) => snds.configured === false && keyNeededBy(list) !== null
@@ -135,14 +140,18 @@ export function BlacklistFields({
         <PasswordField
           id={`${idPrefix}-dqs`}
           label="Spamhaus DQS key"
-          placeholder={draft.dqsStored && !draft.dqsRemoved ? 'Leave blank to keep' : 'Optional'}
-          description={draft.dqsStored && !draft.dqsRemoved ? 'A key is kept. Type one to replace it.' : undefined}
+          placeholder={keyLeftBehind ? 'Type the key again' : keyKept ? 'Leave blank to keep' : 'Optional'}
+          description={
+            keyLeftBehind
+              ? 'The key was given for the DNS server used before. Type it again to use it with this one.'
+              : keyKept ? 'A key is kept. Type one to replace it.' : undefined
+          }
           value={draft.dqsKey}
           onChange={event => onChange({ dqsKey: event.target.value })}
           autoComplete="off"
           messages={{ showPassword: 'Show the key', hidePassword: 'Hide the key' }}
         />
-        {draft.dqsStored && !draft.dqsRemoved && (
+        {keyKept && (
           <Button type="button" variant="secondary" size="sm" onClick={() => onChange({ dqsRemoved: true, dqsKey: '' })}>
             Remove the key
           </Button>

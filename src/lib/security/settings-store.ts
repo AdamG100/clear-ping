@@ -1,4 +1,5 @@
 import { getDatabase } from '../db/open'
+import { shownCall } from '../mcp/recorded'
 import { privacyNow, signInDetail } from '../privacy/current'
 import { isFactorPolicy, NO_FACTOR_POLICY, type FactorPolicy } from './factors'
 import type { Actor, Via } from './store'
@@ -175,6 +176,6 @@ export async function listActivity(limit = 100, before?: number): Promise<Activi
     actor: { kind: row.actor_kind, id: row.actor_id, name: row.actor_name },
     via: row.via,
     action: row.action,
-    detail: row.detail,
+    detail: row.detail && row.action.startsWith('mcp.') ? shownCall(row.detail) : row.detail,
   }))
 }

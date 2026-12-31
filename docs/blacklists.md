@@ -156,6 +156,7 @@ two ways round it, both in a check's settings:
 - a **Spamhaus DQS key**, free for low use from Spamhaus. Spamhaus is then
   asked at its own servers under the name the key gives. The key is kept as a
   secret: it is never shown again, returned by the API, or put in an export.
+  Changing the check's DNS server or address clears it, so enter it again then.
 - a **DNS server** of your own to ask through, given as an IP address.
 
 ## Microsoft SNDS (Outlook, Hotmail and Live)

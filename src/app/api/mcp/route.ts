@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { initializeServer } from '@/lib/init';
 import { handleMessage, JSON_RPC, MCP_PROTOCOL_VERSIONS, originAllowed, tokenTravelsSafely } from '@/lib/mcp/protocol';
+import { recordedCall } from '@/lib/mcp/recorded';
 import { clearPingMcp } from '@/lib/mcp/tools';
 import { withAddressesHidden } from '@/lib/privacy/assistant';
 import { privacyNow } from '@/lib/privacy/settings';
 import { identify, presentedKey, securityPolicy } from '@/lib/security/access';
 import { corsOrigin } from '@/lib/security/cors';
+import { describeOwed } from '@/lib/security/factors';
 import { canChange } from '@/lib/security/roles';
 import { ANONYMOUS, recordActivity } from '@/lib/security/store';
 
@@ -65,6 +67,10 @@ export async function POST(request: NextRequest) {
   if (invalidKey) {
     return refuse(401, JSON_RPC.invalidRequest, 'That key is not valid, or has been revoked or has expired', { 'WWW-Authenticate': 'Bearer' });
   }
+  // This address is let through the proxy unchecked, so what an admin requires is asked for here.
+  if (actor?.kind === 'user' && actor.owes) {
+    return refuse(403, JSON_RPC.invalidRequest, `${describeOwed(actor.owes)} first: an admin requires it`);
+  }
   if (!actor && policy.mcpKeyRequired) {
     return refuse(
       401,
@@ -79,7 +85,7 @@ export async function POST(request: NextRequest) {
     // was made for, no more than its maker may; and nobody at all, only read.
     writes: (actor?.kind === 'user' && canChange(actor.role)) || (actor?.kind === 'key' && actor.access === 'write'),
     onWrite: (tool: string, args: Record<string, unknown>, failed: boolean) =>
-      recordActivity(actor ?? ANONYMOUS, 'mcp', `mcp.${tool}`, (failed ? 'Failed: ' : '') + JSON.stringify(args)),
+      recordActivity(actor ?? ANONYMOUS, 'mcp', `mcp.${tool}`, recordedCall(args, failed)),
   };
 
   // Sent by a client on everything after it has connected. One this does not
