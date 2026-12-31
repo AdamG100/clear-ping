@@ -755,8 +755,8 @@ jobs:
             "$assets"/install-probe-agent.sh
 
   # GitHub sends no email when a run that a bot started fails, such as the one after
-  # a merge by a workflow, so a failure is raised as an issue. It closes after the
-  # next run of main that works.
+  # Dependabot's updates are merged by a workflow, so a failure is raised as an issue.
+  # It closes after the next run of main that works.
   alert:
     name: Alert if it failed
     needs: [version, build, push, publish, probe-agent, push-probe-agent, publish-probe-agent, release]
