@@ -17,6 +17,13 @@ describe('a notification URL', () => {
       'json://[fd00:ec2::254]/',
       'json://metadata.google.internal/computeMetadata/v1/',
       'json://METADATA.GOOGLE.INTERNAL./',
+      'json://[0:0:0:0:0:ffff:a9fe:a9fe]/',
+      'json:///2852039166/',
+      'json://name@2852039166@hooks.example/',
+      'gotify://169.254.169.254/token',
+      'ntfys://user:pass@169.254.169.254/topic',
+      'mailto://user:pass@mail.example?smtp=169.254.169.254',
+      'discord://123/token,json://169.254.169.254/',
     ]) {
       expect(reachesMachineOnly(url), url).toBe(true)
     }
@@ -29,7 +36,9 @@ describe('a notification URL', () => {
       'json://192.0.2.10/hook',
       'https://hooks.example/abc',
       'json://hooks.example:8080/abc',
-      'tgram://169.254.169.254/1',
+      'tgram://123456789:token/2852039166',
+      'mailto://user:pass@mail.example?smtp=192.0.2.25&from=ClearPing',
+      'matrixs://user:p@ss@matrix.example/#room',
       'not a url',
     ]) {
       expect(reachesMachineOnly(url), url).toBe(false)

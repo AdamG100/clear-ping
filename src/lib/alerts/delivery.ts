@@ -1,6 +1,7 @@
 import type { AlertAction, AlertOperator } from '@/types/alert-rules';
 import type { AlertSettings } from '@/types/probe';
 import { ALERT_METRIC_LABELS } from '@/types/probe';
+import { isMachineOnlyAddress } from '@/lib/probes/host';
 
 /**
  * What an alert says, and the URLs it is sent to.
@@ -98,32 +99,50 @@ export function redactNotifyUrl(url: string): string {
   return scheme === 'http' || scheme === 'https' ? `${scheme}://${label}/…` : `${scheme}://…`;
 }
 
-/** Services Apprise takes as a plain request to whatever host the URL names. */
-const WEB_REQUEST_SCHEMES = new Set(['http', 'https', 'json', 'jsons', 'xml', 'xmls', 'form', 'forms']);
+/** Several URLs run together, which Apprise takes apart itself: `discord://a/b,json://c`. */
+const NEXT_URL = /[\s,;]+(?=[a-z0-9]+:\/\/)/i;
+
+/** A host as a browser reads it, whatever way it was written: `2852039166` is `169.254.169.254`. Null if it is not one. */
+function readHost(text: string): string | null {
+  try {
+    return new URL(`http://${text}`).hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '') || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Every host a notification URL could be sent to, by its service: what stands
+ * where a host does, and what is given as a setting (`?smtp=…`). Which part of
+ * a URL with more than one `@` in it is the host is read differently by
+ * different programs, so each is taken for one. What comes before the first is
+ * a user name or a password, and `login` says so: it is not to be looked up.
+ */
+export function notifyHosts(urls: string): Array<{ service: string; host: string; login: boolean }> {
+  return urls.split(NEXT_URL).flatMap(url => {
+    const [, scheme, authority, rest] = /^([a-z][a-z0-9+.-]*):[\\/]*([^/?#]*)(.*)$/i.exec(url) ?? [];
+    if (!scheme) return [];
+    const parts = authority.split(/[@\\]/);
+    const query = rest.slice(rest.indexOf('?') + 1);
+    return [
+      ...parts.map((part, index) => ({ text: part, login: index === 0 && parts.length > 1 })),
+      ...(rest.includes('?') ? [...new URLSearchParams(query).values()] : []).map(value => ({ text: value.replace(/^[a-z][a-z0-9+.-]*:\/\//i, ''), login: true })),
+    ].flatMap(({ text, login }) => {
+      const host = text ? readHost(text) : null;
+      return host ? [{ service: scheme.toLowerCase(), host, login }] : [];
+    });
+  });
+}
 
 /**
  * Whether a URL would have ClearPing call an address only its own machine can
  * reach: a link-local one, or a cloud provider's metadata service, which hands
- * out the machine's credentials. No notification service lives at one. A URL's
- * host is read as a browser reads it, so `2852039166` is `169.254.169.254`.
+ * out the machine's credentials. No notification service lives at one, so this
+ * goes for every service, whether or not it is one that takes a host. A name
+ * that leads to such an address is for apprise.ts, which can look it up.
  */
 export function reachesMachineOnly(url: string): boolean {
-  const at = url.indexOf('://');
-  if (at < 0 || !WEB_REQUEST_SCHEMES.has(url.slice(0, at).toLowerCase())) return false;
-  let host: string;
-  try {
-    host = new URL(`http://${url.slice(at + 3)}`).hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
-  } catch {
-    return false;
-  }
-  return (
-    host === 'metadata.google.internal' ||
-    host === 'metadata.goog' ||
-    host.startsWith('169.254.') ||
-    /^fe[89ab][0-9a-f]:/.test(host) ||
-    host.startsWith('::ffff:a9fe:') ||
-    host === 'fd00:ec2::254'
-  );
+  return notifyHosts(url).some(({ host }) => isMachineOnlyAddress(host));
 }
 
 /** The URLs of actions, mapped one by one: to redact them, or to put the real ones back. */

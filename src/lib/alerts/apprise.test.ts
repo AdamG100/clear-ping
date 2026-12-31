@@ -1,7 +1,17 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { spawnSync } from 'node:child_process'
 import http from 'node:http'
 import { appriseEnvironment, asciiJson, checkNotifyUrls, discordPayload, readAppriseLog, sendNotification } from './apprise'
+
+/** `inside.example` leads to the metadata address, and every name asked for is noted. */
+const lookedUp: string[] = []
+vi.mock('@/lib/probes/resolve', () => ({
+  resolveHost: async (name: string) => {
+    lookedUp.push(name)
+    const address = name === 'inside.example' ? '169.254.169.254' : '192.0.2.80'
+    return { ok: true, address, family: 4, addresses: ['192.0.2.80', address] }
+  },
+}))
 
 const configured = process.env.CLEARPING_APPRISE_BIN
 const installed = spawnSync(configured || 'apprise', ['--version']).status === 0
@@ -34,6 +44,24 @@ describe('readAppriseLog', () => {
     ].join('\n')
 
     expect(readAppriseLog(output)).toEqual([])
+  })
+})
+
+describe('a URL whose name leads to an address only this machine reaches', () => {
+  it('is neither saved nor sent to', async () => {
+    process.env.CLEARPING_APPRISE_BIN = '/nowhere/apprise-is-not-here'
+    for (const url of ['json://inside.example/latest', 'gotifys://inside.example/token', 'discord://1/a,json://inside.example/']) {
+      expect((await checkNotifyUrls([url])).detail, url).toContain('link-local')
+      expect((await sendNotification([url], { title: 't', body: 'b', type: 'failure' })).detail, url).toContain('link-local')
+    }
+    expect(await checkNotifyUrls(['json://hooks.example/x'])).toEqual({ ok: true })
+  })
+
+  it('has nothing looked up that could be a token, a password or a topic', async () => {
+    process.env.CLEARPING_APPRISE_BIN = '/nowhere/apprise-is-not-here'
+    lookedUp.length = 0
+    await checkNotifyUrls(['slack://to.ken/a/b', 'tgram://123:to.ken/1', 'ntfy://topic', 'json://us.er:pa.ss@hooks.example/x?key=se.cret'])
+    expect(lookedUp).toEqual(['hooks.example'])
   })
 })
 

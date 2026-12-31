@@ -6,6 +6,7 @@ import {
   isIpVersion,
   isIpv6,
   isLocalHost,
+  isMachineOnlyAddress,
   isPrivateAddress,
   isValidHost,
   isWellKnownResolver,
@@ -13,6 +14,34 @@ import {
   probeRuns,
   targetTypeFor,
 } from './host'
+
+describe('an address only the machine itself reaches', () => {
+  it.each([
+    '169.254.169.254',
+    'fe80::1',
+    'fe80::1%eth0',
+    '[fe80::1]',
+    '::ffff:169.254.169.254',
+    '::ffff:a9fe:a9fe',
+    '0:0:0:0:0:ffff:169.254.169.254',
+    '0::ffff:A9FE:A9FE',
+    '0000:0000:0000:0000:0000:ffff:a9fe:a9fe',
+    '64:ff9b::169.254.169.254',
+    '2002:a9fe:a9fe::1',
+    'fd00:ec2::254',
+    'fd00:ec2:0:0:0:0:0:254',
+    'fd00:0ec2::0254',
+    'fd20:ce::254',
+    'metadata.google.internal',
+    'Metadata.Google.Internal.',
+  ])('knows %s for one', address => {
+    expect(isMachineOnlyAddress(address)).toBe(true)
+  })
+
+  it.each(['192.0.2.1', '10.0.0.1', '::1', '2001:db8::a9fe:1', '::ffff:192.0.2.1', 'fd00::1', 'fd00:ec2::1', 'example.net'])('leaves %s alone', address => {
+    expect(isMachineOnlyAddress(address)).toBe(false)
+  })
+})
 
 describe('isIpv6', () => {
   it.each([

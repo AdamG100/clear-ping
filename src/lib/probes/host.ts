@@ -232,14 +232,34 @@ export function isPrivateAddress(address: string): boolean {
  * back, must not be a way to reach it.
  */
 export function isMachineOnlyAddress(address: string): boolean {
-  const lower = normalizeHost(address).toLowerCase()
+  const lower = normalizeHost(address).toLowerCase().replace(/\.$/, '')
   const kind = classifyHost(lower)
   if (kind === 'ipv4') return lower.startsWith('169.254.')
   if (kind === 'ipv6') {
-    // ::ffff:169.254.x.x as the two groups it is stored as, and AWS's IPv6 metadata address.
-    return /^fe[89ab]/.test(lower) || lower.startsWith('::ffff:a9fe:') || lower.startsWith('::ffff:169.254.') || lower === 'fd00:ec2::254'
+    const short = shortestIpv6(lower)
+    return /^fe[89ab][0-9a-f]:/.test(short) || LINK_LOCAL_IPV4_IN_IPV6.test(short) || METADATA_IPV6.has(short)
   }
   return lower === 'metadata.google.internal' || lower === 'metadata.goog'
+}
+
+/** 169.254.x.x inside an IPv6 address, in its shortest form: mapped, translated (NAT64) or tunnelled (6to4). */
+const LINK_LOCAL_IPV4_IN_IPV6 = /^(?:::(?:ffff:(?:0:)?)?|64:ff9b:(?:1:)?:|2002:)a9fe:/
+
+/** Where AWS and Google Cloud answer for the machine's credentials over IPv6. */
+const METADATA_IPV6 = new Set(['fd00:ec2::254', 'fd20:ce::254'])
+
+/**
+ * The one way an IPv6 address is written in its shortest form, without a zone.
+ * The same address can be written many ways (`0:0:0:0:0:ffff:169.254.1.1`,
+ * `::ffff:a9fe:101`), so it is only compared once it is in this one.
+ */
+function shortestIpv6(address: string): string {
+  const bare = address.replace(/%.*$/, '')
+  try {
+    return new URL(`http://[${bare}]`).hostname.slice(1, -1)
+  } catch {
+    return bare
+  }
 }
 
 /** Names that only mean anything on the network they are used on. */
