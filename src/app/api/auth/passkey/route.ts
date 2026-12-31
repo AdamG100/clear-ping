@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { securityPolicy } from '@/lib/security/access';
 import { getAuth } from '@/lib/security/auth';
-import { addressKeys, clientAddress, loginLockedFor, noteLoginFailure, noteLoginSuccess, NO_PASSKEY_HERE, passCookies, passkeySite } from '@/lib/security/http';
+import { addressKeys, clientAddress, noteLoginSuccess, NO_PASSKEY_HERE, passCookies, passkeySite, takeLoginAttempt } from '@/lib/security/http';
 import type { Factor } from '@/lib/security/factors';
 import { endHeldSession, factorStillOwed, takeCodeProof } from '@/lib/security/step-up';
 import { actorOf, getUser, recordActivity } from '@/lib/security/store';
@@ -43,7 +43,7 @@ export async function POST(request: NextRequest) {
 
   const address = clientAddress(request);
   const keys = addressKeys(address);
-  const wait = loginLockedFor(keys);
+  const wait = takeLoginAttempt(keys);
   if (wait > 0) {
     return NextResponse.json(
       { error: `Too many attempts. Try again in ${wait} second${wait === 1 ? '' : 's'}.` },
@@ -58,7 +58,6 @@ export async function POST(request: NextRequest) {
   const user = verified?.session?.userId ? await getUser(verified.session.userId) : null;
 
   if (!answer?.ok || !user) {
-    noteLoginFailure(keys);
     await recordActivity({ kind: 'anonymous', name: 'Unknown' }, 'dashboard', 'signin.failed', `With a passkey, from ${address}`);
     return NextResponse.json({ error: 'That passkey was not accepted. It may be for another account, or removed.' }, { status: 401 });
   }

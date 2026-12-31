@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuth } from '@/lib/security/auth';
-import { addressKeys, clientAddress, loginLockedFor, markKnownDevice, noteLoginFailure, noteLoginSuccess, passCookies, refusal, usernameKey } from '@/lib/security/http';
+import { addressKeys, clientAddress, markKnownDevice, noteLoginSuccess, passCookies, refusal, takeLoginAttempt, usernameKey } from '@/lib/security/http';
 import { securityPolicy } from '@/lib/security/access';
 import { askForPasskey, factorStillOwed } from '@/lib/security/step-up';
 import { actorOf, findUserByUsername, getUser, recordActivity, signInTrouble } from '@/lib/security/store';
@@ -31,7 +31,7 @@ export async function POST(request: NextRequest) {
   const address = clientAddress(request);
   const keys = [...addressKeys(address), await usernameKey(request, username)];
 
-  const wait = loginLockedFor(keys);
+  const wait = takeLoginAttempt(keys);
   if (wait > 0) {
     return NextResponse.json(
       { error: `Too many attempts. Try again in ${wait} second${wait === 1 ? '' : 's'}.` },
@@ -65,7 +65,6 @@ export async function POST(request: NextRequest) {
   const user = signedIn?.user ? await getUser(signedIn.user.id) : null;
 
   if (!answer?.ok || !user) {
-    noteLoginFailure(keys);
     // The page says only "wrong username or password"; the log says which.
     const said = thrown ?? (answer ? await refusal(answer.clone(), `answered ${answer.status}`) : 'nothing was checked');
     console.warn(`[Sign-in] "${username}" from ${address} was refused: ${await signInTrouble(username, said)}`);

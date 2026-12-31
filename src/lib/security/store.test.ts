@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { NextRequest } from 'next/server'
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clearping-security-'))
 process.env.CLEARPING_DB_PATH = path.join(dir, 'test.db')
@@ -10,6 +11,7 @@ const { initDatabase, closeDatabase, getDatabase } = await import('../db/open')
 const store = await import('./store')
 const { changeRole, getAuth } = await import('./auth')
 const { identify, securityPolicy } = await import('./access')
+const ssoLink = await import('@/app/api/security/sso/link/route')
 
 const PASSWORD = 'a long password'
 
@@ -126,8 +128,29 @@ describe('sessions made through the identity provider', () => {
 
   it('unlinks an account from the provider', async () => {
     const sam = (await store.listUsers()).find(user => user.username === 'sam')!
+    const throughProvider = await viaSso('sam', 'sub-sam', null)
+    const password = await signIn('sam')
+    const someoneElse = await viaSso('adam', 'sub-adam', null)
     await store.unlinkSso(sam.id)
     expect(await store.getUser(sam.id)).toMatchObject({ sso: false })
+    // What the provider let in goes with it; a password session and other people's stay.
+    expect((await as(throughProvider)).actor).toBeNull()
+    expect((await as(password)).actor).not.toBeNull()
+    expect((await as(someoneElse)).actor).not.toBeNull()
+  })
+
+  it('will not unlink an account where that leaves it no way in', async () => {
+    const cookie = await viaSso('sam', 'sub-sam', null)
+    const unlink = () => ssoLink.DELETE(new NextRequest('http://localhost/api/security/sso/link', { method: 'DELETE', headers: { cookie: cookie! } }))
+    await store.setSecuritySettings({ passwordLogin: false })
+    try {
+      expect((await unlink()).status).toBe(400)
+      expect((await as(cookie)).actor).not.toBeNull()
+    } finally {
+      await store.setSecuritySettings({ passwordLogin: true })
+    }
+    expect((await unlink()).status).toBe(200)
+    expect((await as(cookie)).actor).toBeNull()
   })
 })
 

@@ -18,9 +18,10 @@ const ALLOWED_METHODS = 'GET, POST, PUT, PATCH, DELETE, OPTIONS'
 const ALLOWED_HEADERS = 'Authorization, X-API-Key, Content-Type, MCP-Protocol-Version, Accept'
 const PREFLIGHT_MAX_AGE = '600'
 
-/** The API paths a listed page may reach: all but sign-in, whose cookie it must never be handed. */
+/** The API paths a listed page may reach: all but sign-in, whose cookie it must never be handed, and the security settings, which no key can change. */
 export function corsPath(pathname: string): boolean {
-  return pathname.startsWith('/api/') && !pathname.startsWith('/api/auth/') && pathname !== '/api/health'
+  if (!pathname.startsWith('/api/') || pathname === '/api/health') return false
+  return !['/api/auth', '/api/security'].some(closed => pathname === closed || pathname.startsWith(`${closed}/`))
 }
 
 /** One entry made into an origin, or the reason it cannot be one. */

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuth } from '@/lib/security/auth';
-import { addressKeys, clientAddress, loginLockedFor, noteLoginFailure, noteLoginSuccess, refusal } from '@/lib/security/http';
+import { addressKeys, clientAddress, noteLoginSuccess, refusal, takeLoginAttempt } from '@/lib/security/http';
 import { securityPolicy } from '@/lib/security/access';
 import { passwordProblem } from '@/lib/security/credentials';
 import { findUserByUsername, recordActivity } from '@/lib/security/store';
@@ -37,9 +37,8 @@ export async function POST(request: NextRequest) {
 
     // Every ask counts, so the log cannot be flooded with codes.
     const keys = [...addressKeys(address), `reset:${username.toLowerCase()}`];
-    const wait = loginLockedFor(keys);
+    const wait = takeLoginAttempt(keys);
     if (wait > 0) return tooMany(wait);
-    noteLoginFailure(keys);
 
     const user = await findUserByUsername(username);
     if (user?.primary) {
@@ -67,7 +66,7 @@ export async function POST(request: NextRequest) {
     // of reach of guessing, and one count shared by everyone would let anyone
     // stop the owner typing theirs.
     const keys = addressKeys(address);
-    const wait = loginLockedFor(keys);
+    const wait = takeLoginAttempt(keys);
     if (wait > 0) return tooMany(wait);
 
     const auth = await getAuth();
@@ -75,7 +74,6 @@ export async function POST(request: NextRequest) {
       .resetPassword({ body: { token: code, newPassword: body.password }, asResponse: true })
       .catch(() => null);
     if (!reset?.ok) {
-      noteLoginFailure(keys);
       const reason = reset ? await refusal(reset, '') : '';
       return NextResponse.json(
         { error: /token/i.test(reason) || !reason ? 'That code is not right, or it has run out. Ask for a new one.' : reason },

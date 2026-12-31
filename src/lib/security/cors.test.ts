@@ -51,10 +51,12 @@ describe('corsOrigin', () => {
 })
 
 describe('corsPath', () => {
-  it('covers the API but not sign-in or the health check', () => {
+  it('covers the API but not sign-in, the security settings or the health check', () => {
     expect(corsPath('/api/targets')).toBe(true)
     expect(corsPath('/api/mcp')).toBe(true)
     expect(corsPath('/api/auth/login')).toBe(false)
+    expect(corsPath('/api/security')).toBe(false)
+    expect(corsPath('/api/security/users')).toBe(false)
     expect(corsPath('/api/health')).toBe(false)
     expect(corsPath('/settings')).toBe(false)
   })

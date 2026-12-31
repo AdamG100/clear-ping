@@ -97,7 +97,8 @@ export async function proxy(request: NextRequest) {
   })
 
   if (decision.allow) {
-    const response = pathname === '/api' || pathname.startsWith('/api/') ? NextResponse.next() : pageResponse(request)
+    const api = pathname === '/api' || pathname.startsWith('/api/')
+    const response = cors ? withoutCookie(request) : api ? NextResponse.next() : pageResponse(request)
     if (isHttps(request)) response.headers.set('Strict-Transport-Security', HSTS)
     if (cors) for (const [name, value] of Object.entries(corsHeaders(cors))) response.headers.set(name, value)
     return response
@@ -120,6 +121,17 @@ export async function proxy(request: NextRequest) {
       headers: { ...(decision.status === 401 ? { 'WWW-Authenticate': 'Bearer' } : {}), ...(cors ? corsHeaders(cors) : {}) },
     }
   )
+}
+
+/**
+ * A listed website's request, let through without the visitor's cookies. The
+ * routes ask again who is signed in, and must not find the session that was
+ * left out of account here.
+ */
+function withoutCookie(request: NextRequest): NextResponse {
+  const headers = new Headers(request.headers)
+  headers.delete('cookie')
+  return NextResponse.next({ request: { headers } })
 }
 
 /**

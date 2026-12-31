@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuth } from '@/lib/security/auth';
-import { addressKeys, clientAddress, loginLockedFor, noteLoginFailure, noteLoginSuccess, passCookies, refusal } from '@/lib/security/http';
+import { addressKeys, clientAddress, noteLoginSuccess, passCookies, refusal, takeLoginAttempt } from '@/lib/security/http';
 import { askForPasskey, factorStillOwed } from '@/lib/security/step-up';
 import { actorOf, getUser, recordActivity } from '@/lib/security/store';
 
@@ -23,14 +23,14 @@ export async function POST(request: NextRequest) {
   const address = clientAddress(request);
   const keys = addressKeys(address);
 
-  const wait = loginLockedFor(keys);
+  if (!code) return NextResponse.json({ error: 'Type the code' }, { status: 400 });
+  const wait = takeLoginAttempt(keys);
   if (wait > 0) {
     return NextResponse.json(
       { error: `Too many attempts. Try again in ${wait} second${wait === 1 ? '' : 's'}.` },
       { status: 429, headers: { 'Retry-After': String(wait) } }
     );
   }
-  if (!code) return NextResponse.json({ error: 'Type the code' }, { status: 400 });
 
   const auth = await getAuth();
   const answer = await (backup
@@ -41,7 +41,6 @@ export async function POST(request: NextRequest) {
   const user = verified?.user ? await getUser(verified.user.id) : null;
 
   if (!answer?.ok || !user) {
-    noteLoginFailure(keys);
     const reason = answer ? await refusal(answer, '') : '';
     // The step's cookie lasts ten minutes; after that the password is asked for again.
     const expired = /invalid two factor cookie|two factor cookie/i.test(reason);

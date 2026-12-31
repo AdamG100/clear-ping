@@ -71,7 +71,9 @@ These close what that leaves:
 - **Where alerts are sent is hidden from anyone not signed in,** since the URLs
   carry tokens. Saving an alert you were shown redacted keeps its real URLs.
 - **Alerts are not sent to link-local or cloud metadata addresses,** such as
-  `169.254.169.254`. With sign-in off, anyone who can reach ClearPing can still
+  `169.254.169.254`, nor to a name that resolves to one. A server that sends the
+  request on to another address (a redirect) is followed, so only send alerts to
+  servers you trust. With sign-in off, anyone who can reach ClearPing can still
   point an alert at another machine on your network: another reason to turn it on.
 - **Pages cannot be framed by other sites,** and run only the scripts ClearPing
   wrote for them. Over HTTPS, browsers are told to keep using it.
@@ -619,6 +621,11 @@ Authentik gives: no two ever match, so an account is never linked, or taken
 over, because of a matching email. Everything about a sign-in goes into the
 activity record: first sign-ins, links, and people turned away for not being
 in the group.
+
+Unlinking an account ends its sessions that came through Authentik, on every
+device; ones signed in with a password stay. An account with no password, or
+where signing in with one is turned off, cannot be unlinked, since it would have
+no way in.
 
 The logout address is open, since it is Authentik's server calling and not a
 signed-in browser, so the logout token is all the authority a sign-out there
