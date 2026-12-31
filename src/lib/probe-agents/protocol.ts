@@ -1,4 +1,4 @@
-import type { ProbeIpVersion, ProbeResult, Traceroute } from '@/types/probe';
+import type { ProbeIpVersion, ProbeResult, Traceroute, TracerouteHop } from '@/types/probe';
 import { isIpVersion, isValidHost, normalizeHost } from '../probes/host';
 import { isApiRequest, isProbeType, validateProbeConfig } from '../probes/config';
 import type { ProbeTarget } from '../probes/probe';
@@ -63,6 +63,20 @@ export const PROBE_AGENT_TOKEN_PREFIX = 'cpa_';
 
 /** Shorter than this is not a token the dashboard made, and too easy to guess. */
 export const PROBE_AGENT_MIN_TOKEN_LENGTH = 32;
+
+/**
+ * What the example Compose file had where the token goes, before it was left
+ * empty. Long enough to pass for a token, and known to anyone who has read it.
+ */
+const PLACEHOLDER_TOKEN = 'cpa_paste_the_token_from_clearping_here';
+
+/** Whether a probe agent may start with this token. */
+export function isUsableToken(token: string): boolean {
+  return token.length >= PROBE_AGENT_MIN_TOKEN_LENGTH && token !== PLACEHOLDER_TOKEN;
+}
+
+/** Largest reply the dashboard reads. A round of readings or a trace is a few kilobytes. */
+export const PROBE_AGENT_MAX_REPLY_BYTES = 1024 * 1024;
 
 /** Largest request body a probe agent reads. A probe request is a few hundred bytes. */
 export const PROBE_AGENT_MAX_BODY_BYTES = 64 * 1024;
@@ -144,7 +158,25 @@ function dateOf(value: unknown): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-/** Results as they arrive over JSON, with their dates made dates again. Null for anything that is not results. */
+/** The longest reason a probe agent can give for a failure. Anything longer is cut, not refused. */
+const MAX_REASON_LENGTH = 1000;
+
+/** More hops than any route has: an IP packet is dropped after 255. */
+const MAX_HOPS = 255;
+
+const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+const isNumberOrNone = (value: unknown): boolean => value === undefined || value === null || isNumber(value);
+const isTextOrNone = (value: unknown): boolean => value === undefined || value === null || (typeof value === 'string' && value.length <= 255);
+const reasonIn = (value: unknown): string | undefined => (typeof value === 'string' ? value.slice(0, MAX_REASON_LENGTH) : undefined);
+
+/** What a reading measured, each a number where it is there at all. */
+const READING_NUMBERS = ['latency', 'minLatency', 'maxLatency', 'p10Latency', 'p25Latency', 'p50Latency', 'p75Latency', 'p90Latency', 'packetLoss', 'jitter'] as const;
+
+/**
+ * Results as they arrive over JSON, with their dates made dates again. Null for
+ * anything that is not results. A probe agent is another machine, so what it
+ * says is checked as it comes in, not taken to be what its type says.
+ */
 export function reviveResults(raw: unknown): ProbeResult[] | null {
   const results = (raw as { results?: unknown } | null)?.results;
   if (!Array.isArray(results) || results.length === 0 || results.length > 2) return null;
@@ -153,16 +185,49 @@ export function reviveResults(raw: unknown): ProbeResult[] | null {
   for (const result of results as Record<string, unknown>[]) {
     const timestamp = dateOf(result?.timestamp);
     if (!timestamp || typeof result.success !== 'boolean' || typeof result.targetId !== 'string') return null;
-    revived.push({ ...(result as unknown as ProbeResult), timestamp });
+    if (!READING_NUMBERS.every(name => isNumberOrNone(result[name])) || !isTextOrNone(result.resolvedAddress)) return null;
+    const { errorMessage, ...rest } = result;
+    const reason = reasonIn(errorMessage);
+    revived.push({ ...(rest as unknown as ProbeResult), timestamp, ...(reason ? { errorMessage: reason } : {}) });
   }
   return revived;
 }
 
+function reviveHop(raw: unknown): TracerouteHop | null {
+  const hop = raw as Record<string, unknown> | null;
+  if (!hop || typeof hop !== 'object') return null;
+  const { address, hostname, rtts } = hop;
+  if (!Number.isInteger(hop.hop) || !Number.isInteger(hop.sent) || !isTextOrNone(address) || !isTextOrNone(hostname)) return null;
+  if (!Array.isArray(rtts) || rtts.length > 100 || !rtts.every(isNumber)) return null;
+  return {
+    hop: hop.hop as number,
+    address: (address as string | null | undefined) ?? null,
+    ...(hostname === undefined ? {} : { hostname: hostname as string | null }),
+    rtts,
+    sent: hop.sent as number,
+  };
+}
+
+/** A trace as it arrives over JSON, or null for anything that is not one: checked hop by hop, as results are. */
 export function reviveTrace(raw: unknown): Traceroute | null {
   const trace = raw as Record<string, unknown> | null;
   const timestamp = dateOf(trace?.timestamp);
-  if (!trace || !timestamp || typeof trace.id !== 'string' || !Array.isArray(trace.hops)) return null;
-  return { ...(trace as unknown as Traceroute), timestamp };
+  if (!trace || !timestamp || typeof trace.id !== 'string' || trace.id.length > 100) return null;
+  if (typeof trace.address !== 'string' || !isTextOrNone(trace.address)) return null;
+  if (!Array.isArray(trace.hops) || trace.hops.length > MAX_HOPS) return null;
+  const hops = trace.hops.map(reviveHop);
+  if (!hops.every(hop => hop !== null)) return null;
+  const reason = reasonIn(trace.errorMessage);
+  return {
+    id: trace.id,
+    targetId: String(trace.targetId ?? ''),
+    timestamp,
+    trigger: trace.trigger === 'alert' ? 'alert' : 'manual',
+    address: trace.address,
+    hops,
+    reached: trace.reached === true,
+    ...(reason ? { errorMessage: reason } : {}),
+  };
 }
 
 export function isProbeAgentInfo(raw: unknown): raw is ProbeAgentInfo {

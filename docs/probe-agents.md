@@ -159,7 +159,7 @@ networks, and can ask anything on them. See [ARP](automatic-probing.md#arp).
 
 [compose.probe-agent.example.yaml](../compose.probe-agent.example.yaml) has
 the same set-up with notes. Copy it to the agent's machine as `compose.yaml`,
-put the token in it, and run `docker compose up -d`.
+put the token ClearPing gave you in it (it does not start without one), and run `docker compose up -d`.
 
 ### Linux, without Docker
 

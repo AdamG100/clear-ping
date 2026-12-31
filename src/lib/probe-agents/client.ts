@@ -8,6 +8,7 @@ import { executeProbes, type ProbeTarget } from '../probes/probe';
 import { probeRuns } from '../probes/host';
 import { failedProbe } from '../probes/result';
 import { getHeaderSecrets } from '../db/database';
+import { DQS_KEY_HEADER } from '../probes/blacklist/settings';
 import { withSecrets } from '../targets/secrets';
 import { configForProbe } from '../targets/resolver-probes';
 import { primaryProbeOf } from '../targets/probes';
@@ -15,6 +16,7 @@ import { exposureOfAddress, isTailnetAddress } from './exposure';
 import {
   DASHBOARD_VERSION_HEADER,
   MIN_PROBE_AGENT_PROTOCOL,
+  PROBE_AGENT_MAX_REPLY_BYTES,
   PROBE_AGENT_PROTOCOL,
   isProbeAgentInfo,
   isReleaseVersion,
@@ -188,6 +190,7 @@ function callProbeAgent(
   const { version } = currentBuild();
 
   const attempt = (): Promise<AgentReply> => new Promise((resolve, reject) => {
+    let tooLong = false;
     const request = https.request({
       host: agent.address,
       port: agent.port,
@@ -217,7 +220,20 @@ function callProbeAgent(
 
     request.on('response', response => {
       const chunks: Buffer[] = [];
-      response.on('data', (chunk: Buffer) => chunks.push(chunk));
+      let size = 0;
+      response.on('data', (chunk: Buffer) => {
+        size += chunk.length;
+        if (size <= PROBE_AGENT_MAX_REPLY_BYTES) {
+          chunks.push(chunk);
+          return;
+        }
+        // Whatever is at the other end, it is not held in memory for it to fill.
+        tooLong = true;
+        clearTimeout(connectTimer);
+        clearTimeout(overallTimer);
+        reject(new Error('Its reply was too long'));
+        request.destroy();
+      });
       response.on('end', () => {
         clearTimeout(connectTimer);
         clearTimeout(overallTimer);
@@ -234,6 +250,7 @@ function callProbeAgent(
     request.on('error', error => {
       clearTimeout(connectTimer);
       clearTimeout(overallTimer);
+      if (tooLong) return;
       // A kept connection that had closed at the agent's end, as it may at any
       // moment: that says nothing about the agent, and a new one will.
       if (request.reusedSocket && (error as NodeJS.ErrnoException).code === 'ECONNRESET') resolve(attempt());
@@ -266,7 +283,8 @@ async function unavailable(agent: ProbeAgentConnection, error: unknown): Promise
 
 /** What a reply's status says about the agent, when it is not a success. */
 function refusal(agent: ProbeAgentConnection, reply: AgentReply): ProbeAgentUnavailableError {
-  const said = (reply.body as { error?: string } | null)?.error;
+  const given = (reply.body as { error?: unknown } | null)?.error;
+  const said = typeof given === 'string' ? given.slice(0, 300) : undefined;
   if (reply.status === 401 || reply.status === 429) {
     return new ProbeAgentUnavailableError(agent.name, 'It refused the token. Give it the current token, or make a new one.', 'token-rejected');
   }
@@ -434,7 +452,10 @@ export async function runProbes(
   let probeConfig = asked;
   if (asked.headers?.length) {
     const put = withSecrets(asked, await getHeaderSecrets(target.id));
-    if (!put.ok) return failedRound(target, `The header ${put.missing} has no value. Edit the monitor and enter it`, probe);
+    if (!put.ok) {
+      const what = target.probeType === 'blacklist' && put.missing.toLowerCase() === DQS_KEY_HEADER ? 'Spamhaus DQS key' : `header ${put.missing}`;
+      return failedRound(target, `The ${what} has no value. Edit the monitor and enter it`, probe);
+    }
     probeConfig = put.config;
   }
   if (probe === LOCAL_PROBE) return (await executeProbes({ ...target, probeConfig })).map(result => ({ ...result, probe }));

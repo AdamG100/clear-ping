@@ -3,8 +3,8 @@ import { hostname } from 'node:os';
 import { delimiter, join } from 'node:path';
 import {
   PROBE_AGENT_DEFAULT_PORT,
-  PROBE_AGENT_MIN_TOKEN_LENGTH,
   PROBE_AGENT_PROTOCOL,
+  isUsableToken,
 } from '@/lib/probe-agents/protocol';
 import { loadOrCreateCertificate } from './certificate';
 import { createProbeAgentServer } from './server';
@@ -116,9 +116,9 @@ function main(): void {
   }
 
   const token = process.env.CLEARPING_PROBE_AGENT_TOKEN?.trim() ?? '';
-  if (token.length < PROBE_AGENT_MIN_TOKEN_LENGTH) {
+  if (!isUsableToken(token)) {
     fail(
-      'CLEARPING_PROBE_AGENT_TOKEN is not set, or too short. Add the probe agent in ClearPing ' +
+      'CLEARPING_PROBE_AGENT_TOKEN is not set, is too short, or is the one from the example file. Add the probe agent in ClearPing ' +
       '(Settings, Probe agents) and use the token it gives you.'
     );
   }

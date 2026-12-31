@@ -29,7 +29,9 @@ services:
     # the host's network instead of `ports`, with the address to listen on:
     # network_mode: host
     environment:
-      CLEARPING_PROBE_AGENT_TOKEN: "cpa_paste_the_token_from_clearping_here"
+      # The token ClearPing gives you when you add the probe agent, between the
+      # quotes. It does not start without one.
+      CLEARPING_PROBE_AGENT_TOKEN: ""
       # With network_mode: host, the address and port to listen on:
       # CLEARPING_PROBE_AGENT_LISTEN: 100.64.0.7:7380
     volumes:
