@@ -21,6 +21,8 @@ import { Masked } from '../privacy/masked'
 export type ChecklistTarget = Pick<Target, 'id' | 'name' | 'host' | 'group' | 'sortOrder'> & {
   /** Something about this one that bears on whether to tick it. */
   note?: string
+  /** What it does, in a line under its name, in place of its address: for monitors somebody else made. */
+  detail?: string
 }
 
 /** For a list where the groups themselves are what is being chosen, not only what is in them. */
@@ -211,11 +213,16 @@ export function TargetChecklist({
                           onCheckedChange={next => setMany([member], next === true)}
                           aria-label={target.name}
                         />
-                        <label htmlFor={targetId} className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+                        <label htmlFor={targetId} className={`flex min-w-0 flex-1 cursor-pointer items-center gap-x-2 ${target.detail ? 'flex-wrap' : ''}`}>
                           <span className="min-w-0 truncate text-sm text-foreground"><Masked text value={target.name} /></span>
                           {target.note && <Badge size="sm">{target.note}</Badge>}
                           {/* A target named by its address would say it twice. */}
-                          {target.host !== target.name && (
+                          {target.detail && (
+                            <span className="basis-full break-all font-mono text-xs text-muted-foreground">
+                              <Masked text value={target.detail} />
+                            </span>
+                          )}
+                          {!target.detail && target.host !== target.name && (
                             <span className="ml-auto min-w-0 max-w-[45%] truncate font-mono text-xs text-muted-foreground">
                               <Masked value={target.host} />
                             </span>

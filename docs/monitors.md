@@ -406,6 +406,11 @@ the ones another sent. Tick the monitors, then make:
 > in it. Everything is checked before anything is added, and nothing is added if
 > one is wrong.
 
+Before anything is added, the import lists each monitor with what it does under
+its name: the address it contacts, the method, the names of the headers and the
+body it sends, and the resolvers it asks. It warns when one sends something. A
+name can say anything, so go by that line for a link from someone you do not know.
+
 A monitor measured from a probe agent the other ClearPing does
 not have is pointed out, by the probe's name, so it can be set up there.
 
