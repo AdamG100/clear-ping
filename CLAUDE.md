@@ -16,23 +16,44 @@ so read only what the task needs:
 
 ## Getting work to main
 
-Commit on a short-lived branch from `main`, never on `main`. When the work is
-finished, push the branch and open a pull request with `gh pr create`, without
-being asked again. Opening it is what releases it: `auto-merge.yml` merges and
-releases it once the Docker image, Checks and Security review workflows pass on
-its latest commit. Open a draft to hold one back.
+A pull request is built up over several commits, and merged only when the user
+says it is done. Merging is what releases it, so it is the user's decision:
+nothing of theirs merges by itself.
 
-- A security finding or a failure leaves the pull request open for the user.
-  Report it; do not merge past it.
-- A pull request that changes a workflow has to be merged by hand: GitHub does
-  not let the workflow's token do it. Say so when opening one.
-- Never squash these: the patch notes and the version are read from each commit.
-- Dependabot's updates merge themselves, together, between midnight and 06:00
-  South African time; its security fixes merge as soon as they pass.
+**Building it up**
+- Never commit on `main`. Start a short-lived branch from it, commit the first
+  piece of work, push, and open a draft: `gh pr create --draft`.
+- If a pull request of the user's is already open, the next piece of work goes on
+  its branch as further commits, whatever it is about. Start another only when
+  the user asks for one.
+- Push each piece as it is finished, one commit per subject, and bring the pull
+  request's title and description up to date with everything now in it.
+- Keep it a draft while it grows. The Docker image and Checks workflows run on
+  every push; the Security review waits until it is no longer a draft.
+- Finishing a task, or passing checks, is not a reason to merge or to mark it
+  ready. End by saying what is in the pull request now and that it is still open.
+
+**Merging it, once the user says so** ("merge it", "it's done", "ship it")
+1. Mark it ready with `gh pr ready <n>`, which starts the Security review.
+2. Wait for Docker image, Checks and Security review to pass on its latest commit.
+   A failure or a security finding stops here: report it and leave it open. If
+   it is fixed, wait for all three on the new commit. If the fix changes what the
+   user agreed to, ask again.
+3. Merge it with `gh pr merge <n> --merge --match-head-commit <sha>`, then delete
+   the branch, here and on GitHub, and say which version it is released as.
+
+A yes covers what was in the pull request when it was given: if other work is
+added before it merges, ask again.
+
+- Never squash or rebase these: the patch notes and the version are read from
+  each commit.
+- Dependabot's updates are the exception, and merge themselves, together, between
+  midnight and 06:00 South African time; its security fixes merge as soon as they
+  pass.
 
 ## Version numbers
 
-Every push to `main` that changes what goes into the images is released (tests and workflows
+Every merge to `main` that changes what goes into the images is released (tests and workflows
 alone build nothing, and go out with the next release; the user guides in `docs/`
 are in the image, so a change to one is released),
 numbered by CI (`scripts/next-version.mjs`),

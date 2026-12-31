@@ -127,7 +127,7 @@ days. Look for what grows, what keeps running, and what runs too often.
   Privacy (`Masked` on screen, `src/lib/privacy/` for assistants).
 - **The supply chain is read.** A new dependency is needed, maintained and
   pinned in the lockfile; a changed install script, registry or workflow is
-  read line by line. A workflow change is merged by hand and says so.
+  read line by line.
 - **Rate and size limits.** Anything a viewer can trigger that costs the server
   (tests, exports, lookups) is limited across everyone, and answers 429 with
   `Retry-After` past the limit.

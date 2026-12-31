@@ -1,6 +1,6 @@
 ---
 name: deploy
-description: Deploy ClearPing - check the work, push to main, and confirm the new version is published and running. Use when the user asks to deploy, release, ship, publish or push ClearPing to main, or to check which version is deployed. Work normally reaches main through a pull request that merges itself (see CLAUDE.md), and the version is decided when committing, not here.
+description: Deploy ClearPing - check the work, push to main, and confirm the new version is published and running. Use when the user asks to deploy, release, ship, publish or push ClearPing to main, or to check which version is deployed. Work normally reaches main through a pull request that is merged when the user says it is done (see CLAUDE.md), and the version is decided when committing, not here.
 ---
 
 # Deploying ClearPing
@@ -38,8 +38,9 @@ npm run typecheck
 npm run lint
 ```
 
-- Deploy from `main` only. If the work is on another branch, ask how it should
-  reach `main`.
+- Deploy from `main` only. If the work is in an open pull request, being asked to
+  deploy is being told it is done: merge it the way CLAUDE.md says, then go to
+  step 4. If it is on a branch with no pull request, ask how it should reach `main`.
 - Uncommitted changes: ask whether they belong in this deploy. Do not commit
   them without being told to.
 - If any check fails, stop and report it. A failing build publishes nothing,

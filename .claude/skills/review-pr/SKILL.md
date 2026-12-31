@@ -25,8 +25,7 @@ gh api user --jq .login        # who is posting, to know if this is your own PR
 ```
 
 Done when you know its number, its head commit, who wrote it, and every file it
-changes. A PR that changes `.github/workflows/` is merged by hand: note it for
-the reply.
+changes.
 
 ## 2. Get its code, safely
 
@@ -104,9 +103,10 @@ about anything else goes in the body only.
 | Only should fix or nits | `COMMENT` | `COMMENT` |
 | Nothing | `APPROVE` | `COMMENT` saying it passed |
 
-The owner's pull requests merge themselves once CI passes (`auto-merge.yml`);
-only a draft waits. That is why a must-fix on one is turned back into a draft:
-say so in the review, and that marking it ready again releases it once fixed.
+No pull request of the owner's merges by itself: it is merged when they say it is
+done (`CLAUDE.md`). Passing a review is not that, so do not merge one here. A
+must-fix turns it back into a draft so that it is not taken for finished: say so
+in the review.
 
 ## 6. Clean up and report
 
