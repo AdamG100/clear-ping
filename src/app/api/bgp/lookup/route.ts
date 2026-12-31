@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { initializeServer } from '@/lib/init'
-import { lookUpResource } from '@/lib/bgp/ripestat'
+import { LookupBusyError, lookUpKept } from '@/lib/bgp/lookup'
 import { findBgpPrefix } from '@/lib/bgp/store'
 import { eitherNames } from '@/lib/targets/monitor-names';
 
@@ -16,8 +16,9 @@ async function handleGET(request: NextRequest) {
     if (!resource) return NextResponse.json({ error: 'Give an IP address or a prefix' }, { status: 400 })
     let found
     try {
-      found = await lookUpResource(resource)
+      found = await lookUpKept(resource)
     } catch (error) {
+      if (error instanceof LookupBusyError) return NextResponse.json({ error: error.message }, { status: 429, headers: { 'Retry-After': '30' } })
       return NextResponse.json({ error: error instanceof Error ? error.message : 'Could not look that up' }, { status: 400 })
     }
     return NextResponse.json({ ...found, watched: (await findBgpPrefix(found.prefix)) !== null })

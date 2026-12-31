@@ -53,9 +53,9 @@ src/
 | `probe-agents/` | The dashboard's side of probe agents: the protocol both ends share (`protocol.ts`), talking to one (`client.ts`), keeping them (`store.ts`), and checking and installing one. |
 | `alerts/` | Alerts and how targets stand against them (`store.ts`), their URLs and conditions in words (`delivery.ts`), what a notification says (`message.ts`), holding it a moment to go out with the rest (`outbox.ts`), who it is posted as (`sender.ts`), sending it (`apprise.ts`). |
 | `game-ping/` | Game Server Ping: the games and their regions, with the source of each (`catalogue.ts` for the shapes, `games.ts` for the list), Valve's relays read live (`valve.ts`), testing one region from one probe (`run.ts`), and what a run has found, for the page (`results.ts`, pure). |
-| `bgp/` | BGP monitoring: following RIS Live (`ris-live.ts`) and asking RIPEstat (`ripestat.ts`), judging a prefix (`assess.ts`), learning what is normal for it (`learn.ts`), the monitor that runs it all (`monitor.ts`), keeping it (`store.ts`), how your networks reach a prefix, from this server and each probe agent (`home.ts`), when a route is flapping (`flapping.ts`), exchanges' peering LANs from PeeringDB (`exchanges.ts`), their members' addresses on them from IXPDB (`ixpdb.ts`), and the pure helpers the pages share (`prefix.ts`, `path.ts`, `collectors.ts`, `countries.ts`, and `scope.ts` for narrowing a prefix's page to a place or an upstream). |
+| `bgp/` | BGP monitoring: following RIS Live (`ris-live.ts`) and asking RIPEstat (`ripestat.ts`, and `lookup.ts` for what is looked up by hand), judging a prefix (`assess.ts`), learning what is normal for it (`learn.ts`), the monitor that runs it all (`monitor.ts`), keeping it (`store.ts`), how your networks reach a prefix, from this server and each probe agent (`home.ts`), when a route is flapping (`flapping.ts`), exchanges' peering LANs from PeeringDB (`exchanges.ts`), their members' addresses on them from IXPDB (`ixpdb.ts`), and the pure helpers the pages share (`prefix.ts`, `path.ts`, `collectors.ts`, `countries.ts`, and `scope.ts` for narrowing a prefix's page to a place or an upstream). |
 | `db/` | The database: opening it (`open.ts`), asking it (`connection.ts`, and `database.ts` for the queries), its tables and changes to them (`schema.ts`), running the built-in PostgreSQL (`postgres-server.ts`) or finding somebody's own (`postgres-settings.ts`), maintenance, and what an upgrade is doing (`upgrade-progress.ts`). `sqlite/` is the way over from the SQLite database of version 1, and is only ever read from. |
-| `targets/` | Targets and groups as data: checking a new one, sharing, actions taken on several, group paths and health, the Monitors page's layout (`sidebar-layout.ts`), moving a monitor or group about it (`tree-move.ts`) and where a dragged row would land (`tree-drop.ts`), both pure, and how a monitor stands (`monitor-state.ts`). |
+| `targets/` | Targets and groups as data: checking a new one, sharing, actions taken on several, what an incoming one does in a line (`summary.ts`), group paths and health, the Monitors page's layout (`sidebar-layout.ts`), moving a monitor or group about it (`tree-move.ts`) and where a dragged row would land (`tree-drop.ts`), both pure, and how a monitor stands (`monitor-state.ts`). |
 | `charts/` | Readings turned into what is drawn: series, ticks, colours, the probe heatmap (`probe-heatmap.ts`). |
 | `reports/` | Readings turned into words: outages, evidence for an ISP, where a target's loss is, and the day of readings the overview is worked out from (`day-readings.ts`). |
 | `mcp/` | The MCP server: the protocol and the tools. |
@@ -66,7 +66,8 @@ src/
 | `__fixtures__/` | Captured output that tests read: ping, arping, traceroute and DNS messages, what registries answered over RDAP, and the public halves of test certificates. |
 
 A few modules are about the app as a whole and sit directly in `lib/`:
-`init.ts`, `scheduler.ts`, `version.ts`, `time-zone.ts`, `dashboard-pages.ts`,
+`init.ts`, `scheduler.ts`, `slots.ts` (work asked for by hand, a few pieces at a
+time), `version.ts`, `time-zone.ts`, `dashboard-pages.ts`,
 `app-theme.ts`, `clipboard.ts`. `utils.ts` stays where it is because shadcn
 installs Arc components that import it as `@/lib/utils`.
 

@@ -1,7 +1,7 @@
 import type { BgpRoute } from '@/types/bgp'
 import { collectorName } from './collectors'
 import { flattenPath } from './path'
-import { isAddress, isPrefix, tooWide } from './prefix'
+import { isAddress, isPrefix, isPrivateRange, tooWide } from './prefix'
 
 /**
  * RIPEstat, RIPE NCC's public API over the same collectors RIS Live streams
@@ -36,6 +36,8 @@ export interface ResolvedResource {
  */
 export async function resolveResource(input: string): Promise<ResolvedResource> {
   const given = input.trim()
+  // Nobody announces one, and what a private network looks like is not RIPEstat's to be told.
+  if (isPrivateRange(given)) throw new Error(`${given} is private: it is not on the internet, so no network announces it`)
   if (isPrefix(given)) {
     const wide = tooWide(given)
     if (wide) throw new Error(wide)

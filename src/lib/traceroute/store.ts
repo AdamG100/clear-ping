@@ -5,6 +5,7 @@ import { getDatabase } from '../db/open';
 import { primaryProbeOf } from '../targets/probes';
 import { classifyHost, normalizeHost, probeRuns, type TraceFamilies } from '../probes/host';
 import { runTrace } from '../probe-agents/client';
+import { Slots } from '../slots';
 import { newestPerFamily } from './parse';
 import { runTraceroute } from './run';
 
@@ -278,6 +279,10 @@ export async function nameHops(trace: Traceroute): Promise<void> {
  */
 const inFlight = new Map<string, Promise<Traceroute[]>>();
 
+/** Routes asked for by hand that are traced at once: each is a program running, for up to a minute and a half. */
+const MAX_MANUAL_TRACES = 6;
+const manualTraces = new Slots(MAX_MANUAL_TRACES);
+
 /**
  * Why a target's route cannot be traced over the families asked for, or null
  * if it can. An address is reached over its own family only: tracing
@@ -312,7 +317,7 @@ export function traceAndStore(
   const running = inFlight.get(key);
   if (running) return running;
 
-  const trace = (async () => {
+  const take = async () => {
     const traces: Traceroute[] = [];
 
     // One after the other. Run together they would compete for the same
@@ -331,7 +336,9 @@ export function traceAndStore(
     }
 
     return traces;
-  })().finally(() => inFlight.delete(key));
+  };
+  // An alert's trace is wanted while the trouble lasts, so it waits for nobody.
+  const trace = (trigger === 'manual' ? manualTraces.run(take) : take()).finally(() => inFlight.delete(key));
 
   inFlight.set(key, trace);
   return trace;
