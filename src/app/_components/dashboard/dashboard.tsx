@@ -22,6 +22,7 @@ import type { ResolverProbeChange } from '@/lib/targets/resolver-probes'
 import { probeIdsOf } from '@/lib/targets/probes'
 import { applyArrangement, type Arrangement } from '@/lib/targets/tree-move'
 import { expiryOf } from '@/lib/targets/expiry'
+import { expiryNeedsAttention } from '@/lib/targets/group-standing'
 import { isBlacklistMonitor, kindOfProbe, tellsExpiry, tellsResponse } from '@/lib/targets/kinds'
 import { listsListing } from '@/lib/probes/blacklist/standing'
 import { rangeFor } from '@/lib/targets/cadence'
@@ -1502,6 +1503,8 @@ export function Dashboard() {
     const members = transformedTargets.filter(target => inGroup.has(target.id))
     return [members.filter(tellsExpiry), members.filter(target => target.probeType === 'heartbeat')]
   }, [groupTargets, transformedTargets])
+  const expiryLeads = expiryNeedsAttention(groupExpiring)
+  const expiryTable = groupExpiring.length > 0 && <ExpiryTable targets={groupExpiring} onSelectTarget={setSelectedTargetId} menuFor={monitorMenuFor} />
   const blacklistTargets = useMemo(() => allTransformedTargets.filter(isBlacklistMonitor), [allTransformedTargets])
   // Checks that are listed somewhere, for the sidebar's count.
   const listedBlacklists = useMemo(
@@ -2127,6 +2130,9 @@ export function Dashboard() {
               </div>
             </header>
 
+            {/* Something expired, or about to, is not left for the foot of a long chart. */}
+            {expiryLeads && expiryTable}
+
             {groupProbeIds.length > 0 && (
               <ProbePanel
                 probes={groupProbeIds.map(id => probeList.find(probe => probe.id === id) ?? { id, name: probeNameOf(id), local: false, state: 'offline' as const })}
@@ -2167,7 +2173,7 @@ export function Dashboard() {
               reportError={reportError}
             />}
 
-            {groupExpiring.length > 0 && <ExpiryTable targets={groupExpiring} onSelectTarget={setSelectedTargetId} menuFor={monitorMenuFor} />}
+            {!expiryLeads && expiryTable}
             {groupCron.length > 0 && (
               <CronTable targets={groupCron} refreshKey={groupRefreshKey} onSelectTarget={setSelectedTargetId} menuFor={monitorMenuFor} reportError={reportError} />
             )}

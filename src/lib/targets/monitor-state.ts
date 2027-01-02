@@ -85,14 +85,6 @@ export function countStates(targets: StateInput[]): StateCounts {
   return counts
 }
 
-/** "1 down", "2 down, 1 degraded": the bad news a group has, or null when it has none. */
-export function describeTrouble(counts: StateCounts): string | null {
-  const parts = [counts.down > 0 && `${counts.down} down`, counts.degraded > 0 && `${counts.degraded} degraded`].filter(
-    (part): part is string => !!part
-  )
-  return parts.length > 0 ? parts.join(', ') : null
-}
-
 /** "30s", "5m", "1h": how often a monitor is measured. */
 export function formatInterval(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds <= 0) return '—'

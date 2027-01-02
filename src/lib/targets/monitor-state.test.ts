@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { countFailing, countStates, describeTrouble, formatInterval, matchesMonitorFilter, monitorState, relativeTime, runText, stateWord } from './monitor-state'
+import { countFailing, countStates, formatInterval, matchesMonitorFilter, monitorState, relativeTime, runText, stateWord } from './monitor-state'
 
 const live = { status: 'active' as const }
 
@@ -48,7 +48,7 @@ describe('monitor state', () => {
     expect(matchesMonitorFilter('pending', 'all')).toBe(true)
   })
 
-  it('counts and describes trouble', () => {
+  it('counts', () => {
     const targets = [
       { ...live, isOnline: true, sustainedLoss: { losing: 0, reporting: 1 } },
       { ...live, isOnline: false },
@@ -58,8 +58,6 @@ describe('monitor state', () => {
     expect(countFailing(targets)).toBe(2)
     const counts = countStates(targets)
     expect(counts).toMatchObject({ up: 1, down: 1, degraded: 1, paused: 1 })
-    expect(describeTrouble(counts)).toBe('1 down, 1 degraded')
-    expect(describeTrouble(countStates([{ ...live, isOnline: true }]))).toBeNull()
   })
 
   it('words intervals and ages', () => {

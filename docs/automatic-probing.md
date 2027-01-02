@@ -394,7 +394,8 @@ the four.
 Domains, SSL certificates and cron jobs have no response time to compare, so they
 are listed in tables of their own instead: domains and certificates with the days
 left, soonest first, the date and the registrar or issuer, and cron jobs with how
-their newest run went. A group of nothing else shows only those.
+their newest run went. The domains and certificates come before the chart when one
+has expired, is failing or has under 30 days left. A group of nothing else shows only those.
 
 A group only compares what is in it, and only from each monitor's first probe.
 To set one monitor's probes against each other, open it and choose **Compare**
