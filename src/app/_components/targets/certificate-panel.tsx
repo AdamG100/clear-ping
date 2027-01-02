@@ -1,6 +1,7 @@
 import { formatInZone } from '@/lib/time-zone'
+import { daysLeftAt } from '@/lib/targets/expiry'
 import type { LatestMeasurement } from '@/types/probe'
-import { Countdown, DAY_MS, Fact, Term, countdownTone } from './expiry-term'
+import { Countdown, Fact, Term, countdownTone } from './expiry-term'
 
 /**
  * An SSL certificate monitor's page leads with the certificate: when it runs
@@ -16,7 +17,7 @@ export function CertificatePanel({ latest }: CertificatePanelProps) {
   if (!latest || !certificate) return null
 
   // Counted from the check that read it, as an expiry alert is.
-  const daysLeft = certificate.validTo !== undefined ? Math.floor((certificate.validTo - latest.timestamp.getTime()) / DAY_MS) : certificate.daysLeft
+  const daysLeft = certificate.validTo !== undefined ? daysLeftAt(certificate.validTo, latest.timestamp) : certificate.daysLeft
   const tone = countdownTone(daysLeft)
   const names = certificate.altNames.slice(0, 4).join(', ') + (certificate.altNames.length > 4 ? ` and ${certificate.altNames.length - 4} more` : '')
 

@@ -385,11 +385,16 @@ inside a group when the database is upgraded.
 ![Four monitors in a group on one chart over 24 hours](screenshots/group-comparison.jpg)
 
 Every group on the Monitors page with two or more monitors can be compared: click its
-name, or choose **Compare on one chart** in its menu. It puts the whole group, including the groups inside it, on one chart,
+name, or choose **Compare monitors** in its menu. It puts the whole group, including the groups inside it, on one chart,
 the way a Smokeping multi-host graph does: one median line per monitor on a shared
 time axis and latency scale, so it is plain whether a slowdown hit one of them or
 all of them. Put four resolvers in a group and that is a query-time comparison of
 the four.
+
+Domains, SSL certificates and cron jobs have no response time to compare, so they
+are listed in tables of their own instead: domains and certificates with the days
+left, soonest first, the date and the registrar or issuer, and cron jobs with how
+their newest run went. A group of nothing else shows only those.
 
 A group only compares what is in it, and only from each monitor's first probe.
 To set one monitor's probes against each other, open it and choose **Compare**

@@ -1,8 +1,9 @@
 import { Alert } from '@/components/arc/alert/alert'
 import { Badge } from '@/components/arc/badge/badge'
 import { Tooltip } from '@/components/arc/tooltip/tooltip'
+import { daysLeftAt } from '@/lib/targets/expiry'
 import { formatInZone } from '@/lib/time-zone'
-import { Countdown, DAY_MS, Fact, Term, countdownTone } from './expiry-term'
+import { Countdown, Fact, Term, countdownTone } from './expiry-term'
 import type { DataPoint, LatestMeasurement, TargetStatistics } from '@/types/probe'
 
 /**
@@ -73,7 +74,7 @@ export function DomainPanel({ latest, statistics, points }: DomainPanelProps) {
   // Only read with a registration, which only comes with a reading.
   const asOf = latest?.timestamp.getTime() ?? 0
   // Counted from the lookup that read it, as a domain expiry alert is.
-  const daysLeft = registered?.expiresAt !== undefined ? Math.floor((registered.expiresAt - asOf) / DAY_MS) : undefined
+  const daysLeft = registered?.expiresAt !== undefined ? daysLeftAt(registered.expiresAt, asOf) : undefined
   const tone = countdownTone(daysLeft)
 
   return (

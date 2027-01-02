@@ -31,7 +31,7 @@ export interface GroupActions {
 /** The menu of a group, shared by the group's row and anything else that offers the same. */
 export function groupMenuItems(group: string, members: number, actions: GroupActions): DropdownItem[] {
   const items: (DropdownItem | false | undefined)[] = [
-    actions.compare && members > 1 && { label: 'Compare on one chart', icon: <ChartLine {...ICON} />, onSelect: () => actions.compare?.(group) },
+    actions.compare && members > 1 && { label: 'Compare monitors', icon: <ChartLine {...ICON} />, onSelect: () => actions.compare?.(group) },
     actions.addMonitor && { label: 'Add monitor here', icon: <Plus {...ICON} />, onSelect: () => actions.addMonitor?.(group) },
     actions.addGroupInside && { label: 'New group inside', icon: <FolderPlus {...ICON} />, onSelect: () => actions.addGroupInside?.(group) },
     actions.share && members > 0 && { label: 'Share', icon: <Share2 {...ICON} />, onSelect: () => actions.share?.(group) },
@@ -112,7 +112,7 @@ export function GroupRow({ group, label, depth, members, counts, collapsed, tick
         </button>
         <Folder size={16} strokeWidth={1.75} aria-hidden="true" className="shrink-0 text-muted-foreground" />
         {opensChart ? (
-          <button type="button" onClick={() => actions?.compare?.(group)} className={cn(nameClass, 'cursor-pointer hover:underline')} title="Show every monitor in this group on one chart">
+          <button type="button" onClick={() => actions?.compare?.(group)} className={cn(nameClass, 'cursor-pointer hover:underline')} title="Show every monitor in this group side by side">
             {label}
           </button>
         ) : (

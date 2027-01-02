@@ -26,6 +26,35 @@ export function monitorState(target: StateInput): MonitorState {
   return isDegraded(target.sustainedLoss) ? 'degraded' : 'up'
 }
 
+type WordedInput = StateInput & Pick<Target, 'probeType' | 'expiry' | 'lastRun'>
+
+/**
+ * "Up" and "Down" in the words of what was checked, for the kinds that do not
+ * ask whether a host answers: a domain is registered or expired, a certificate
+ * valid or not, a cron job on time or missed. Null where the plain word is right.
+ */
+export function stateWord(target: WordedInput): string | null {
+  const state = monitorState(target)
+  if (state !== 'up' && state !== 'down') return null
+  const up = state === 'up'
+  const expired = (target.expiry?.daysLeft ?? 0) < 0
+  switch (target.probeType) {
+    case 'domainExpiry':
+      if (target.expiry?.unregistered) return 'Unregistered'
+      return up ? 'Registered' : expired ? 'Expired' : null
+    case 'ssl':
+      // Up with an expired one is a server that presents different certificates: neither word is the whole of it.
+      if (up) return expired ? null : 'Valid'
+      // Down with no certificate read is a server that did not answer.
+      return expired ? 'Expired' : target.expiry ? 'Invalid' : null
+    case 'heartbeat':
+      if (up) return 'On time'
+      return target.lastRun?.event === 'fail' ? 'Failed' : 'Missed'
+    default:
+      return null
+  }
+}
+
 /** The filter above the table. "Failing" is down or losing packets. */
 export type MonitorFilter = 'all' | 'failing' | 'up' | 'paused'
 
@@ -70,6 +99,12 @@ export function formatInterval(seconds: number): string {
   if (seconds < 60) return `${Math.round(seconds)}s`
   if (seconds < 3600) return `${Math.round(seconds / 60)}m`
   return `${Math.round((seconds / 3600) * 10) / 10}h`
+}
+
+/** How long a cron job's newest run took, for a job that says when it starts. */
+export function runText(run: Target['lastRun']): string {
+  if (!run || run.event === 'missed') return '—'
+  return run.runMs === undefined ? 'Not timed' : `Took ${formatInterval(Math.max(1, run.runMs / 1000))}`
 }
 
 /** "just now", "12s ago", "5m ago", "3h ago", "2d ago". */

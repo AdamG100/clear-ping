@@ -1,7 +1,7 @@
 import { Badge, type BadgeTone } from '@/components/arc/badge/badge'
 import { Tooltip } from '@/components/arc/tooltip/tooltip'
 import type { Target } from '@/types/probe'
-import { monitorState, type MonitorState } from '@/lib/targets/monitor-state'
+import { monitorState, stateWord, type MonitorState } from '@/lib/targets/monitor-state'
 import { describeMinorityLoss } from '@/lib/targets/sustained-loss'
 
 export const STATE_PILL: Record<MonitorState, { label: string; tone: BadgeTone }> = {
@@ -34,6 +34,6 @@ export function StatusPill({ target }: { target: Target }) {
         : state === 'pending'
           ? 'Waiting for the first reading'
           : (state === 'up' ? describeMinorityLoss(target.sustainedLoss) : null) ?? target.statusNote
-  const badge = <Pill label={pill.label} tone={pill.tone} />
+  const badge = <Pill label={(target.deleting ? null : stateWord(target)) ?? pill.label} tone={pill.tone} />
   return why ? <Tooltip content={why}><span className="flex">{badge}</span></Tooltip> : badge
 }

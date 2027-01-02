@@ -554,7 +554,8 @@ export function ComparePanel({
                   name,
                   tag,
                   probe,
-                  now: now ? now.p50Latency ?? now.latency ?? -1 : null,
+                  // -1 is a reading that got no reply; one that did and was not timed has nothing to show.
+                  now: now ? now.p50Latency ?? now.latency ?? (now.isOnline === false ? -1 : null) : null,
                   median: statistics?.medianLatency ?? null,
                   avg: statistics?.avgLatency ?? null,
                   min: statistics?.minLatency ?? null,

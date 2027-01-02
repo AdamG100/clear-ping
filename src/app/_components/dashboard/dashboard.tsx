@@ -21,7 +21,8 @@ import { DEFAULT_LOCAL_PROBE_NAME, LOCAL_PROBE } from '@/types/probe-agent'
 import type { ResolverProbeChange } from '@/lib/targets/resolver-probes'
 import { probeIdsOf } from '@/lib/targets/probes'
 import { applyArrangement, type Arrangement } from '@/lib/targets/tree-move'
-import { isBlacklistMonitor, kindOfProbe } from '@/lib/targets/kinds'
+import { expiryOf } from '@/lib/targets/expiry'
+import { isBlacklistMonitor, kindOfProbe, tellsExpiry, tellsResponse } from '@/lib/targets/kinds'
 import { listsListing } from '@/lib/probes/blacklist/standing'
 import { rangeFor } from '@/lib/targets/cadence'
 import { keepUnchanged } from '@/lib/keep-unchanged'
@@ -65,6 +66,8 @@ import { useDashboardPage } from './use-dashboard-page'
 import { useSignedIn } from './use-signed-in'
 import { onOpenSndsSettings } from '../targets/use-snds'
 import { ADMIN_ONLY_SETTINGS, DEFAULT_SETTINGS_SECTION, isSettingsSection, pathOf, SETTINGS_SECTION_LABELS, SETTINGS_SECTIONS, type DashboardPage } from '@/lib/dashboard-pages'
+import { CronTable } from '../targets/cron-table'
+import { ExpiryTable } from '../targets/expiry-table'
 import { ProbeDetailsPanel } from '../targets/probe-details'
 import { CronJobPanel } from '../targets/cron-job-panel'
 import { DomainNotice } from '../targets/domain-notice'
@@ -1133,14 +1136,16 @@ export function Dashboard() {
     return ids.map(id => byId.get(id)).filter((target): target is Target => !!target)
   }, [selectedGroup, monitorTargets, groupOrders])
 
-  // Every probe any monitor in the group is measured from, the local probe first,
+  // The ones a chart can compare; the rest are told by when they run out, or by their runs.
+  const groupCharted = useMemo(() => (groupTargets ?? []).filter(tellsResponse), [groupTargets])
+
+  // Every probe any of those is measured from, the local probe first,
   // and which of them the group's chart shows: all of them on one chart unless
   // one is picked. Kept for the group it was picked on.
   const groupProbeIds = useMemo(() => {
-    if (!groupTargets) return []
-    const used = new Set(groupTargets.flatMap(target => probeIdsOf(target)))
+    const used = new Set(groupCharted.flatMap(target => probeIdsOf(target)))
     return probeList.filter(probe => used.has(probe.id)).map(probe => probe.id)
-  }, [groupTargets, probeList])
+  }, [groupCharted, probeList])
   const [groupProbeChoice, setGroupProbeChoice] = useState<{ group: string | null; view: string }>({ group: null, view: COMPARE_PROBES })
   const groupProbeView = groupProbeChoice.group === selectedGroup && groupProbeIds.includes(groupProbeChoice.view) ? groupProbeChoice.view : COMPARE_PROBES
   const groupProbeNames = useMemo(() => new Map(probeList.map(probe => [probe.id, probe.name])), [probeList])
@@ -1434,10 +1439,10 @@ export function Dashboard() {
   )
 
   const groupVocabulary = useMemo(() => {
-    const kinds = new Set((groupTargets ?? []).map(target => target.probeType))
+    const kinds = new Set(groupCharted.map(target => target.probeType))
     // Only a group of one kind can be described in that kind's words.
     return kinds.size === 1 ? probeVocabulary([...kinds][0]) : null
-  }, [groupTargets])
+  }, [groupCharted])
 
   const deletingIds = deleteJob?.ids
   const allTransformedTargets = useMemo(() => {
@@ -1482,6 +1487,8 @@ export function Dashboard() {
         avgLatency: lastMeasurement?.latency ?? undefined,
         packetLoss: lastMeasurement?.packetLoss,
         sustainedLoss: lastMeasurement?.sustainedLoss,
+        expiry: tellsExpiry(t) ? expiryOf(lastMeasurement) : undefined,
+        lastRun: lastMeasurement?.details?.heartbeat,
         isNew: !lastMeasurement,
         deleting: deletingIds?.has(t.id),
       }
@@ -1489,6 +1496,12 @@ export function Dashboard() {
   }, [targets, latest, probeAgents, localProbeName, deletingIds])
   // Alerts, the switcher and the like see every monitor; the rest of the dashboard, the ones that are about uptime.
   const transformedTargets = useMemo(() => allTransformedTargets.filter(target => !isBlacklistMonitor(target)), [allTransformedTargets])
+  // The group's monitors the chart leaves out, with their newest readings, each kind for a table of its own.
+  const [groupExpiring, groupCron] = useMemo(() => {
+    const inGroup = new Set((groupTargets ?? []).map(target => target.id))
+    const members = transformedTargets.filter(target => inGroup.has(target.id))
+    return [members.filter(tellsExpiry), members.filter(target => target.probeType === 'heartbeat')]
+  }, [groupTargets, transformedTargets])
   const blacklistTargets = useMemo(() => allTransformedTargets.filter(isBlacklistMonitor), [allTransformedTargets])
   // Checks that are listed somewhere, for the sidebar's count.
   const listedBlacklists = useMemo(
@@ -2096,13 +2109,14 @@ export function Dashboard() {
                 <h1 className={PANE_TITLE}>{groupLabel(selectedGroup ?? '')}</h1>
                 <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
                   <span>
-                    {groupTargets.length} monitor{groupTargets.length === 1 ? '' : 's'} on one chart{groupProbeIds.length > 1 ? `, from ${groupProbeIds.length} probes` : ''}
+                    {groupTargets.length} monitor{groupTargets.length === 1 ? '' : 's'}{groupCharted.length === groupTargets.length ? ' on one chart' : ''}{groupProbeIds.length > 1 ? `, from ${groupProbeIds.length} probes` : ''}
                   </span>
                   <Badge size="sm">Group</Badge>
                 </p>
               </div>
               <div className={PANE_ACTIONS}>
-                <TimeRangeSelector value={timeRange} onChange={handleTimeRangeChange} onConsider={handleConsiderRange} />
+                {/* A period is the chart's: when things run out, and how the newest run went, are as of now. */}
+                {groupCharted.length > 0 && <TimeRangeSelector value={timeRange} onChange={handleTimeRangeChange} onConsider={handleConsiderRange} />}
                 {!readOnly && (
                   <span className={PANE_ACTION}>
                     <Button variant="secondary" size="sm" className="w-full" onClick={() => openAddTarget({ group: selectedGroup ?? undefined })}>
@@ -2119,14 +2133,14 @@ export function Dashboard() {
                 selected={groupProbeIds.length === 1 ? groupProbeIds[0] : groupProbeView === COMPARE_PROBES ? null : groupProbeView}
                 onSelect={view => { setGroupProbeChoice({ group: selectedGroup, view }); setZoom(null) }}
                 probeDetail={probe => {
-                  const count = groupTargets.filter(target => probeIdsOf(target).includes(probe.id)).length
-                  return `${count} of ${groupTargets.length} ${groupTargets.length === 1 ? 'monitor' : 'monitors'}`
+                  const count = groupCharted.filter(target => probeIdsOf(target).includes(probe.id)).length
+                  return `${count} of ${groupCharted.length} ${groupCharted.length === 1 ? 'monitor' : 'monitors'}`
                 }}
               />
             )}
 
-            <ComparePanel
-              targets={groupTargets}
+            {groupCharted.length > 0 && <ComparePanel
+              targets={groupCharted}
               timeRange={timeRange}
               nextRange={nextRange}
               zoom={zoom}
@@ -2151,7 +2165,12 @@ export function Dashboard() {
               onSelectTarget={setSelectedTargetId}
               menuFor={monitorMenuFor}
               reportError={reportError}
-            />
+            />}
+
+            {groupExpiring.length > 0 && <ExpiryTable targets={groupExpiring} onSelectTarget={setSelectedTargetId} menuFor={monitorMenuFor} />}
+            {groupCron.length > 0 && (
+              <CronTable targets={groupCron} refreshKey={groupRefreshKey} onSelectTarget={setSelectedTargetId} menuFor={monitorMenuFor} reportError={reportError} />
+            )}
           </motion.div>
           ) : selectedTarget ? (
           <motion.div
