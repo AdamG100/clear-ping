@@ -7,14 +7,9 @@ import type { DropdownItem } from '@/components/arc/dropdown-menu/dropdown-menu'
 import { Tooltip } from '@/components/arc/tooltip/tooltip'
 import { motionTokens } from '@/components/arc/lib/motion-tokens'
 import type { FolderDropState, TreeGrip } from '@/components/reorderable-tree'
-import { expiryText, SOON_DAYS } from '@/lib/targets/expiry'
-import { groupStanding, groupUptime, nextToExpire } from '@/lib/targets/group-standing'
-import { tellsExpiry } from '@/lib/targets/kinds'
-import { uptimeText, uptimeTone } from '@/lib/targets/uptime'
+import { groupTrouble } from '@/lib/targets/group-standing'
 import { cn } from '@/lib/utils'
 import type { Target } from '@/types/probe'
-import { useMask } from '../privacy/use-privacy'
-import { dateOf, expiryTone } from '../targets/expiry-term'
 import { ROW_GRID, SHOW_FROM_2XL, SHOW_FROM_4XL } from './columns'
 import { RightClickMenu } from './menu'
 import { RowGrip } from './row-grip'
@@ -55,10 +50,8 @@ interface GroupRowProps {
   label: string
   depth: number
   members: number
-  /** Every monitor in it and in the groups inside it: what its status and figures are worked out from. */
+  /** Every monitor in it and in the groups inside it: what its status is worked out from. */
   targets: Target[]
-  /** A monitor's uptime over the last day, or null where it was not measured. */
-  uptimeOf: (id: string) => number | null
   collapsed: boolean
   /** Whether what is in it, and in the groups inside it, is ticked: all, some or none. */
   ticked: boolean | 'indeterminate'
@@ -75,17 +68,11 @@ interface GroupRowProps {
 /**
  * A group as a header row of the table: fold it away or open it, tick all it
  * holds, open it as one chart, and the menu of what else can be done to it.
- * Its cells say how all of it stands, so a fold hides no trouble.
+ * Its status cell is empty until something in it is wrong, so a fold hides no
+ * trouble and a page where all is well stays quiet.
  */
-export function GroupRow({ group, label, depth, members, targets, uptimeOf, collapsed, ticked, dropState, grip, actions, onToggleCollapse, onToggleTicked }: GroupRowProps) {
-  const mask = useMask()
-  const standing = groupStanding(targets)
-  const uptime = groupUptime(targets, uptimeOf)
-  const next = nextToExpire(targets)
-  // A group of only domains and certificates has no uptime: its columns hold what runs out next, as theirs do.
-  const onlyExpiry = targets.length > 0 && targets.every(tellsExpiry)
-  const nextSoon = next && next.expiry!.daysLeft! < SOON_DAYS ? next : undefined
-  const nextTitle = next && `Next to expire: ${mask.text(next.name)}, ${dateOf(next.expiry!.expiresAt!)}`
+export function GroupRow({ group, label, depth, members, targets, collapsed, ticked, dropState, grip, actions, onToggleCollapse, onToggleTicked }: GroupRowProps) {
+  const trouble = groupTrouble(targets)
   const reduced = useReducedMotion()
   // Several monitors open as one chart; a group of one has nothing to compare, so its name only folds it.
   const opensChart = !!actions?.compare && members > 1
@@ -142,36 +129,18 @@ export function GroupRow({ group, label, depth, members, targets, uptimeOf, coll
         {members === 0 && <span className="hidden shrink-0 text-xs text-muted-foreground @md/main:inline">No monitors yet</span>}
       </div>
       <div role="cell" className="flex">
-        {standing.label &&
-          (standing.detail ? (
-            <Tooltip content={standing.detail}>
-              <span className="flex"><Pill label={standing.label} tone={standing.tone} /></span>
+        {trouble &&
+          (trouble.detail ? (
+            <Tooltip content={trouble.detail}>
+              <span className="flex"><Pill label={trouble.label} tone={trouble.tone} /></span>
             </Tooltip>
           ) : (
-            <Pill label={standing.label} tone={standing.tone} />
+            <Pill label={trouble.label} tone={trouble.tone} />
           ))}
       </div>
-      {onlyExpiry ? (
-        <>
-          <div role="cell" className={cn(SHOW_FROM_2XL, 'truncate text-sm tabular-nums')} style={next && { color: expiryTone(next) }} title={nextTitle}>
-            {next && expiryText(next.expiry)}
-          </div>
-          <div role="cell" className={cn(SHOW_FROM_4XL, 'truncate text-sm tabular-nums text-muted-foreground')}>
-            {next?.expiry?.expiresAt !== undefined && dateOf(next.expiry.expiresAt)}
-          </div>
-        </>
-      ) : (
-        <>
-          <div role="cell" className={cn(SHOW_FROM_2XL, 'text-sm tabular-nums', uptimeTone(uptime))} title="The average of its monitors, without domains and certificates">
-            {uptime !== null && uptimeText(uptime)}
-          </div>
-          {/* No average response: a router and a website have nothing to average. Only what is about to run out. */}
-          <div role="cell" className={cn(SHOW_FROM_4XL, 'truncate text-sm tabular-nums')} style={nextSoon && { color: expiryTone(nextSoon) }} title={nextSoon && nextTitle}>
-            {nextSoon && expiryText(nextSoon.expiry)}
-          </div>
-        </>
-      )}
-      {/* Nor is a group measured at an interval: those cells are empty, so the menu stays at the end. */}
+      {/* The group has no figures of its own: those cells are empty, so the menu stays at the end. */}
+      <div role="cell" className={SHOW_FROM_2XL} />
+      <div role="cell" className={SHOW_FROM_4XL} />
       <div role="cell" className="hidden @4xl/main:block" />
       <div role="cell" className="hidden @4xl/main:block" />
       <div role="cell">{actions && <RowMenu label={`Actions for the group ${label}`} items={items} />}</div>
