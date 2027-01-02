@@ -305,13 +305,10 @@ it in the sidebar is how many are failing: down, or answering and losing packets
   one probe in three seeing loss, leaves it Up, with a note on the status when
   you hover it ("Losing packets from 1 of 3 probes"). The Overview uses the
   same rule. A monitor's own page and charts show every reading as it came.
-- **Groups** are rows that fold away, with how many monitors are in them and
-  how they stand as a whole, counting the groups inside them: **All up**, or the
-  worst of what is in them, such as **2 down** or **1 expiring** (a domain or
-  certificate with under 30 days left). Hover the status for the rest. The
-  uptime is the average of its monitors, without domains and certificates, and
-  beside it is the next thing to expire when that is soon. A group of only
-  domains and certificates shows its next expiry and the date. A group inside
+- **Groups** are rows that fold away, with how many monitors are in them, and
+  a status only when something in them, or in a group inside them, is wrong: the
+  worst of it, such as **2 down** or **1 expiring** (a domain or certificate with
+  under 30 days left). Hover it for the rest. A group inside
   another is indented. Folding is remembered. Click a group's name to compare
   its monitors ([Comparing monitors](automatic-probing.md#comparing-monitors)); the
   chevron folds it.

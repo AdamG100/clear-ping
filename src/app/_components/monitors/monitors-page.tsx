@@ -454,10 +454,6 @@ export function MonitorsPage({
   const pending = targets.filter(target => monitorState(target) === 'pending').length - silent
   const held = countStates(targets).hold
   const membersOf = (ids: string[]) => ids.map(id => targetsById.get(id)).filter((target): target is Target => !!target)
-  const uptimeOf = (id: string) => {
-    const entry = dayById.get(id)
-    return entry && entry.probes > 0 ? entry.uptimePercent : null
-  }
   // The two columns hold an expiry for some kinds: their titles say so once there is one.
   const showsExpiry = targets.some(tellsExpiry)
 
@@ -629,7 +625,6 @@ export function MonitorsPage({
                           depth={0}
                           members={memberIds.length}
                           targets={membersOf(memberIds)}
-                          uptimeOf={uptimeOf}
                           collapsed={false}
                           ticked={tickState(memberIds)}
                           onToggleCollapse={toggleCollapse}
@@ -665,7 +660,6 @@ export function MonitorsPage({
                           depth={depth}
                           members={memberIds.length}
                           targets={membersOf(memberIds)}
-                          uptimeOf={uptimeOf}
                           collapsed={collapsed}
                           ticked={tickState(memberIds)}
                           dropState={dropState}
@@ -685,7 +679,6 @@ export function MonitorsPage({
                           depth={0}
                           members={memberIds.length}
                           targets={membersOf(memberIds)}
-                          uptimeOf={uptimeOf}
                           collapsed={collapsedGroups.has(UNGROUPED)}
                           ticked={tickState(memberIds)}
                           dropState={dropState}
