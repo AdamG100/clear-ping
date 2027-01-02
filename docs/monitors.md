@@ -292,16 +292,29 @@ it in the sidebar is how many are failing: down, or answering and losing packets
   over the last 24 hours, how often it is measured (**Interval**) and when it
   was **Last check**ed. On a narrow screen the response, interval and last
   check are left out.
+- **Kinds without a response time** show what they are about instead. A domain
+  is **Registered**, **Expired** or **Unregistered**, and an SSL certificate
+  **Valid**, **Expired** or **Invalid**, with the days left (amber under 30, red
+  once it has run out) and the date in place of uptime and response. A cron job
+  is **On time**, **Missed** or **Failed**, with how long its newest run took, if
+  the job says when it starts. The filters count them as up or failing like
+  any other.
 - **Degraded** is for loss that lasts. A probe counts as losing packets when
   each of its last 3 readings lost some, or got no reply; a monitor is degraded
   when more than half of the probes reading it are losing. One bad reading, or
   one probe in three seeing loss, leaves it Up, with a note on the status when
   you hover it ("Losing packets from 1 of 3 probes"). The Overview uses the
   same rule. A monitor's own page and charts show every reading as it came.
-- **Groups** are rows that fold away, with how many monitors are in them and,
-  where something is wrong, how many are down or degraded. A group inside
+- **Groups** are rows that fold away, with how many monitors are in them and
+  how they stand as a whole, counting the groups inside them: **All up**, or the
+  worst of what is in them, such as **2 down** or **1 expiring** (a domain or
+  certificate with under 30 days left). Hover the status for the rest. The
+  uptime is the average of its monitors, without domains and certificates, and
+  beside it is the next thing to expire when that is soon. A group of only
+  domains and certificates shows its next expiry and the date. A group inside
   another is indented. Folding is remembered. Click a group's name to compare
-  its monitors on one chart; the chevron folds it.
+  its monitors ([Comparing monitors](automatic-probing.md#comparing-monitors)); the
+  chevron folds it.
 - **Search** finds monitors by name or address. **All**, **Failing**, **Up** and
   **Paused** narrow the table by how monitors stand, each with its count. A
   filter for one probe's monitors, opened from the Overview or from Settings, is
@@ -314,7 +327,7 @@ it in the sidebar is how many are failing: down, or answering and losing packets
   ticked it also offers **Edit**, which is how a monitor is renamed. On a narrow
   screen the buttons are icons. **Share or import**, above the table, opens the
   share dialog for all of them, and is where a share link is pasted.
-- A group's ⋯ menu (or a right-click on its row): **Compare on one chart**, **Add monitor here**, **New group
+- A group's ⋯ menu (or a right-click on its row): **Compare monitors**, **Add monitor here**, **New group
   inside**, **Share**, **Move up** and **Move down** among the groups beside it,
   and **Rename, move or delete**.
 

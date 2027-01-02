@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { countFailing, countStates, describeTrouble, formatInterval, matchesMonitorFilter, monitorState, relativeTime } from './monitor-state'
+import { countFailing, countStates, formatInterval, matchesMonitorFilter, monitorState, relativeTime, runText, stateWord } from './monitor-state'
 
 const live = { status: 'active' as const }
 
@@ -15,6 +15,30 @@ describe('monitor state', () => {
     expect(monitorState({ status: 'paused', isOnline: false })).toBe('paused')
   })
 
+  it('words a state by what was checked', () => {
+    const up = { ...live, isOnline: true }
+    const down = { ...live, isOnline: false }
+    expect(stateWord({ ...up, probeType: 'ping' })).toBeNull()
+    expect(stateWord({ ...up, probeType: 'domainExpiry', expiry: { daysLeft: 214 } })).toBe('Registered')
+    expect(stateWord({ ...down, probeType: 'domainExpiry', expiry: { daysLeft: -3 } })).toBe('Expired')
+    expect(stateWord({ ...down, probeType: 'domainExpiry', expiry: { unregistered: true } })).toBe('Unregistered')
+    expect(stateWord({ ...up, probeType: 'ssl', expiry: { daysLeft: 60 } })).toBe('Valid')
+    expect(stateWord({ ...down, probeType: 'ssl', expiry: { daysLeft: 60 } })).toBe('Invalid')
+    // No certificate was read: the server did not answer.
+    expect(stateWord({ ...down, probeType: 'ssl' })).toBeNull()
+    expect(stateWord({ ...up, probeType: 'heartbeat' })).toBe('On time')
+    expect(stateWord({ ...down, probeType: 'heartbeat', lastRun: { event: 'missed' } })).toBe('Missed')
+    expect(stateWord({ ...down, probeType: 'heartbeat', lastRun: { event: 'fail' } })).toBe('Failed')
+    expect(stateWord({ status: 'paused', isOnline: true, probeType: 'ssl' })).toBeNull()
+  })
+
+  it('says how long a run took, only for a job that was timed', () => {
+    expect(runText({ event: 'ping', runMs: 125_000 })).toBe('Took 2m')
+    expect(runText({ event: 'ping', runMs: 40 })).toBe('Took 1s')
+    expect(runText({ event: 'ping' })).toBe('Not timed')
+    expect(runText({ event: 'missed' })).toBe('—')
+  })
+
   it('filters', () => {
     expect(matchesMonitorFilter('down', 'failing')).toBe(true)
     expect(matchesMonitorFilter('degraded', 'failing')).toBe(true)
@@ -24,7 +48,7 @@ describe('monitor state', () => {
     expect(matchesMonitorFilter('pending', 'all')).toBe(true)
   })
 
-  it('counts and describes trouble', () => {
+  it('counts', () => {
     const targets = [
       { ...live, isOnline: true, sustainedLoss: { losing: 0, reporting: 1 } },
       { ...live, isOnline: false },
@@ -34,8 +58,6 @@ describe('monitor state', () => {
     expect(countFailing(targets)).toBe(2)
     const counts = countStates(targets)
     expect(counts).toMatchObject({ up: 1, down: 1, degraded: 1, paused: 1 })
-    expect(describeTrouble(counts)).toBe('1 down, 1 degraded')
-    expect(describeTrouble(countStates([{ ...live, isOnline: true }]))).toBeNull()
   })
 
   it('words intervals and ages', () => {

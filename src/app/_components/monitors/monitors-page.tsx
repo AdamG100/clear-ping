@@ -13,6 +13,7 @@ import { ReorderableTree, type TreeGrip } from '@/components/reorderable-tree'
 import { SearchResults } from '@/components/search-results'
 import { targetAddressLabel } from '@/lib/probes/config'
 import { groupLabel, groupWithAncestors, isWithinGroup, parentGroup, rebaseGroupPath } from '@/lib/targets/group-path'
+import { tellsExpiry } from '@/lib/targets/kinds'
 import { countStates, matchesMonitorFilter, monitorState, type MonitorFilter } from '@/lib/targets/monitor-state'
 import { probeIdsOf } from '@/lib/targets/probes'
 import type { ResolverProbeChange } from '@/lib/targets/resolver-probes'
@@ -452,6 +453,13 @@ export function MonitorsPage({
   const silent = targets.filter(target => target.status !== 'paused' && !target.onHold && target.neverAnswered).length
   const pending = targets.filter(target => monitorState(target) === 'pending').length - silent
   const held = countStates(targets).hold
+  const membersOf = (ids: string[]) => ids.map(id => targetsById.get(id)).filter((target): target is Target => !!target)
+  const uptimeOf = (id: string) => {
+    const entry = dayById.get(id)
+    return entry && entry.probes > 0 ? entry.uptimePercent : null
+  }
+  // The two columns hold an expiry for some kinds: their titles say so once there is one.
+  const showsExpiry = targets.some(tellsExpiry)
 
   const deletingTarget = deletingId ? targetsById.get(deletingId) ?? null : null
   const canDrag = !readOnly && !filtering
@@ -601,8 +609,8 @@ export function MonitorsPage({
                   </div>
                   <div role="columnheader">Monitor</div>
                   <div role="columnheader">Status</div>
-                  <div role="columnheader" className={SHOW_FROM_2XL}>Uptime (24h)</div>
-                  <div role="columnheader" className={SHOW_FROM_4XL}>Response (24h)</div>
+                  <div role="columnheader" className={SHOW_FROM_2XL} title="Uptime is over the last 24 hours">{showsExpiry ? 'Uptime / time left' : 'Uptime (24h)'}</div>
+                  <div role="columnheader" className={SHOW_FROM_4XL} title="Response is over the last 24 hours">{showsExpiry ? 'Response / expires' : 'Response (24h)'}</div>
                   <div role="columnheader" className={SHOW_FROM_4XL}>Interval</div>
                   <div role="columnheader" className={SHOW_FROM_4XL}>Last check</div>
                   <div role="columnheader" className="sr-only">Actions</div>
@@ -620,7 +628,8 @@ export function MonitorsPage({
                           label={label}
                           depth={0}
                           members={memberIds.length}
-                          counts={countStates(memberIds.map(id => targetsById.get(id)).filter((target): target is Target => !!target))}
+                          targets={membersOf(memberIds)}
+                          uptimeOf={uptimeOf}
                           collapsed={false}
                           ticked={tickState(memberIds)}
                           onToggleCollapse={toggleCollapse}
@@ -655,7 +664,8 @@ export function MonitorsPage({
                           label={name}
                           depth={depth}
                           members={memberIds.length}
-                          counts={countStates(memberIds.map(id => targetsById.get(id)).filter((target): target is Target => !!target))}
+                          targets={membersOf(memberIds)}
+                          uptimeOf={uptimeOf}
                           collapsed={collapsed}
                           ticked={tickState(memberIds)}
                           dropState={dropState}
@@ -674,7 +684,8 @@ export function MonitorsPage({
                           label={UNGROUPED}
                           depth={0}
                           members={memberIds.length}
-                          counts={countStates(memberIds.map(id => targetsById.get(id)).filter((target): target is Target => !!target))}
+                          targets={membersOf(memberIds)}
+                          uptimeOf={uptimeOf}
                           collapsed={collapsedGroups.has(UNGROUPED)}
                           ticked={tickState(memberIds)}
                           dropState={dropState}

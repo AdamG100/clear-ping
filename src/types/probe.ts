@@ -284,6 +284,17 @@ export interface CertificateReading {
   altNames: string[];
 }
 
+/** When a certificate or a domain's registration runs out, as the tables of monitors show it. */
+export interface MonitorExpiry {
+  expiresAt?: number;
+  /** Whole days left when it was read, negative once it has run out. Absent where no date is given. */
+  daysLeft?: number;
+  /** Who it is with: the certificate's issuer, or the domain's registrar. */
+  heldWith?: string;
+  /** The registry has no registration for the domain. */
+  unregistered?: true;
+}
+
 /** What a game server says about itself in answer to a query. Each field only if it said it. */
 export interface GameServerInfo {
   name?: string;
@@ -374,6 +385,10 @@ export interface Target {
    * server this check cannot measure, shown grey rather than as down.
    */
   neverAnswered?: boolean;
+  /** ssl, domainExpiry: when it runs out, from its newest reading (see lib/targets/expiry). */
+  expiry?: MonitorExpiry;
+  /** heartbeat: how its newest run went. */
+  lastRun?: ProbeDetails['heartbeat'];
   /** Being deleted: still listed until the server is done, but greyed and out of reach. */
   deleting?: boolean;
 }

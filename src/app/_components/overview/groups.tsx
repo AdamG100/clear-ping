@@ -5,6 +5,7 @@ import { Folder } from 'lucide-react'
 import type { GroupOrder, Target } from '@/types/probe'
 import { probeVocabulary } from '@/lib/probes/labels'
 import { countStates, type MonitorState, type StateCounts } from '@/lib/targets/monitor-state'
+import { tellsExpiry } from '@/lib/targets/kinds'
 import { groupName } from '@/lib/targets/group-path'
 import { buildSidebarLayout, subgroups, targetsWithin } from '@/lib/targets/sidebar-layout'
 import { uptimeText, uptimeTone } from '@/lib/targets/uptime'
@@ -107,7 +108,8 @@ export function Groups({
           total: ids.length,
           online: counts.up + counts.degraded,
           state: worstState(counts),
-          uptime: uptimeOf(ids),
+          // A domain or certificate has no uptime, here or on the Monitors page.
+          uptime: uptimeOf(ids.filter(id => !tellsExpiry(byId.get(id)!))),
         }
       })
       .filter(line => line.total > 0)

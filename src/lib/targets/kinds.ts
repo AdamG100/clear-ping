@@ -141,6 +141,16 @@ export function kindOfProbe(probeType: ProbeType, probeConfig?: ProbeConfig | nu
   }
 }
 
+/** Kinds told by when something runs out: a certificate's or a registration's days left matter, not a reply time. */
+export function tellsExpiry(target: { probeType: ProbeType }): boolean {
+  return target.probeType === 'ssl' || target.probeType === 'domainExpiry'
+}
+
+/** Kinds told by how fast they answer and what was lost: the ones a chart of response times can compare. */
+export function tellsResponse(target: { probeType: ProbeType }): boolean {
+  return !tellsExpiry(target) && target.probeType !== 'heartbeat' && target.probeType !== 'blacklist'
+}
+
 /**
  * Whether a monitor is a blacklist check. Those are about sending reputation,
  * not uptime or latency, so they live under Blacklists in the navigation and
